@@ -13,3 +13,5 @@ devenv.local.yaml
 /moonfeed
 node_modules/
 web/dist/
+
+.slim
