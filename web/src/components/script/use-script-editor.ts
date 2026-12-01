@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onSettled } from 'solid-js';
+import { saveProcessor } from '../../api/script';
 import { useI18n } from '../../i18n';
-import { saveProcessor } from '../../script-api';
 import {
   createLuaEditor,
   highlightScriptError,

@@ -8,16 +8,16 @@ import {
   Show,
   useContext,
 } from 'solid-js';
+import { getFeed } from '../api/feeds';
+import type { Feed } from '../api/types';
 import { AsyncBoundary, CopyButton } from '../components/feedback';
 import { feedPath } from '../components/feeds/feed-card';
 import { FeedBadges } from '../components/feeds/feed-health';
 import { Icon } from '../components/icons';
 import { Breadcrumbs } from '../components/page-header';
 import { RelativeTime } from '../components/time';
-import { getFeed } from '../feeds-api';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
-import type { Feed } from '../types';
 
 type FeedContextValue = {
   feed: () => Feed;

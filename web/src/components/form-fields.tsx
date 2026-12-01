@@ -1,6 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import { createUniqueId, Show } from 'solid-js';
-import { ApiError } from '../api';
+import { ApiError } from '../api/client';
 import { useI18n } from '../i18n';
 
 type FieldBase = {

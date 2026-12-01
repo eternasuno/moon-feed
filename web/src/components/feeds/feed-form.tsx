@@ -1,8 +1,14 @@
 import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, Show } from 'solid-js';
-import { getUpstreamInfo } from '../../feeds-api';
+import { getUpstreamInfo } from '../../api/feeds';
+import type {
+  Channel,
+  Feed,
+  FeedInput,
+  Settings,
+  Source,
+} from '../../api/types';
 import { useI18n } from '../../i18n';
-import type { Channel, Feed, FeedInput, Settings, Source } from '../../types';
 import { ErrorAlert } from '../feedback';
 import { fieldError, formError } from '../form-fields';
 import { Icon } from '../icons';

@@ -1,7 +1,7 @@
 import { useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { createSignal, Show } from 'solid-js';
-import { login } from '../api';
+import { login } from '../api/client';
 import { ErrorAlert } from '../components/feedback';
 import { Logo } from '../components/icons';
 import { LanguageSelect, ThemeSwitch } from '../components/preferences';

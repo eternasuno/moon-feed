@@ -1,7 +1,7 @@
 import { createMemo, lazy, Show } from 'solid-js';
+import { getProcessor } from '../api/script';
 import { AsyncBoundary } from '../components/feedback';
 import { withAbort } from '../resources';
-import { getProcessor } from '../script-api';
 import { useFeed } from './feed-detail';
 
 const ScriptWorkspace = lazy(

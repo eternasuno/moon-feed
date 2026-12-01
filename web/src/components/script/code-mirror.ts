@@ -18,7 +18,7 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
-import { ApiError } from '../../api';
+import { ApiError } from '../../api/client';
 import type { Locale } from '../../i18n';
 
 const markErrorLine = StateEffect.define<number>();

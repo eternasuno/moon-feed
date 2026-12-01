@@ -1,12 +1,12 @@
 import { useNavigate } from '@solidjs/router';
+import { createFeed } from '../api/feeds';
+import type { FeedInput } from '../api/types';
 import { AsyncBoundary } from '../components/feedback';
 import { feedPath } from '../components/feeds/feed-card';
 import { FeedForm } from '../components/feeds/feed-form';
 import { Breadcrumbs, PageHeader } from '../components/page-header';
-import { createFeed } from '../feeds-api';
 import { useI18n } from '../i18n';
 import { useSettings } from '../resources';
-import type { FeedInput } from '../types';
 
 const emptyFeed: FeedInput = {
   name: '',

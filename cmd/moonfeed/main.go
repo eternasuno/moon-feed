@@ -21,6 +21,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/httpapi"
 	"github.com/eternasuno/moon-feed/internal/ids"
 	"github.com/eternasuno/moon-feed/internal/netguard"
+	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/scheduler"
 	"github.com/eternasuno/moon-feed/internal/settings"
@@ -106,7 +107,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	}
 
 	server := newServer(httpapi.Deps{
-		Config: cfg, DB: db, Feeds: repo, Settings: prefs, Reader: reader, Checker: runner,
+		Config: cfg, RSS: &rss.Renderer{DB: db, AppURL: cfg.AppURL.String()}, Feeds: repo, Settings: prefs, Reader: reader, Checker: runner,
 		Trial: preview, Clock: c, Static: static, Logger: logger,
 		OnScheduleChanged: fetcher.Notify, OnSettingsChanged: pool.Notify,
 	})

@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { getTrialSamples, runTrial } from '../../api/script';
 import { useI18n } from '../../i18n';
-import { getTrialSamples, runTrial } from '../../script-api';
 import { Icon } from '../icons';
 import { type TrialResult, TrialResultCard } from './trial-result';
 

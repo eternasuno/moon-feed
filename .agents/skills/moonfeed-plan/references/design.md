@@ -61,7 +61,16 @@ internal/luaprobe/     golua regression tests (kept and extended)
 web/                   SolidJS app; web/embed.go
 ```
 
-Dependency direction: `httpapi → worker/trial/scheduler/settings/rss → sandbox/hostapi/source → netguard → store/clock/ids`. `sandbox` does not depend on `store`; it only knows the `Host` interface, so real runs and trial runs share one executor.
+Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the layers (lower layers never import higher ones, siblings never import each other):
+
+1. foundation: `apperr`, `clock`, `config`, `ids`, `item`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
+2. `sandbox`, `settings`
+3. `source`
+4. `feed`, `rss`, `worker`
+5. `scheduler`, `trial`
+6. `httpapi`, wired by `cmd/moonfeed`
+
+A consumer that needs a peer's or a higher layer's behavior declares the narrow interface itself (`trial.SourceReader`, `trial.Executor`) and `cmd/moonfeed` injects the implementation; `httpapi` reaches workers and the scheduler only through callbacks and never holds the database handle. `sandbox` does not depend on `store`; it only knows the `Host` interface, so real runs and trial runs share one executor. In `web/src`, `api/` holds the request modules and wire types and imports no Solid or UI code (Biome `noRestrictedImports`).
 
 ## 4. Configuration (environment)
 

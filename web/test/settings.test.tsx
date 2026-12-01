@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
-import { ApiError, getSettings, updateSettings } from '../src/api';
-import type { Settings } from '../src/types';
+import { ApiError, getSettings, updateSettings } from '../src/api/client';
+import type { Settings } from '../src/api/types';
 import { deferred, makeSettings } from './fixtures';
 import { renderApp } from './render';
 

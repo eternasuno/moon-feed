@@ -1,15 +1,15 @@
 import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { ApiError } from '../src/api';
-import { getFeed } from '../src/feeds-api';
+import { ApiError } from '../src/api/client';
+import { getFeed } from '../src/api/feeds';
 import {
   getProcessor,
   getScriptDocs,
   getTrialSamples,
   runTrial,
   saveProcessor,
-} from '../src/script-api';
+} from '../src/api/script';
 import { baseOutcome, makeFeed, makeItem } from './fixtures';
 import { cleanupApp, renderApp } from './render';
 

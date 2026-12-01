@@ -1,4 +1,4 @@
-import { request } from './api';
+import { request } from './client';
 import type { Channel, Feed, FeedInput, Source, TrackedItem } from './types';
 
 const feedsPath = '/api/feeds';

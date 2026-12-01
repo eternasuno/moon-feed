@@ -1,7 +1,7 @@
 import { Show } from 'solid-js';
+import type { Feed } from '../../api/types';
 import { type FeedHealth, feedHealth } from '../../format';
 import { useI18n } from '../../i18n';
-import type { Feed } from '../../types';
 
 const healthClasses: Record<FeedHealth, string> = {
   healthy: 'badge-success',

@@ -1,14 +1,14 @@
 import { screen, waitFor } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
-import { ApiError } from '../src/api';
+import { ApiError } from '../src/api/client';
 import {
   createFeed,
   getFeed,
   getFeedItems,
   getUpstreamInfo,
   updateFeed,
-} from '../src/feeds-api';
+} from '../src/api/feeds';
 import { makeFeed } from './fixtures';
 import { renderApp } from './render';
 

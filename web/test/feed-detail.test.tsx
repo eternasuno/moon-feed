@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/dom';
 import { assert, beforeEach, expect, test, vi } from 'vitest';
-import { ApiError } from '../src/api';
-import { getFeed, getFeedItems } from '../src/feeds-api';
+import { ApiError } from '../src/api/client';
+import { getFeed, getFeedItems } from '../src/api/feeds';
 import { makeFeed, makeTracked, now } from './fixtures';
 import { renderApp } from './render';
 

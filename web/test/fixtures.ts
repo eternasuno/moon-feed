@@ -4,7 +4,7 @@ import type {
   Settings,
   TrackedItem,
   TrialOutcome,
-} from '../src/types';
+} from '../src/api/types';
 
 export const now = Date.UTC(2026, 11, 1, 12, 0, 0);
 

@@ -1,5 +1,5 @@
 import { createMemo, onCleanup } from 'solid-js';
-import { getSettings } from './api';
+import { getSettings } from './api/client';
 
 export const withAbort = <T>(load: (signal: AbortSignal) => Promise<T>) => {
   const controller = new AbortController();

@@ -7,7 +7,7 @@ import {
   type ParentProps,
   Show,
 } from 'solid-js';
-import { ApiError, getSession, logout } from '../api';
+import { ApiError, getSession, logout } from '../api/client';
 import { useI18n } from '../i18n';
 import { AsyncBoundary } from './feedback';
 import { Icon, type IconName, Logo } from './icons';

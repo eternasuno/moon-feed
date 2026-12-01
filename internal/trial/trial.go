@@ -10,16 +10,24 @@ import (
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
-	"github.com/eternasuno/moon-feed/internal/scheduler"
 	"github.com/eternasuno/moon-feed/internal/source"
-	"github.com/eternasuno/moon-feed/internal/worker"
 )
+
+// SourceReader reads a feed source; *source.Reader implements it.
+type SourceReader interface {
+	Read(ctx context.Context, src source.Source) (source.Result, error)
+}
+
+// Executor runs one script request; sandbox.Runner implements it.
+type Executor interface {
+	Run(ctx context.Context, req sandbox.Request) sandbox.Result
+}
 
 // Service previews drafts without writing to the feed store.
 type Service struct {
 	Repo   *feed.Repo
-	Reader scheduler.SourceReader
-	Exec   worker.Executor
+	Reader SourceReader
+	Exec   Executor
 
 	gateOnce sync.Once
 	gate     chan struct{}

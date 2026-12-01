@@ -7,13 +7,13 @@ import {
   refresh,
   Show,
 } from 'solid-js';
+import { getFeedItems } from '../api/feeds';
+import type { TrackedItem } from '../api/types';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
 import { Icon } from '../components/icons';
-import { getFeedItems } from '../feeds-api';
 import { safeHttpUrl } from '../format';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
-import type { TrackedItem } from '../types';
 import { useFeed } from './feed-detail';
 
 const statuses = [

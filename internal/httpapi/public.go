@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
-	"github.com/eternasuno/moon-feed/internal/rss"
 )
 
 func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +28,7 @@ func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := rss.Render(r.Context(), s.DB, id, s.Config.AppURL.String())
+	body, err := s.RSS.Render(r.Context(), id)
 	if errors.Is(err, apperr.ErrNotFound) {
 		http.NotFound(w, r)
 

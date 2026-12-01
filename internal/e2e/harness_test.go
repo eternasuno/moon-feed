@@ -21,6 +21,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
 	"github.com/eternasuno/moon-feed/internal/ids"
+	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/scheduler"
 	"github.com/eternasuno/moon-feed/internal/settings"
@@ -124,7 +125,7 @@ func (f *fixture) wireServices() {
 		Clock: f.clock, Logger: f.logger, OnDispatch: f.worker.Notify,
 	}
 	f.handler = httpapi.New(httpapi.Deps{
-		Config: f.cfg, DB: f.db, Feeds: f.repo, Settings: f.settings,
+		Config: f.cfg, RSS: &rss.Renderer{DB: f.db, AppURL: f.cfg.AppURL.String()}, Feeds: f.repo, Settings: f.settings,
 		Reader: f.reader, Checker: f.exec,
 		Trial: &trial.Service{Repo: f.repo, Reader: f.reader, Exec: f.exec},
 		Clock: f.clock, Logger: f.logger,

@@ -69,12 +69,18 @@ type encoded struct {
 	HTML string `xml:",cdata"`
 }
 
+// Renderer renders output feeds addressed under AppURL.
+type Renderer struct {
+	DB     *store.DB
+	AppURL string
+}
+
 // Render reads a feed and its published output from one database snapshot.
-func Render(ctx context.Context, db *store.DB, feedID, appURL string) ([]byte, error) {
+func (r *Renderer) Render(ctx context.Context, feedID string) ([]byte, error) {
 	var info source.Channel
 	var entries []entry
 	var builtAt int64
-	err := db.ReadTx(ctx, func(tx *sql.Tx) error {
+	err := r.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		var err error
 		info, builtAt, err = readChannel(ctx, tx, feedID)
 		if err != nil {
@@ -89,7 +95,7 @@ func Render(ctx context.Context, db *store.DB, feedID, appURL string) ([]byte, e
 		return nil, err
 	}
 
-	return encodeDocument(info, entries, appURL+"/feeds/"+feedID+".xml", time.UnixMilli(builtAt).UTC())
+	return encodeDocument(info, entries, r.AppURL+"/feeds/"+feedID+".xml", time.UnixMilli(builtAt).UTC())
 }
 
 func encodeDocument(info source.Channel, entries []entry, selfURL string, builtAt time.Time) ([]byte, error) {

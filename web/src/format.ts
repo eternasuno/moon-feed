@@ -1,4 +1,4 @@
-import type { Feed } from './types';
+import type { Feed } from './api/types';
 
 const units: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 24 * 3600],

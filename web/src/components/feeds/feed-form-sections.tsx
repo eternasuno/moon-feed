@@ -1,6 +1,6 @@
 import { Show } from 'solid-js';
+import type { FeedInput, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
-import type { FeedInput, Settings } from '../../types';
 import { NumberField, TextAreaField, TextField } from '../form-fields';
 import { Icon } from '../icons';
 import { Section } from '../page-header';

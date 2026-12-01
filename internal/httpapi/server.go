@@ -9,17 +9,17 @@ import (
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/config"
 	"github.com/eternasuno/moon-feed/internal/feed"
+	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/source"
-	"github.com/eternasuno/moon-feed/internal/store"
 	"github.com/eternasuno/moon-feed/internal/trial"
 )
 
 // Deps are the services the API uses.
 type Deps struct {
 	Config   config.Config
-	DB       *store.DB
+	RSS      *rss.Renderer
 	Feeds    *feed.Repo
 	Settings *settings.Service
 	Reader   *source.Reader

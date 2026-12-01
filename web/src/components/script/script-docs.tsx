@@ -1,8 +1,8 @@
 import { marked } from 'marked';
 import { createMemo } from 'solid-js';
+import { getScriptDocs } from '../../api/script';
 import { useI18n } from '../../i18n';
 import { withAbort } from '../../resources';
-import { getScriptDocs } from '../../script-api';
 import { AsyncBoundary, CopyButton } from '../feedback';
 import { Icon } from '../icons';
 

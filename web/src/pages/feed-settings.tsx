@@ -1,14 +1,14 @@
 import { useNavigate } from '@solidjs/router';
 import { createSignal, onCleanup } from 'solid-js';
+import { deleteFeed, updateFeed } from '../api/feeds';
+import type { Feed } from '../api/types';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { AsyncBoundary } from '../components/feedback';
 import { FeedForm } from '../components/feeds/feed-form';
 import { Icon } from '../components/icons';
 import { useToast } from '../components/toast';
-import { deleteFeed, updateFeed } from '../feeds-api';
 import { useI18n } from '../i18n';
 import { useSettings } from '../resources';
-import type { Feed } from '../types';
 import { useFeed } from './feed-detail';
 
 export const FeedSettingsPage = () => (

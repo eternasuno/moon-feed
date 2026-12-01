@@ -1,6 +1,7 @@
 import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, Show } from 'solid-js';
-import { updateSettings } from '../api';
+import { updateSettings } from '../api/client';
+import type { Settings } from '../api/types';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import {
   fieldError,
@@ -14,7 +15,6 @@ import { useToast } from '../components/toast';
 import { formatBytes } from '../format';
 import { useI18n } from '../i18n';
 import { useSettings } from '../resources';
-import type { Settings } from '../types';
 
 export const SettingsPage = () => {
   const { t } = useI18n();

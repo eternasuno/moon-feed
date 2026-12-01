@@ -1,4 +1,4 @@
-import { request } from './api';
+import { request } from './client';
 import type { Item, TrialOutcome } from './types';
 
 type Processor = { code: string };

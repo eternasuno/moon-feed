@@ -6,6 +6,7 @@ linters:
     - bidichk
     - bodyclose
     - copyloopvar
+    - depguard
     - durationcheck
     - errcheck
     - errorlint
@@ -27,6 +28,126 @@ linters:
     - usestdlibvars
 
   settings:
+    depguard:
+      rules:
+        foundation:
+          list-mode: lax
+          files:
+            - "**/internal/apperr/*.go"
+            - "**/internal/clock/*.go"
+            - "**/internal/config/*.go"
+            - "**/internal/ids/*.go"
+            - "**/internal/item/*.go"
+            - "**/internal/netguard/*.go"
+            - "**/internal/scriptdocs/*.go"
+            - "**/internal/store/migrations/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal
+              desc: foundation packages import no other moonfeed package
+        store:
+          list-mode: lax
+          files:
+            - "**/internal/store/*.go"
+            - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/store/migrations$
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal
+              desc: store imports only its migrations
+        core:
+          list-mode: lax
+          files:
+            - "**/internal/sandbox/*.go"
+            - "**/internal/settings/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal/source$
+              desc: sandbox and settings sit below the feed services
+            - pkg: github.com/eternasuno/moon-feed/internal/feed$
+              desc: sandbox and settings sit below the feed services
+            - pkg: github.com/eternasuno/moon-feed/internal/rss$
+              desc: sandbox and settings sit below the feed services
+            - pkg: github.com/eternasuno/moon-feed/internal/worker$
+              desc: sandbox and settings sit below the feed services
+            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
+              desc: sandbox and settings sit below the feed services
+            - pkg: github.com/eternasuno/moon-feed/internal/trial$
+              desc: sandbox and settings sit below the feed services
+            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
+              desc: sandbox and settings sit below the feed services
+        source:
+          list-mode: lax
+          files:
+            - "**/internal/source/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal/feed$
+              desc: source only reads upstream feeds
+            - pkg: github.com/eternasuno/moon-feed/internal/rss$
+              desc: source only reads upstream feeds
+            - pkg: github.com/eternasuno/moon-feed/internal/worker$
+              desc: source only reads upstream feeds
+            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
+              desc: source only reads upstream feeds
+            - pkg: github.com/eternasuno/moon-feed/internal/trial$
+              desc: source only reads upstream feeds
+            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
+              desc: source only reads upstream feeds
+        services:
+          list-mode: lax
+          files:
+            - "**/internal/feed/*.go"
+            - "**/internal/rss/*.go"
+            - "**/internal/worker/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal/feed$
+              desc: feed, rss and worker do not depend on each other or on callers
+            - pkg: github.com/eternasuno/moon-feed/internal/rss$
+              desc: feed, rss and worker do not depend on each other or on callers
+            - pkg: github.com/eternasuno/moon-feed/internal/worker$
+              desc: feed, rss and worker do not depend on each other or on callers
+            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
+              desc: feed, rss and worker do not depend on each other or on callers
+            - pkg: github.com/eternasuno/moon-feed/internal/trial$
+              desc: feed, rss and worker do not depend on each other or on callers
+            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
+              desc: feed, rss and worker do not depend on each other or on callers
+        orchestration:
+          list-mode: lax
+          files:
+            - "**/internal/scheduler/*.go"
+            - "**/internal/trial/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal/store$
+              desc: scheduler and trial go through feed.Repo and their own interfaces
+            - pkg: github.com/eternasuno/moon-feed/internal/store/
+              desc: scheduler and trial go through feed.Repo and their own interfaces
+            - pkg: github.com/eternasuno/moon-feed/internal/worker$
+              desc: scheduler and trial go through feed.Repo and their own interfaces
+            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
+              desc: scheduler and trial go through feed.Repo and their own interfaces
+            - pkg: github.com/eternasuno/moon-feed/internal/trial$
+              desc: scheduler and trial go through feed.Repo and their own interfaces
+            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
+              desc: scheduler and trial go through feed.Repo and their own interfaces
+        httpapi:
+          list-mode: lax
+          files:
+            - "**/internal/httpapi/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal/store$
+              desc: handlers use services and callbacks, not the database or background loops
+            - pkg: github.com/eternasuno/moon-feed/internal/store/
+              desc: handlers use services and callbacks, not the database or background loops
+            - pkg: github.com/eternasuno/moon-feed/internal/worker$
+              desc: handlers use services and callbacks, not the database or background loops
+            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
+              desc: handlers use services and callbacks, not the database or background loops
+
     gocognit:
       min-complexity: 10
 
@@ -51,6 +172,11 @@ linters:
         - name: error-naming
         - name: error-return
         - name: error-strings
+        - name: file-length-limit
+          arguments:
+            - max: 400
+              skipComments: true
+              skipBlankLines: true
         - name: errorf
         - name: increment-decrement
         - name: indent-error-flow
@@ -73,6 +199,10 @@ linters:
           - funlen
           - gocognit
           - gosec
+      - path: _test\.go
+        linters:
+          - revive
+        text: file-length-limit
 
 formatters:
   enable:

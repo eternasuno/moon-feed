@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
-import { ApiError, getSession, login, logout } from '../src/api';
-import { getFeed, getFeeds } from '../src/feeds-api';
-import { getProcessor, getScriptDocs } from '../src/script-api';
+import { ApiError, getSession, login, logout } from '../src/api/client';
+import { getFeed, getFeeds } from '../src/api/feeds';
+import { getProcessor, getScriptDocs } from '../src/api/script';
 import { deferred, makeFeed } from './fixtures';
 import { cleanupApp, renderApp } from './render';
 

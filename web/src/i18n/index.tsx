@@ -5,7 +5,7 @@ import {
   type ParentProps,
   useContext,
 } from 'solid-js';
-import { ApiError } from '../api';
+import { ApiError } from '../api/client';
 import * as common from './messages/common';
 import * as feeds from './messages/feeds';
 import * as items from './messages/items';

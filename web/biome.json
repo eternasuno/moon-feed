@@ -94,6 +94,47 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/api/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "solid-js",
+                      "solid-js/*",
+                      "@solidjs/*",
+                      "**/components/**",
+                      "**/components",
+                      "**/pages/**",
+                      "**/pages",
+                      "**/i18n/**",
+                      "**/i18n",
+                      "**/theme",
+                      "**/resources",
+                      "**/app",
+                      "**/main"
+                    ],
+                    "message": "src/api/ only exposes Promise-returning request functions and wire types; it must not import Solid or UI modules"
+                  },
+                  {
+                    "group": ["**/test/**", "**/test"],
+                    "message": "src/ must not import test/ code"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { Show } from 'solid-js';
+import type { Item, TrialOutcome } from '../../api/types';
 import { useI18n } from '../../i18n';
-import type { Item, TrialOutcome } from '../../types';
 
 export type TrialResult = { item: Item } & (
   | { outcome: TrialOutcome; requestError?: never }

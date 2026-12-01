@@ -24,7 +24,7 @@ func TestRenderOutputRSS(t *testing.T) {
 	db := openStore(t)
 	builtAt := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
 	seedOutputs(t, db, builtAt.UnixMilli())
-	body, err := rss.Render(t.Context(), db, feedID, appURL)
+	body, err := (&rss.Renderer{DB: db, AppURL: appURL}).Render(t.Context(), feedID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestRenderBuildDateTracksPublishedUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body, err := rss.Render(t.Context(), db, feedID, appURL)
+	body, err := (&rss.Renderer{DB: db, AppURL: appURL}).Render(t.Context(), feedID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestRenderBuildDateTracksPublishedUpdates(t *testing.T) {
 
 func TestRenderMissingFeed(t *testing.T) {
 	db := openStore(t)
-	_, err := rss.Render(t.Context(), db, "missing", appURL)
+	_, err := (&rss.Renderer{DB: db, AppURL: appURL}).Render(t.Context(), "missing")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("Render error = %v, want ErrNotFound", err)
 	}
@@ -64,7 +64,7 @@ func TestRenderMissingFeed(t *testing.T) {
 func TestRenderEmptyChannelFields(t *testing.T) {
 	db := openStore(t)
 	insertFeed(t, db, `{"title":"","link":"https://source.example","description":"Summary"}`)
-	body, err := rss.Render(t.Context(), db, feedID, appURL)
+	body, err := (&rss.Renderer{DB: db, AppURL: appURL}).Render(t.Context(), feedID)
 	if err != nil {
 		t.Fatal(err)
 	}

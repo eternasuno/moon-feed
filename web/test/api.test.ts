@@ -3,7 +3,9 @@ import { translateError } from '../src/i18n';
 import { makeSettings } from './fixtures';
 
 const { ApiError, getSession, login, request, updateSettings } =
-  await vi.importActual<typeof import('../src/api')>('../src/api');
+  await vi.importActual<typeof import('../src/api/client')>(
+    '../src/api/client'
+  );
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {

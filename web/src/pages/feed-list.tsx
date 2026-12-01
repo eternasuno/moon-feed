@@ -1,13 +1,13 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
+import { getFeeds } from '../api/feeds';
+import type { Feed } from '../api/types';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
 import { FeedCard } from '../components/feeds/feed-card';
 import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
-import { getFeeds } from '../feeds-api';
 import { feedHealth, needsAttention } from '../format';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
-import type { Feed } from '../types';
 
 const NewFeedLink = () => {
   const { t } = useI18n();
