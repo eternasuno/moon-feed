@@ -46,3 +46,5 @@ devenv.local.yaml
 
 # Node
 node_modules/
+web/dist/*
+!web/dist/.gitkeep

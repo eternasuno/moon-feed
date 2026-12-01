@@ -1,0 +1,135 @@
+package config_test
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/eternasuno/moon-feed/internal/config"
+)
+
+const testPassword = "example password value"
+
+func validEnv() map[string]string {
+	return map[string]string{
+		"APP_PASSWORD":   testPassword,
+		"APP_URL":        "https://example.com",
+		"SESSION_SECRET": strings.Repeat("aB", 32),
+	}
+}
+
+func TestLoadValid(t *testing.T) {
+	tests := []struct {
+		name         string
+		env          map[string]string
+		origin       string
+		port         int
+		dataDir      string
+		allowPrivate bool
+	}{
+		{"defaults", nil, "https://example.com", 8080, ".data", false},
+		{
+			"overrides",
+			map[string]string{
+				"APP_URL":               "HTTP://[::1]:5173/",
+				"PORT":                  "65535",
+				"DATA_DIR":              "custom-data",
+				"ALLOW_PRIVATE_NETWORK": "TRUE",
+			},
+			"http://[::1]:5173", 65535, "custom-data", true,
+		},
+		{"lowest port", map[string]string{"PORT": "1"}, "https://example.com", 1, ".data", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := validEnv()
+			for name, value := range tt.env {
+				env[name] = value
+			}
+
+			got, err := config.Load(func(name string) string { return env[name] })
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got.AppURL == nil || got.AppURL.String() != tt.origin {
+				t.Errorf("AppURL = %v, want %q", got.AppURL, tt.origin)
+			}
+
+			if got.Port != tt.port || got.DataDir != tt.dataDir || got.AllowPrivate != tt.allowPrivate {
+				t.Errorf("Port, DataDir, AllowPrivate = %d, %q, %t; want %d, %q, %t",
+					got.Port, got.DataDir, got.AllowPrivate, tt.port, tt.dataDir, tt.allowPrivate)
+			}
+
+			if got.Password != testPassword {
+				t.Error("Password did not match")
+			}
+
+			if !bytes.Equal(got.SessionSecret, bytes.Repeat([]byte{0xab}, 32)) {
+				t.Error("SessionSecret did not match decoded hex")
+			}
+		})
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	tests := []struct {
+		name     string
+		variable string
+		value    string
+	}{
+		{"missing password", "APP_PASSWORD", ""},
+		{"missing URL", "APP_URL", ""},
+		{"relative URL", "APP_URL", "//example.com"},
+		{"wrong scheme", "APP_URL", "ftp://example.com"},
+		{"opaque URL", "APP_URL", "https:example.com"},
+		{"missing host", "APP_URL", "https://:443"},
+		{"malformed URL", "APP_URL", "https://[::1"},
+		{"URL credentials", "APP_URL", "https://user:password@example.com"},
+		{"URL path", "APP_URL", "https://example.com/feed"},
+		{"encoded URL path", "APP_URL", "https://example.com/%2f"},
+		{"URL query", "APP_URL", "https://example.com/?key=value"},
+		{"empty URL query", "APP_URL", "https://example.com?"},
+		{"URL fragment", "APP_URL", "https://example.com/#rss"},
+		{"empty URL fragment", "APP_URL", "https://example.com#"},
+		{"missing secret", "SESSION_SECRET", ""},
+		{"short secret", "SESSION_SECRET", strings.Repeat("a", 63)},
+		{"long secret", "SESSION_SECRET", strings.Repeat("a", 66)},
+		{"invalid hex secret", "SESSION_SECRET", strings.Repeat("z", 64)},
+		{"zero port", "PORT", "0"},
+		{"negative port", "PORT", "-1"},
+		{"port too large", "PORT", "65536"},
+		{"non-numeric port", "PORT", "http"},
+		{"invalid private network flag", "ALLOW_PRIVATE_NETWORK", "yes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := validEnv()
+			env[tt.variable] = tt.value
+			_, err := config.Load(func(name string) string { return env[name] })
+			if err == nil || !strings.Contains(err.Error(), tt.variable) {
+				t.Fatalf("expected an error naming %s", tt.variable)
+			}
+
+			for _, variable := range []string{"APP_PASSWORD", "SESSION_SECRET"} {
+				if value := env[variable]; value != "" && strings.Contains(err.Error(), value) {
+					t.Errorf("error includes the value of %s", variable)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadJoinsErrors(t *testing.T) {
+	env := map[string]string{"PORT": "invalid", "ALLOW_PRIVATE_NETWORK": "invalid"}
+	_, err := config.Load(func(name string) string { return env[name] })
+	if err == nil {
+		t.Fatal("expected joined validation errors")
+	}
+
+	for _, variable := range []string{"APP_PASSWORD", "APP_URL", "SESSION_SECRET", "PORT", "ALLOW_PRIVATE_NETWORK"} {
+		if !strings.Contains(err.Error(), variable) {
+			t.Errorf("expected joined error to name %s", variable)
+		}
+	}
+}

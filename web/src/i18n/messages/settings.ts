@@ -1,0 +1,31 @@
+export const zh = {
+  'settings.title': '设置',
+  'settings.global': '全局',
+  'settings.fetch': '抓取',
+  'settings.worker_concurrency': '并行处理任务数',
+  'settings.min_fetch_interval_min': '最短抓取间隔（分钟）',
+  'settings.default_fetch_interval_min': '默认抓取间隔（分钟）',
+  'settings.default_retention': '默认保留条目数',
+  'settings.user_agent': 'User-Agent',
+  'settings.timeout_sec': '抓取超时（秒）',
+  'settings.max_body_bytes': '最大响应大小（字节）',
+  'settings.save': '保存设置',
+  'settings.saving': '正在保存…',
+  'settings.saved': '设置已保存。',
+};
+
+export const en = {
+  'settings.title': 'Settings',
+  'settings.global': 'Global',
+  'settings.fetch': 'Fetching',
+  'settings.worker_concurrency': 'Concurrent workers',
+  'settings.min_fetch_interval_min': 'Minimum fetch interval (minutes)',
+  'settings.default_fetch_interval_min': 'Default fetch interval (minutes)',
+  'settings.default_retention': 'Default number of items to retain',
+  'settings.user_agent': 'User agent',
+  'settings.timeout_sec': 'Fetch timeout (seconds)',
+  'settings.max_body_bytes': 'Maximum response size (bytes)',
+  'settings.save': 'Save settings',
+  'settings.saving': 'Saving…',
+  'settings.saved': 'Settings saved.',
+} satisfies Record<keyof typeof zh, string>;

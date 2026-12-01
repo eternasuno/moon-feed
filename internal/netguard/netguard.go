@@ -1,0 +1,88 @@
+// Package netguard applies Moonfeed's egress policy to HTTP connections.
+package netguard
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"syscall"
+	"time"
+)
+
+// ErrForbiddenAddress indicates that the egress policy blocked a dial.
+var ErrForbiddenAddress = errors.New("destination address is not allowed")
+
+var forbiddenPrefixes = [...]netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("255.255.255.255/32"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+// IsForbidden reports whether ip is blocked by the egress policy.
+func IsForbidden(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
+	if !ip.IsGlobalUnicast() {
+		return true
+	}
+
+	for _, prefix := range forbiddenPrefixes {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// NewClient constructs a direct HTTP client with the egress and redirect policies.
+func NewClient(allowPrivate bool) *http.Client {
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	if !allowPrivate {
+		dialer.Control = checkDialAddress
+	}
+
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = dialer.DialContext
+
+	return &http.Client{
+		Transport:     transport,
+		CheckRedirect: checkRedirect,
+	}
+}
+
+func checkDialAddress(_ string, address string, _ syscall.RawConn) error {
+	endpoint, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return fmt.Errorf("parse dial address: %w", err)
+	}
+
+	if IsForbidden(endpoint.Addr()) {
+		return fmt.Errorf("%w: %s", ErrForbiddenAddress, endpoint.Addr())
+	}
+
+	return nil
+}
+
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > 5 {
+		return errors.New("redirect limit exceeded (maximum 5)")
+	}
+
+	switch req.URL.Scheme {
+	case "http", "https":
+		return nil
+	default:
+		return fmt.Errorf("redirect scheme %q is not allowed", req.URL.Scheme)
+	}
+}
