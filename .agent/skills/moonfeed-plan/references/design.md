@@ -17,7 +17,8 @@ This document only says how things are built. Business rules come from core.feat
 
 | Item | Version | Notes |
 | --- | --- | --- |
-| Go | 1.27.4 | devenv switches to `pkgs.go_1_27` (devenv-nixpkgs rolling currently has 1.27.3) |
+| Go | 1.27 | devenv uses `pkgs.go_1_27` (devenv-nixpkgs rolling has 1.27.3); `go.mod` says `go 1.27` |
+| golangci-lint | v2 latest (2.15.0) | Go tool in its own modfile `golangci-lint.mod`, run with `go tool -modfile=golangci-lint.mod golangci-lint`; CI needs only Go, and its dependencies stay out of `go.mod` |
 | github.com/arnodel/golua | v0.4.1 | Lua 5.5; the prototype passes on Go 1.27.4 (with `-race`), API compatible with v0.1.2 |
 | modernc.org/sqlite | v1.64.0 | Pure Go |
 | github.com/google/uuid | latest | UUID v7 via `NewV7` |
@@ -33,7 +34,7 @@ This document only says how things are built. Business rules come from core.feat
 | typescript | 7.0.2 | |
 | codemirror, @codemirror/legacy-modes | 6.0.2, 6.5.5 | Lua highlighting |
 
-Milestone 0 confirms golangci-lint support for Go 1.27.
+| tailwindcss, daisyui | 4.x, 5.x latest | Styling through `@tailwindcss/vite`; prefer daisyUI component classes over custom CSS |
 
 ## 3. Package layout
 
@@ -353,6 +354,7 @@ otherwise       → "fp:"   + hex(sha256(title ‖ 0x00 ‖ publishedRaw ‖ 0x0
 - The global environment is a fresh table with only `string`, `table`, `math`, `utf8` and the base function allowlist: `assert`, `error`, `ipairs`, `pairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawlen`, `rawget`, `rawset`.
 - Not exposed: `pcall`/`xpcall`, `setmetatable`/`getmetatable`, `print`, `collectgarbage`, `coroutine`, `_G`, `string.dump`.
 - `luaprobe` gains cases for the new allowlist entries, the absence of `string.dump`, and Lua 5.5 behaviour (read-only for-loop variables, `global` declarations).
+- golua v0.4.1 bug: when compilation fails after parsing (for example assigning a read-only for-loop variable) it releases AST memory twice and panics if a memory limit is active. The sandbox therefore compiles outside the limited context (source size is capped at 256 KiB before compiling) and loads and runs the unit inside it. Every run also recovers panics and classifies them as `failed`. `luaprobe` keeps a test that fails once upstream fixes the bug.
 
 ### 10.2 Limits (code constants)
 
@@ -475,7 +477,7 @@ Tracked items bound items, jobs and output items, so the core phase needs no cle
 | `GET/PUT /api/feeds/{id}/processor` | Read or save the process script |
 | `POST /api/feeds/{id}/trial/samples`, `POST /api/feeds/{id}/trial/run` | Trial runs |
 | `GET/PUT /api/settings` | Settings (key and token masked) |
-| `GET /api/script-docs` | Injected function docs for LLMs (Markdown, embedded) |
+| `GET /api/script-docs` | Injected function docs for LLMs (Markdown, embedded; core phase: item fields, three endings, `ctx.log`, `ctx.feed`, sandbox rules; later phases extend it) |
 | `GET /feeds/{id}.xml` | RSS |
 | `GET /healthz` | Health check |
 | `GET /*` | SPA assets; unknown paths return `index.html` |
@@ -505,6 +507,8 @@ Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token 
 ### 16.1 Project
 
 - Vite 8 + `@solidjs/vite-plugin` + TypeScript 7 + `solid-js`/`@solidjs/web` 2 + `@solidjs/router` 2.
+- Tailwind CSS 4 + daisyUI 5; use daisyUI component classes and Tailwind utilities, with as little custom CSS as possible.
+- i18n: Chinese and English UI. Message catalogs are typed TypeScript objects (`zh` and `en` with the same keys); the language defaults to the browser language, can be switched in the UI and is remembered in localStorage. Server error messages stay English; the UI translates by `error.code` and falls back to the message.
 - In development Vite runs on port 5173 (matching `APP_URL`) and proxies `/api` and `/feeds` to 8080.
 - Builds to `web/dist`, embedded by `web/embed.go` (`//go:embed all:dist`). The repository keeps `web/dist/.gitkeep`; `.gitignore` ignores everything else in dist.
 - devenv adds a `build` script; `devenv up` starts Vite and the Go service (environment injected by secretspec).
@@ -520,7 +524,7 @@ Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token 
 
 **Items**: an item with a job shows "processing"; otherwise its output status, and failed items show their latest error and "waiting for the next fetch".
 
-**Script page**: CodeMirror on the left (Lua highlighting, error line highlighting, draft autosaved to localStorage, "unsaved draft" notice); on the right the injected function docs, a "Trial run" button and up to 3 side-by-side results (title, link, description, pubDate; content previewed in `<iframe sandbox srcdoc>`); "Save" at the bottom.
+**Script page**: CodeMirror on the left (Lua highlighting, error line highlighting, draft autosaved to localStorage, "unsaved draft" notice); on the right the injected function docs (rendered from the embedded Markdown of `GET /api/script-docs`, with a **Copy** button that copies the raw Markdown for the user's LLM), a "Trial run" button and up to 3 side-by-side results (title, link, description, pubDate; content previewed in `<iframe sandbox srcdoc>`); "Save" at the bottom.
 
 ### 16.3 Requests
 
@@ -543,17 +547,17 @@ A thin `api.ts`: one error format, redirect to login on 401. Page data uses Soli
 
 Every milestone ends with `devenv shell -- check` and `devenv test` passing.
 
-- **M0 Upgrade**: `devenv.nix` uses `go_1_27`; `go.mod` moves to `go 1.27` and golua v0.4.1; extend `luaprobe`; confirm golangci-lint supports Go 1.27.
-- **M1 Core business**: config, clock, ids, store (schema 5.2), netguard, source (`rss_url`), feed, scheduler, item, sandbox, hostapi (log, feed), worker, trial, settings (global, fetching), rss, httpapi; frontend login, feed list and form, items page, script page. Acceptance: every core.feature scenario.
+- **M0 Upgrade**: `devenv.nix` uses `go_1_27`; `go.mod` moves to `go 1.27` and golua v0.4.1; golangci-lint as a Go tool in `golangci-lint.mod`; extend `luaprobe`.
+- **M1 Core business**: config, clock, ids, store (schema 5.2), netguard, source (`rss_url`), feed, scheduler, item, sandbox, hostapi (log, feed), worker, trial, settings (global, fetching), rss, httpapi; `/api/script-docs` (core content); frontend login, feed list and form, items page, script page, zh/en i18n. Acceptance: every core.feature scenario.
 - **M2 Fetch**: `ctx.fetch` (encoding, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings, redaction.
 - **M3 LLM**: LLM settings, `ctx.llm` (with json).
-- **M4 Finish**: execution records and log page, cleanup, `/api/script-docs`, deployment docs (reverse proxy, `GOMEMLIMIT`, permissions).
+- **M4 Finish**: execution records and log page, cleanup, deployment docs (reverse proxy, `GOMEMLIMIT`, permissions).
 
 ## 19. Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| golua is alpha and just moved to Lua 5.5 | `luaprobe` regression tests; `GOMEMLIMIT` backstop; strict allowlist |
+| golua is alpha and just moved to Lua 5.5 | `luaprobe` regression tests; `GOMEMLIMIT` backstop; strict allowlist; compile outside limits and recover panics (10.1) |
 | Large host allocations escape VM memory accounting | `RequireBytes` for bodies, global size limit |
 | Full fetches cost bandwidth and upstream load | 15-minute minimum interval; add conditional requests if needed |
 | Persistently failing items rerun on every successful fetch | no external cost in the core phase; reconsider a limit after the LLM phase |

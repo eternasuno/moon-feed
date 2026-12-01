@@ -66,6 +66,11 @@ return item
 
 var feedLimits = lua.RuntimeResources{Cpu: 100_000, Memory: 256 << 10, Millis: 2_000}
 
+var baseAllowlist = []string{
+	"assert", "error", "ipairs", "pairs", "next", "select", "tonumber",
+	"tostring", "type", "rawequal", "rawlen", "rawget", "rawset",
+}
+
 func runLua(t *testing.T, source string, limits lua.RuntimeResources) (lua.Value, error) {
 	t.Helper()
 	r := lua.New(io.Discard)
@@ -79,7 +84,7 @@ func runLua(t *testing.T, source string, limits lua.RuntimeResources) (lua.Value
 
 	base.Load(r)
 	env := lua.NewTable()
-	for _, name := range []string{"assert", "error"} {
+	for _, name := range baseAllowlist {
 		luaValue := r.GlobalEnv().Get(lua.StringValue(name))
 		r.SetEnv(env, name, luaValue)
 	}
@@ -98,23 +103,52 @@ func runLua(t *testing.T, source string, limits lua.RuntimeResources) (lua.Value
 		r.SetEnv(env, library.Name, value)
 	}
 
+	if stringLib, ok := env.Get(lua.StringValue("string")).TryTable(); ok {
+		stringLib.Set(lua.StringValue("dump"), lua.NilValue)
+	}
+
+	// Compile outside the limited context: golua v0.4.1 releases AST memory
+	// twice when compilation fails after parsing and panics if a memory limit
+	// is active (TestCompileErrorUnderMemoryLimitPanics).
+	unit, _, err := r.CompileLuaChunk(t.Name(), []byte(source))
+	if err != nil {
+		return lua.NilValue, err
+	}
+
 	thread := r.MainThread()
 	var result lua.Value
-	_, err := thread.CallContext(lua.RuntimeContextDef{
+	_, err = thread.CallContext(lua.RuntimeContextDef{
 		HardLimits:    limits,
 		RequiredFlags: lua.ComplyCpuSafe | lua.ComplyMemSafe | lua.ComplyIoSafe | lua.ComplyTimeSafe,
 	}, func() error {
-		chunk, err := r.CompileAndLoadLuaChunk(t.Name(), []byte(source), lua.TableValue(env))
-		if err != nil {
-			return err
-		}
+		chunk := r.LoadLuaUnit(unit, lua.TableValue(env))
+		var callErr error
+		result, callErr = lua.Call1(thread, lua.FunctionValue(chunk))
 
-		result, err = lua.Call1(thread, lua.FunctionValue(chunk))
-
-		return err
+		return callErr
 	})
 
 	return result, err
+}
+
+// TestCompileErrorUnderMemoryLimitPanics documents the golua bug worked
+// around in runLua. When it starts failing, the bug is fixed upstream and the
+// sandbox may compile inside the limited context again.
+func TestCompileErrorUnderMemoryLimitPanics(t *testing.T) {
+	r := lua.New(io.Discard)
+	defer func() {
+		if recover() == nil {
+			t.Error("compile error under a memory limit did not panic; golua fixed the double release")
+		}
+	}()
+
+	_, _ = r.MainThread().CallContext(lua.RuntimeContextDef{
+		HardLimits: lua.RuntimeResources{Memory: 1 << 20},
+	}, func() error {
+		_, err := r.CompileAndLoadLuaChunk("script", []byte(`for i = 1, 2 do i = 1 end`), lua.NilValue)
+
+		return err
+	})
 }
 
 func TestFeedScript(t *testing.T) {
@@ -189,10 +223,58 @@ assert(dofile == nil, "dofile is visible")
 assert(collectgarbage == nil, "collectgarbage is visible")
 assert(coroutine == nil, "coroutine is visible")
 assert(_G == nil, "_G is visible")
+assert(pcall == nil, "pcall is visible")
+assert(xpcall == nil, "xpcall is visible")
+assert(setmetatable == nil, "setmetatable is visible")
+assert(getmetatable == nil, "getmetatable is visible")
+assert(print == nil, "print is visible")
+assert(string.dump == nil, "string.dump is visible")
 `, feedLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestAllowedBaseFunctions(t *testing.T) {
+	_, err := runLua(t, `
+local t = { 3, 1, 2, x = "y" }
+local n = 0
+for _, v in ipairs(t) do n = n + v end
+assert(n == 6)
+local keys = 0
+for _ in pairs(t) do keys = keys + 1 end
+assert(keys == 4)
+assert(next({}) == nil)
+assert(select("#", 1, 2, 3) == 3)
+assert(tonumber("42") == 42 and tostring(7) == "7" and type(t) == "table")
+assert(rawequal(t, t) and rawlen(t) == 3 and rawget(t, "x") == "y")
+rawset(t, "z", 1)
+assert(t.z == 1)
+assert(utf8.len("月球") == 2)
+`, feedLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLua55Semantics(t *testing.T) {
+	t.Run("for-loop variable is read-only", func(t *testing.T) {
+		_, err := runLua(t, `for i = 1, 2 do i = i + 1 end`, feedLimits)
+		if err == nil {
+			t.Fatal("assigning a for-loop variable compiled, want a compile error")
+		}
+	})
+
+	t.Run("global declaration", func(t *testing.T) {
+		_, err := runLua(t, `
+global process, assert
+function process() return 1 end
+assert(process() == 1)
+`, feedLimits)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestResourceLimits(t *testing.T) {

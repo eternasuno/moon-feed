@@ -36,11 +36,11 @@ Go and SQLite on the backend, golua (Lua 5.5) for scripts, SolidJS 2 for the fro
 | Script runtime | arnodel/golua (latest, currently v0.4.1, Lua 5.5) | VM step, memory and time limits (alpha) |
 | Feed parsing | gofeed | RSS, Atom and JSON Feed |
 | Readability | readeck/go-readability | Pure Go; the go-shiori version is archived |
-| Frontend | SolidJS 2 | Small output; few pages, no component ecosystem needed |
+| Frontend | SolidJS 2, Tailwind CSS 4 + daisyUI 5 | Small output; built-in daisyUI classes instead of custom CSS; Chinese and English UI |
 | Script editor | CodeMirror 6 | Framework-agnostic, Lua mode from legacy-modes, lighter than Monaco |
 | Rendering | Browserless (third-party service) | Not self-hosted; configured in settings |
 
-A golua v0.4.1 prototype passed the allowlist, infinite loop, table growth, long string and time limit tests (including `-race`) on Go 1.27.4. The repository's devenv and `go.mod` still need to move from Go 1.26 + golua v0.1.2 (milestone 0). Go host calls must implement their own cancellation and response size limits. VM memory accounting covers metered allocations only; a process-wide memory cap is still unverified. If the runtime changes, re-verify Lua 5.5, `utf8` and the resource limit contract first.
+golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long string and time limit tests (including `-race`) on Go 1.27 (milestone 0). It panics on compile errors under a memory limit, so the sandbox compiles outside the limits and recovers panics (design 10.1). Go host calls must implement their own cancellation and response size limits. VM memory accounting covers metered allocations only; a process-wide memory cap is still unverified. If the runtime changes, re-verify Lua 5.5, `utf8` and the resource limit contract first.
 
 ## 3. Architecture
 
@@ -206,7 +206,7 @@ The service should idle at a few dozen MB; the heaviest component, Browserless, 
 Get the core business (every scenario in core.feature) working first, then add external services.
 
 0. **Upgrade**. devenv, `go.mod` and all dependencies on the latest versions (Go 1.27, golua v0.4.1); `devenv shell -- lua-test` passes.
-1. **Core business**. Feed management (with "Read from upstream"), admin login, scheduled fetching, tracked items and dispatch, job queue and workers, Lua sandbox (`ctx.log`, `ctx.feed`), return value validation, script saving, trial runs, CodeMirror editor, admin status display, RSS output. Acceptance: every core.feature scenario.
+1. **Core business**. Feed management (with "Read from upstream"), admin login, scheduled fetching, tracked items and dispatch, job queue and workers, Lua sandbox (`ctx.log`, `ctx.feed`), return value validation, script saving, trial runs, CodeMirror editor, injected function docs with a copy button, zh/en UI, admin status display, RSS output. Acceptance: every core.feature scenario.
 2. **Fetch**. `ctx.fetch` (encoding conversion, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings.
 3. **LLM**. LLM settings, `ctx.llm` (including `json`).
 4. **Finish**. Execution records and log page, scheduled cleanup, deployment docs.

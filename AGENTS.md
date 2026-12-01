@@ -28,7 +28,7 @@ Run `check` and `devenv test` before declaring a change done. Report failures wi
 
 ## Go conventions
 
-- golangci-lint v2 (`.golangci.yml`): functions ≤ 40 lines / 40 statements, cognitive complexity ≤ 10, `errorlint`, `gosec`, `bodyclose`, `sqlclosecheck`, `rowserrcheck`, `revive` rules. Test files are exempt from `errcheck`, `funlen`, `gocognit`, `gosec`.
+- golangci-lint v2 is a Go tool pinned in `golangci-lint.mod` (run by `check`; CI needs only Go). Config `.golangci.yml`: functions ≤ 40 lines / 40 statements, cognitive complexity ≤ 10, `errorlint`, `gosec`, `bodyclose`, `sqlclosecheck`, `rowserrcheck`, `revive` rules. Test files are exempt from `errcheck`, `funlen`, `gocognit`, `gosec`.
 - Format with `gofmt`. Pass `context.Context` as the first argument.
 - Inject time and id generation (`Clock`, `NewID`) instead of calling `time.Now` or `uuid.NewV7` directly in business code, so tests stay deterministic.
 - Tests must not sleep on real time; the suite has a 30-second timeout.
