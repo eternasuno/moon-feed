@@ -1,115 +1,178 @@
-import { createMemo, Errored, For, Loading, onCleanup, Show } from 'solid-js';
-import { CopyFeedUrl, FeedDate } from '../components/feeds/feed-display';
-import { LoadError, LoadingStatus } from '../components/layout';
+import { createMemo, createSignal, For, Show } from 'solid-js';
+import { AsyncBoundary, EmptyState } from '../components/feedback';
+import { FeedCard } from '../components/feeds/feed-card';
+import { Icon } from '../components/icons';
+import { PageHeader } from '../components/page-header';
 import { getFeeds } from '../feeds-api';
+import { feedHealth, needsAttention } from '../format';
 import { useI18n } from '../i18n';
+import { withAbort } from '../resources';
 import type { Feed } from '../types';
+
+const NewFeedLink = () => {
+  const { t } = useI18n();
+
+  return (
+    <a class="btn btn-primary" href="/feeds/new">
+      <Icon name="plus" />
+      {t('feeds.new')}
+    </a>
+  );
+};
 
 export const FeedList = () => {
   const { t } = useI18n();
 
   return (
-    <section class="grid gap-6">
-      <header class="flex flex-wrap items-center justify-between gap-4">
-        <h1 class="text-3xl font-semibold tracking-tight">{t('feeds.list')}</h1>
-        <a class="btn btn-primary" href="/feeds/new">
-          {t('feeds.new')}
-        </a>
-      </header>
-      <Errored
-        fallback={(error, reset) => <LoadError error={error()} retry={reset} />}
-      >
-        <Loading fallback={<LoadingStatus />}>
-          <LoadedFeeds />
-        </Loading>
-      </Errored>
+    <section>
+      <PageHeader
+        title={t('feeds.title')}
+        subtitle={t('feeds.subtitle')}
+        action={<NewFeedLink />}
+      />
+      <AsyncBoundary>
+        <LoadedFeeds />
+      </AsyncBoundary>
     </section>
   );
 };
 
 const LoadedFeeds = () => {
   const { t } = useI18n();
-  const feeds = createMemo(() => {
-    const controller = new AbortController();
-    onCleanup(() => controller.abort());
-
-    return getFeeds(controller.signal);
-  });
+  const feeds = createMemo(() => withAbort(getFeeds), { name: 'feeds' });
 
   return (
     <Show
       when={feeds()?.length}
-      fallback={<p class="rounded-box bg-base-100 p-6">{t('feeds.empty')}</p>}
+      fallback={
+        <EmptyState
+          icon="rss"
+          title={t('feeds.empty.title')}
+          body={t('feeds.empty.body')}
+        >
+          <NewFeedLink />
+        </EmptyState>
+      }
     >
-      <div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">{t('feeds.name')}</th>
-              <th scope="col">{t('feeds.status')}</th>
-              <th scope="col">{t('feeds.lastSuccess')}</th>
-              <th scope="col">{t('feeds.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={feeds()}>{(feed) => <FeedRow feed={feed} />}</For>
-          </tbody>
-        </table>
-      </div>
+      <FeedStats feeds={feeds()} />
+      <FilteredFeeds feeds={feeds()} />
     </Show>
   );
 };
 
-const FeedRow = (props: { feed: Feed }) => {
+const FeedStats = (props: { feeds: Array<Feed> }) => {
   const { t } = useI18n();
-  const editUrl = () => `/feeds/${encodeURIComponent(props.feed.id)}`;
+  const count = (predicate: (feed: Feed) => boolean) =>
+    props.feeds.filter(predicate).length;
 
   return (
-    <tr>
-      <th scope="row" class="min-w-40">
-        <a class="link link-hover wrap-anywhere" href={editUrl()}>
-          {props.feed.name}
-        </a>
-        <p class="mt-1 wrap-anywhere text-xs font-normal text-base-content/70">
-          {props.feed.source.value}
-        </p>
-      </th>
-      <td>
-        <FeedStatus feed={props.feed} />
-      </td>
-      <td>
-        <FeedDate value={props.feed.state.last_success_at} />
-      </td>
-      <td>
-        <div class="flex flex-wrap items-center gap-2">
-          <a class="btn btn-sm btn-ghost" href={editUrl()}>
-            {t('feeds.edit')}
-          </a>
-          <CopyFeedUrl url={props.feed.feed_url} />
-        </div>
-      </td>
-    </tr>
+    <dl class="stats mb-6 grid w-full grid-flow-row grid-cols-2 border border-base-300 bg-base-100 lg:grid-cols-4">
+      <Stat label={t('feeds.stats.total')} value={props.feeds.length} />
+      <Stat
+        label={t('feeds.stats.healthy')}
+        value={count((feed) => feedHealth(feed) === 'healthy')}
+        class="text-success"
+      />
+      <Stat
+        label={t('feeds.stats.attention')}
+        value={count(needsAttention)}
+        class="text-warning"
+      />
+      <Stat
+        label={t('feeds.stats.processing')}
+        value={props.feeds.reduce((sum, feed) => sum + feed.processing, 0)}
+        class="text-info"
+      />
+    </dl>
   );
 };
 
-const FeedStatus = (props: { feed: Feed }) => {
+const Stat = (props: { label: string; value: number; class?: string }) => (
+  <div class="stat">
+    <dt class="stat-title">{props.label}</dt>
+    <dd class={['stat-value text-3xl', props.class]}>{props.value}</dd>
+  </div>
+);
+
+type Filter = 'all' | 'attention';
+
+const matches = (feed: Feed, query: string, filter: Filter) => {
+  if (filter === 'attention' && !needsAttention(feed)) return false;
+
+  const needle = query.trim().toLowerCase();
+
+  return (
+    feed.name.toLowerCase().includes(needle) ||
+    feed.source.value.toLowerCase().includes(needle)
+  );
+};
+
+const FilteredFeeds = (props: { feeds: Array<Feed> }) => {
+  const { t } = useI18n();
+  const [query, setQuery] = createSignal('', { name: 'feed search' });
+  const [filter, setFilter] = createSignal<Filter>('all', {
+    name: 'feed filter',
+  });
+  const visible = createMemo(() =>
+    props.feeds.filter((feed) => matches(feed, query(), filter()))
+  );
+
+  return (
+    <>
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <label class="input w-full sm:w-80">
+          <Icon name="search" class="size-4 opacity-60" />
+          <input
+            type="search"
+            placeholder={t('feeds.search')}
+            aria-label={t('feeds.search')}
+            onInput={(event) => setQuery(event.currentTarget.value)}
+          />
+        </label>
+        <FilterTabs value={filter()} onChange={setFilter} />
+      </div>
+      <Show
+        when={visible().length}
+        fallback={
+          <p class="rounded-box bg-base-100 p-6 text-center text-base-content/70">
+            {t('feeds.noMatches')}
+          </p>
+        }
+      >
+        <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <For each={visible()} keyed={(feed) => feed.id}>
+            {(feed) => <FeedCard feed={feed()} />}
+          </For>
+        </div>
+      </Show>
+    </>
+  );
+};
+
+const FilterTabs = (props: {
+  value: Filter;
+  onChange: (filter: Filter) => void;
+}) => {
   const { t } = useI18n();
 
   return (
-    <div class="flex flex-col items-start gap-1.5">
-      <Show when={props.feed.state.last_error}>
-        {(error) => (
-          <span class="badge badge-error" title={error()}>
-            {t('feeds.fetchError')}
-          </span>
+    <fieldset class="join">
+      <legend class="sr-only">{t('feeds.filter')}</legend>
+      <For each={['all', 'attention'] as const}>
+        {(option) => (
+          <button
+            type="button"
+            class={[
+              'btn join-item btn-sm',
+              props.value === option ? 'btn-primary' : 'btn-ghost',
+            ]}
+            aria-pressed={props.value === option ? 'true' : 'false'}
+            onClick={() => props.onChange(option)}
+          >
+            {t(`feeds.filter.${option}`)}
+          </button>
         )}
-      </Show>
-      <Show when={props.feed.has_failed}>
-        <span class="badge badge-warning">{t('feeds.failedItems')}</span>
-      </Show>
-      <span class="badge badge-ghost">
-        {t('feeds.processingCount', { count: props.feed.processing })}
-      </span>
-    </div>
+      </For>
+    </fieldset>
   );
 };

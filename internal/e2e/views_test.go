@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/xml"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +21,7 @@ import (
 func TestViewsDerivedStatus(t *testing.T) {
 	f := newFixture(t)
 	id := f.createFeed(t)
-	viewsSaveProcessor(t, f, id, `function process(it) error("cannot process " .. it.title) end`)
+	lifecycleSaveScript(t, f, id, `function process(it) error("cannot process " .. it.title) end`)
 	f.setUpstream(http.StatusOK, rssBody("B"))
 	f.fetch(t)
 	f.runOne(t)
@@ -40,9 +39,7 @@ func TestViewsDerivedStatus(t *testing.T) {
 		t.Fatalf("initial processing error = %q, want cannot process B", *before.Output.Error)
 	}
 
-	f.setUpstream(http.StatusOK, rssBody("B"))
-	f.advanceToFetch(t, id)
-	f.fetch(t)
+	refetch(t, f, id, rssBody("B"))
 	recovered := viewsListFeed(t, f, id)
 	if recovered.State.LastError != nil || !recovered.HasFailed || recovered.Processing != 1 {
 		t.Errorf("feed list after recovery = %+v, want cleared fetch error, failed marker and one processing item", recovered.Feed)
@@ -53,7 +50,7 @@ func TestViewsDerivedStatus(t *testing.T) {
 		t.Errorf("retry replaced B: before = %+v, during retry = %+v", before, processing)
 	}
 
-	viewsSaveProcessor(t, f, id, `function process(it) error("latest error for " .. it.title) end`)
+	lifecycleSaveScript(t, f, id, `function process(it) error("latest error for " .. it.title) end`)
 	f.runOne(t)
 	waiting := viewsFailedB(t, f, id, false)
 	if !strings.Contains(*waiting.Output.Error, "latest error for B") {
@@ -71,12 +68,12 @@ func TestViewsTrialDraft(t *testing.T) {
 	end`
 	f := newFixture(t)
 	id := f.createFeed(t)
-	viewsSaveProcessor(t, f, id, saved)
+	lifecycleSaveScript(t, f, id, saved)
 	f.fetch(t)
 	f.runOne(t)
 
 	before := viewsListFeed(t, f, id).Feed
-	items := viewsItems(t, f, id)
+	items := lifecycleItems(t, f, id)
 	requests := len(f.requests())
 	f.setUpstream(http.StatusOK, rssBody("Third", "First", "Second", "Fourth"))
 	samples := viewsTrialSamples(t, f, id)
@@ -99,9 +96,9 @@ func TestViewsOutputRSS(t *testing.T) {
 		Title: "Curated news", Description: "Selected stories", Link: "https://curated.example/",
 		Language: "fr", Image: "https://curated.example/icon.png",
 	}
-	in := feed.Input{Name: "Curated", Source: source.Source{Kind: source.KindRSSURL, Value: f.upstream.URL}, Channel: channel}
+	in := feed.Input{Name: "Curated", Source: source.Source{Kind: source.KindRSSURL, Value: upstreamURL}, Channel: channel}
 	created := f.request(t, http.MethodPost, "/api/feeds", in)
-	id := decodeBody[viewsFeedResponse](t, created, http.StatusCreated).ID
+	id := decodeBody[feedsResponse](t, created, http.StatusCreated).ID
 	url := viewsListFeed(t, f, id).FeedURL
 
 	f.setUpstream(http.StatusOK, viewsUpstreamRSS("No script"))
@@ -120,23 +117,17 @@ func TestViewsOutputRSS(t *testing.T) {
 	parsed := viewsParseRSS(t, response)
 	viewsAssertChannel(t, parsed, channel)
 	viewsAssertRSSEntries(t, parsed, outputs)
-	viewsAssertXMLGUIDs(t, response.Body.Bytes(), outputs)
 	viewsAssertNotModified(t, f, url, response.Header().Get("ETag"))
 	if got := viewsMixedOutputs(t, f, id); !reflect.DeepEqual(got, outputs) {
 		t.Errorf("outputs changed after rendering RSS: before = %+v, after = %+v", outputs, got)
 	}
 }
 
-type viewsFeedResponse struct {
-	feed.Feed
-	FeedURL string `json:"feed_url"`
-}
-
-func viewsListFeed(t *testing.T, f *fixture, id string) viewsFeedResponse {
+func viewsListFeed(t *testing.T, f *fixture, id string) feedsResponse {
 	t.Helper()
 
 	response := f.request(t, http.MethodGet, "/api/feeds", nil)
-	feeds := decodeBody[[]viewsFeedResponse](t, response, http.StatusOK)
+	feeds := decodeBody[[]feedsResponse](t, response, http.StatusOK)
 	if len(feeds) != 1 || feeds[0].ID != id {
 		t.Fatalf("feed list = %+v, want only feed %s", feeds, id)
 	}
@@ -144,25 +135,10 @@ func viewsListFeed(t *testing.T, f *fixture, id string) viewsFeedResponse {
 	return feeds[0]
 }
 
-func viewsItems(t *testing.T, f *fixture, id string) []feed.TrackedItem {
-	t.Helper()
-
-	response := f.request(t, http.MethodGet, "/api/feeds/"+id+"/items", nil)
-
-	return decodeBody[[]feed.TrackedItem](t, response, http.StatusOK)
-}
-
-func viewsSaveProcessor(t *testing.T, f *fixture, id, code string) {
-	t.Helper()
-
-	response := f.request(t, http.MethodPut, "/api/feeds/"+id+"/processor", map[string]string{"code": code})
-	decodeBody[map[string]string](t, response, http.StatusOK)
-}
-
 func viewsFailedB(t *testing.T, f *fixture, id string, processing bool) feed.TrackedItem {
 	t.Helper()
 
-	rows := viewsItems(t, f, id)
+	rows := lifecycleItems(t, f, id)
 	if len(rows) != 1 || rows[0].Output == nil {
 		t.Fatalf("items = %+v, want one tracked item with output", rows)
 	}
@@ -254,14 +230,11 @@ func viewsAssertTrialUnchanged(t *testing.T, f *fixture, before feed.Feed, items
 		t.Errorf("trial changed feed or fetch state: before = %+v, after = %+v", before, got)
 	}
 
-	if got := viewsItems(t, f, before.ID); !reflect.DeepEqual(got, items) {
+	if got := lifecycleItems(t, f, before.ID); !reflect.DeepEqual(got, items) {
 		t.Errorf("trial changed tracked items, jobs or outputs: before = %+v, after = %+v", items, got)
 	}
 
-	response := f.request(t, http.MethodGet, "/api/feeds/"+before.ID+"/processor", nil)
-	if got := decodeBody[map[string]string](t, response, http.StatusOK)["code"]; got != saved {
-		t.Errorf("processor after trial = %q, want saved code %q", got, saved)
-	}
+	lifecycleRequireScript(t, f, before.ID, saved)
 }
 
 func viewsAssertNextScheduledFetch(t *testing.T, f *fixture, id string) {
@@ -277,7 +250,7 @@ func viewsAssertNextScheduledFetch(t *testing.T, f *fixture, id string) {
 	f.advanceToFetch(t, id)
 	f.fetch(t)
 	f.runOne(t)
-	rows := viewsItems(t, f, id)
+	rows := lifecycleItems(t, f, id)
 	if len(rows) != 1 || rows[0].Output == nil {
 		t.Fatalf("scheduled fetch items = %+v, want one processed item", rows)
 	}
@@ -314,29 +287,25 @@ func viewsUpstreamRSS(titles ...string) string {
 func viewsPrepareMixedOutputs(t *testing.T, f *fixture, id string) {
 	t.Helper()
 
-	viewsSaveProcessor(t, f, id, `function process(it)
+	lifecycleSaveScript(t, f, id, `function process(it)
 		if it.title == "C" then return nil end
 		if it.title == "B" or it.title == "E" then error("failed <" .. it.title .. ">") end
 		return it
 	end`)
-	f.setUpstream(http.StatusOK, viewsUpstreamRSS("A", "B", "C", "E"))
-	f.advanceToFetch(t, id)
-	f.fetch(t)
+	refetch(t, f, id, viewsUpstreamRSS("A", "B", "C", "E"))
 	for range 4 {
 		f.runOne(t)
 	}
 
-	viewsSaveProcessor(t, f, id, `function process(it) error("latest failure <" .. it.title .. ">") end`)
-	f.setUpstream(http.StatusOK, viewsUpstreamRSS("B", "C", "E", "D", "A"))
-	f.advanceToFetch(t, id)
-	f.fetch(t)
+	lifecycleSaveScript(t, f, id, `function process(it) error("latest failure <" .. it.title .. ">") end`)
+	refetch(t, f, id, viewsUpstreamRSS("B", "C", "E", "D", "A"))
 	f.runOne(t) // Complete B's retry while E's retry and D's first job remain queued.
 }
 
 func viewsMixedOutputs(t *testing.T, f *fixture, id string) []feed.Output {
 	t.Helper()
 
-	rows := viewsItems(t, f, id)
+	rows := lifecycleItems(t, f, id)
 	want := []struct {
 		title      string
 		status     item.Status
@@ -509,30 +478,6 @@ func viewsAssertPubDate(t *testing.T, entry *gofeed.Item, want string) {
 
 	if entry.PublishedParsed == nil || entry.PublishedParsed.UTC().Format(time.RFC3339) != want {
 		t.Errorf("RSS publication date of %q = %q, want %s", entry.Title, entry.Published, want)
-	}
-}
-
-func viewsAssertXMLGUIDs(t *testing.T, body []byte, outputs []feed.Output) {
-	t.Helper()
-
-	var doc struct {
-		GUIDs []struct {
-			ID          string `xml:",chardata"`
-			IsPermaLink string `xml:"isPermaLink,attr"`
-		} `xml:"channel>item>guid"`
-	}
-	if err := xml.Unmarshal(body, &doc); err != nil {
-		t.Fatalf("decode RSS GUID attributes: %v", err)
-	}
-
-	if len(doc.GUIDs) != len(outputs) {
-		t.Fatalf("RSS GUID count = %d, want %d", len(doc.GUIDs), len(outputs))
-	}
-
-	for i, guid := range doc.GUIDs {
-		if guid.ID != outputs[i].ID || guid.IsPermaLink != "false" {
-			t.Errorf("RSS GUID %d = %+v, want output ID %q with isPermaLink=false", i, guid, outputs[i].ID)
-		}
 	}
 }
 

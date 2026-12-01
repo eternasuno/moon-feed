@@ -1,16 +1,12 @@
-package netguard_test
+package netguard
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
-	"strconv"
+	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/eternasuno/moon-feed/internal/netguard"
 )
 
 func TestIsForbidden(t *testing.T) {
@@ -46,99 +42,72 @@ func TestIsForbidden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.ip, func(t *testing.T) {
-			if got := netguard.IsForbidden(netip.MustParseAddr(tc.ip)); got != tc.forbidden {
+			if got := IsForbidden(netip.MustParseAddr(tc.ip)); got != tc.forbidden {
 				t.Errorf("IsForbidden(%s) = %t, want %t", tc.ip, got, tc.forbidden)
 			}
 		})
 	}
 }
 
-func TestClientLoopback(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
-	restricted := netguard.NewClient(false)
-	defer restricted.CloseIdleConnections()
-	resp, err := restricted.Get(server.URL)
-	if resp != nil {
-		resp.Body.Close()
+func TestCheckDialAddress(t *testing.T) {
+	if err := checkDialAddress("tcp", "[2606:4700::1]:443", nil); err != nil {
+		t.Errorf("public dial error = %v, want nil", err)
 	}
 
-	if !errors.Is(err, netguard.ErrForbiddenAddress) {
-		t.Fatalf("restricted Get error = %v, want ErrForbiddenAddress", err)
-	}
-
-	allowed := netguard.NewClient(true)
-	defer allowed.CloseIdleConnections()
-	resp, err = allowed.Get(server.URL)
-	if err != nil {
-		t.Fatalf("allowPrivate Get: %v", err)
-	}
-
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusNoContent)
+	if err := checkDialAddress("tcp", "not an address", nil); err == nil || !strings.Contains(err.Error(), "parse dial address") {
+		t.Errorf("malformed dial error = %v, want a parse dial address error", err)
 	}
 }
 
-func TestClientRedirectLimit(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		remaining, err := strconv.Atoi(r.URL.Path[1:])
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-
-		if remaining == 0 {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-
-		http.Redirect(w, r, fmt.Sprintf("/%d", remaining-1), http.StatusFound)
-	}))
-	defer server.Close()
-
-	client := netguard.NewClient(true)
-	defer client.CloseIdleConnections()
-	resp, err := client.Get(server.URL + "/5")
-	if err != nil {
-		t.Fatalf("Get with five redirects: %v", err)
+func TestNewDialer(t *testing.T) {
+	control := newDialer(false).Control
+	if control == nil {
+		t.Fatal("newDialer(false).Control is nil")
 	}
 
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Errorf("status after five redirects = %d, want %d", resp.StatusCode, http.StatusNoContent)
+	if err := control("tcp", "127.0.0.1:80", nil); !errors.Is(err, ErrForbiddenAddress) {
+		t.Errorf("newDialer(false).Control error = %v, want ErrForbiddenAddress", err)
 	}
 
-	resp, err = client.Get(server.URL + "/6")
-	if err == nil {
-		resp.Body.Close()
-		t.Fatal("Get followed six redirects")
-	}
-
-	if !strings.Contains(err.Error(), "redirect limit") {
-		t.Errorf("Get with six redirects error = %v, want a redirect limit error", err)
+	if newDialer(true).Control != nil {
+		t.Error("newDialer(true).Control is set, want nil")
 	}
 }
 
-func TestClientRedirectScheme(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "ftp://example.com/file", http.StatusFound)
-	}))
-	defer server.Close()
-
-	client := netguard.NewClient(true)
-	defer client.CloseIdleConnections()
-	resp, err := client.Get(server.URL)
-	if err == nil {
-		resp.Body.Close()
-		t.Fatal("Get followed an FTP redirect")
+func TestCheckRedirect(t *testing.T) {
+	checkRedirect := NewClient(true).CheckRedirect
+	if checkRedirect == nil {
+		t.Fatal("NewClient(true).CheckRedirect is nil")
 	}
 
-	// Require a policy error so the transport's generic protocol error cannot pass this test.
-	if !strings.Contains(err.Error(), "redirect scheme") {
-		t.Errorf("Get with FTP redirect error = %v, want a redirect scheme error", err)
+	previous := &http.Request{URL: &url.URL{Scheme: "https", Host: "example.org", Path: "/start"}}
+	via := []*http.Request{previous, previous, previous, previous, previous, previous}
+	cases := []struct {
+		name   string
+		scheme string
+		count  int
+		want   string
+	}{
+		{"allow fifth HTTP redirect", "http", 5, ""},
+		{"allow fifth HTTPS redirect", "https", 5, ""},
+		{"reject sixth redirect", "https", 6, "redirect limit"},
+		{"reject FTP redirect", "ftp", 1, "redirect scheme"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &http.Request{URL: &url.URL{Scheme: tc.scheme, Host: "example.org", Path: "/next"}}
+			err := checkRedirect(req, via[:tc.count])
+			if tc.want == "" {
+				if err != nil {
+					t.Errorf("CheckRedirect() = %v, want nil", err)
+				}
+
+				return
+			}
+
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("CheckRedirect() = %v, want an error containing %q", err, tc.want)
+			}
+		})
 	}
 }

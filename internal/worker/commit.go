@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 )
@@ -62,7 +61,7 @@ func outputJSON(input string, res sandbox.Result) (string, error) {
 }
 
 func (p *Pool) writeOutput(ctx context.Context, tx *sql.Tx, trackedID, content string, res sandbox.Result) error {
-	now := clock.Millis(p.Clock.Now())
+	now := p.Clock.Now().UnixMilli()
 	var message any
 	if res.Status == item.StatusFailed {
 		message = res.Error

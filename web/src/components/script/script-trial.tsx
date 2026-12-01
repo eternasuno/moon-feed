@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { getTrialSamples, runTrial } from '../../script-api';
+import { Icon } from '../icons';
 import { type TrialResult, TrialResultCard } from './trial-result';
 
 type TrialProgress =
@@ -60,7 +61,7 @@ const useTrial = (props: TrialProps) => {
     try {
       const { items } = await getTrialSamples(feedId, signal);
       signal.throwIfAborted();
-      await runSamples(feedId, code, items.slice(0, 3), signal);
+      await runSamples(feedId, code, items, signal);
     } catch (error) {
       if (!signal.aborted) setProgress({ status: 'sampleError', error });
     }
@@ -94,20 +95,32 @@ export const ScriptTrial = (props: TrialProps) => {
   };
 
   return (
-    <section class="grid min-w-0 gap-3">
-      <div class="flex flex-wrap items-center gap-3">
+    <section
+      class="grid min-w-0 gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:p-5"
+      aria-labelledby="script-trial-title"
+    >
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="max-w-2xl">
+          <h2 id="script-trial-title" class="font-semibold">
+            {t('script.panel.trial')}
+          </h2>
+          <p class="text-sm text-base-content/70">{t('script.trialIntro')}</p>
+        </div>
         <button
           type="button"
-          class="btn btn-secondary"
+          class="btn btn-secondary btn-sm"
           disabled={!props.ready}
           onClick={() => void trial.start()}
         >
+          <Show when={inProgress()} fallback={<Icon name="play" />}>
+            <span class="loading loading-spinner loading-xs" />
+          </Show>
           {inProgress() ? t('script.trialRestart') : t('script.trial')}
         </button>
-        <TrialProgressMessage progress={trial.progress()} />
-      </div>
+      </header>
+      <TrialProgressMessage progress={trial.progress()} />
       <Show when={trial.results().length > 0}>
-        <div class="grid min-w-0 gap-2 sm:grid-cols-3">
+        <div class="grid min-w-0 items-start gap-3 lg:grid-cols-3">
           <For each={trial.results()}>
             {(result, index) => (
               <TrialResultCard result={result} number={index() + 1} />
@@ -142,12 +155,12 @@ const TrialProgressMessage = (props: { progress: TrialProgress }) => {
 
   return (
     <>
-      <span class="text-sm" role="status">
+      <p class="text-sm text-base-content/70" role="status">
         {progressText()}
-      </span>
+      </p>
       <Show when={failure()}>
         {(result) => (
-          <p class="alert alert-error wrap-anywhere" role="alert">
+          <p class="alert alert-error alert-soft wrap-anywhere" role="alert">
             {t('script.samplesFailed', {
               detail: translateError(result().error),
             })}

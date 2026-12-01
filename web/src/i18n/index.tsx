@@ -8,12 +8,25 @@ import {
 import { ApiError } from '../api';
 import * as common from './messages/common';
 import * as feeds from './messages/feeds';
+import * as items from './messages/items';
 import * as script from './messages/script';
 import * as settings from './messages/settings';
 
 const messages = {
-  zh: { ...common.zh, ...settings.zh, ...feeds.zh, ...script.zh },
-  en: { ...common.en, ...settings.en, ...feeds.en, ...script.en },
+  zh: {
+    ...common.zh,
+    ...settings.zh,
+    ...feeds.zh,
+    ...items.zh,
+    ...script.zh,
+  },
+  en: {
+    ...common.en,
+    ...settings.en,
+    ...feeds.en,
+    ...items.en,
+    ...script.en,
+  },
 };
 
 const localeKey = 'moonfeed.locale';
@@ -36,14 +49,18 @@ type I18n = {
 
 const I18nContext = createContext<I18n>();
 
-const initialLocale = (): Locale => {
+const readSavedLocale = () => {
   try {
-    const saved = localStorage.getItem(localeKey);
-    if (saved === 'zh' || saved === 'en') {
-      return saved;
-    }
+    return localStorage.getItem(localeKey);
   } catch {
-    return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    return null;
+  }
+};
+
+const initialLocale = (): Locale => {
+  const saved = readSavedLocale();
+  if (saved === 'zh' || saved === 'en') {
+    return saved;
   }
 
   return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';

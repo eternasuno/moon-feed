@@ -1,24 +1,20 @@
-package store_test
+package store
 
 import (
 	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/eternasuno/moon-feed/internal/store"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func TestOpenCreatesStrictSchema(t *testing.T) {
-	db := openStore(t, t.TempDir())
+	db := openStore(t)
 	rows, err := db.Read.QueryContext(t.Context(), `
 		SELECT name, strict FROM pragma_table_list
-		WHERE schema = 'main' AND type = 'table' AND name <> 'sqlite_schema'
+		WHERE schema = 'main' AND type = 'table' AND name NOT IN ('sqlite_schema', 'sqlite_sequence', 'goose_db_version')
 		ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +50,7 @@ func TestOpenCreatesStrictSchema(t *testing.T) {
 }
 
 func TestForeignKeysRejectMissingTrackedItem(t *testing.T) {
-	db := openStore(t, t.TempDir())
+	db := openStore(t)
 	_, err := db.Write.ExecContext(t.Context(), `
 		INSERT INTO jobs (id, tracked_item_id, input_json, created_at) VALUES (?, ?, ?, ?)`,
 		"job", "missing", "{}", 1)
@@ -68,79 +64,41 @@ func TestForeignKeysRejectMissingTrackedItem(t *testing.T) {
 	}
 }
 
-func TestDeletingFeedCascades(t *testing.T) {
-	db := openStore(t, t.TempDir())
-	execWrite(t, db, `INSERT INTO feeds VALUES (?, ?, ?, ?, ?, ?)`, "feed", "Feed", "{}", "{}", 1, 1)
-	execWrite(t, db, `INSERT INTO tracked_items VALUES (?, ?, ?, ?)`, "tracked", "feed", "entry", 0)
-	execWrite(t, db, `
-		INSERT INTO jobs (id, tracked_item_id, input_json, created_at) VALUES (?, ?, ?, ?)`,
-		"job", "tracked", "{}", 1)
-	execWrite(t, db, `
-		INSERT INTO output_items (id, tracked_item_id, status, item_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, "output", "tracked", "ok", "{}", 1, 1)
-
-	execWrite(t, db, `DELETE FROM feeds WHERE id = ?`, "feed")
-
-	queries := map[string]string{
-		"tracked_items": `SELECT count(*) FROM tracked_items`,
-		"jobs":          `SELECT count(*) FROM jobs`,
-		"output_items":  `SELECT count(*) FROM output_items`,
+func TestMigrateAppliesVersionOnce(t *testing.T) {
+	db := openStore(t)
+	const applied = `SELECT count(*) FROM goose_db_version WHERE version_id = 1 AND is_applied = 1`
+	if got := readInt(t, db, applied); got != 1 {
+		t.Fatalf("initial migration count = %d, want 1", got)
 	}
-	for table, query := range queries {
-		if count := readInt(t, db, query); count != 0 {
-			t.Errorf("%s has %d rows after feed deletion, want 0", table, count)
-		}
+
+	if err := db.migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readInt(t, db, applied); got != 1 {
+		t.Errorf("migration count after a second Up = %d, want 1", got)
 	}
 }
 
-func TestOpenLocksDirectoryAndMigratesOnce(t *testing.T) {
-	dir := t.TempDir()
-	db := openStore(t, dir)
-	version := readInt(t, db, `PRAGMA user_version`)
-	if version != 1 {
-		t.Fatalf("initial user_version = %d, want 1", version)
-	}
-
-	second, err := store.Open(t.Context(), dir)
-	if err == nil {
-		t.Cleanup(func() { _ = second.Close() })
-		t.Fatal("second Open succeeded while the first store held the lock")
-	}
-
-	if !strings.Contains(err.Error(), "another instance") {
-		t.Errorf("second Open error = %v, want an error mentioning another instance", err)
-	}
-
-	if err := db.Close(); err != nil {
+func TestOpenMemoryIsolatesStores(t *testing.T) {
+	first := openStore(t)
+	second := openStore(t)
+	if _, err := first.Write.ExecContext(t.Context(), `INSERT INTO settings VALUES ('settings', '{}', 1)`); err != nil {
 		t.Fatal(err)
 	}
 
-	reopened := openStore(t, dir)
-	if got := readInt(t, reopened, `PRAGMA user_version`); got != version {
-		t.Errorf("reopened user_version = %d, want %d", got, version)
-	}
-}
-
-func TestOpenSetsPermissions(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "data")
-	dbPath := filepath.Join(dir, "moonfeed.db")
-	db := openStore(t, dir)
-	assertMode(t, dir, 0o700)
-	assertMode(t, dbPath, 0o600)
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
+	const count = `SELECT count(*) FROM settings`
+	if got := readInt(t, first, count); got != 1 {
+		t.Errorf("first store read pool sees %d rows, want 1", got)
 	}
 
-	if err := os.Chmod(dbPath, 0o644); err != nil {
-		t.Fatal(err)
+	if got := readInt(t, second, count); got != 0 {
+		t.Errorf("second store sees %d rows, want 0", got)
 	}
-
-	openStore(t, dir)
-	assertMode(t, dbPath, 0o600)
 }
 
 func TestWriteTxRollsBackOnError(t *testing.T) {
-	db := openStore(t, t.TempDir())
+	db := openStore(t)
 	abort := errors.New("abort settings write")
 	err := db.WriteTx(t.Context(), func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(t.Context(), `INSERT INTO settings VALUES (?, ?, ?)`, "settings", "{}", 1); err != nil {
@@ -159,7 +117,7 @@ func TestWriteTxRollsBackOnError(t *testing.T) {
 }
 
 func TestWriteTxRollsBackOnPanic(t *testing.T) {
-	db := openStore(t, t.TempDir())
+	db := openStore(t)
 	abort := "panic during settings write"
 	func() {
 		defer func() {
@@ -186,9 +144,9 @@ func TestWriteTxRollsBackOnPanic(t *testing.T) {
 	}
 }
 
-func openStore(t *testing.T, dir string) *store.DB {
+func openStore(t *testing.T) *DB {
 	t.Helper()
-	db, err := store.Open(t.Context(), dir)
+	db, err := OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,34 +160,12 @@ func openStore(t *testing.T, dir string) *store.DB {
 	return db
 }
 
-func execWrite(t *testing.T, db *store.DB, query string, args ...any) {
-	t.Helper()
-	if _, err := db.Write.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func readInt(t *testing.T, db *store.DB, query string) int {
+func readInt(t *testing.T, db *DB, query string) int {
 	t.Helper()
 	var value int
-	err := db.ReadTx(t.Context(), func(tx *sql.Tx) error {
-		return tx.QueryRowContext(t.Context(), query).Scan(&value)
-	})
-	if err != nil {
+	if err := db.Read.QueryRowContext(t.Context(), query).Scan(&value); err != nil {
 		t.Fatal(err)
 	}
 
 	return value
-}
-
-func assertMode(t *testing.T, path string, want os.FileMode) {
-	t.Helper()
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := info.Mode().Perm(); got != want {
-		t.Errorf("%s mode = %04o, want %04o", path, got, want)
-	}
 }

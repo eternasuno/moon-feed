@@ -11,7 +11,7 @@ export type Channel = {
   image: string;
 };
 
-export type Options = {
+type Options = {
   fetch_interval_min: number | null;
   max_items: number | null;
 };
@@ -23,7 +23,7 @@ export type FeedInput = {
   options: Options;
 };
 
-export type FeedState = {
+type FeedState = {
   next_fetch_at: number;
   last_fetch_at: number | null;
   last_success_at: number | null;
@@ -35,8 +35,6 @@ export type Feed = FeedInput & {
   state: FeedState;
   has_failed: boolean;
   processing: number;
-  created_at: number;
-  updated_at: number;
   feed_url: string;
 };
 
@@ -52,13 +50,10 @@ export type Item = {
 
 type ItemStatus = 'processed' | 'filtered' | 'failed';
 
-export type Output = {
-  id: string;
+type Output = {
   status: ItemStatus;
   item: Item;
   error: string | null;
-  created_at: number;
-  updated_at: number;
 };
 
 export type TrackedItem = {

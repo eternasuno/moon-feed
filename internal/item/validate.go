@@ -19,16 +19,13 @@ const (
 	categoryRunes    = 100
 )
 
-// ErrNotItem is returned when a script value cannot represent an item table.
-var ErrNotItem = errors.New("must return an item or nil")
-
 // Validate converts a sandbox return table into an item in field-name order.
 func Validate(v any) (Item, error) {
 	fields, ok := v.(map[string]any)
 	if !ok {
 		sequence, ok := v.([]any)
 		if !ok || len(sequence) != 0 {
-			return Item{}, ErrNotItem
+			return Item{}, errors.New("must return an item or nil")
 		}
 	}
 
@@ -48,13 +45,10 @@ func Validate(v any) (Item, error) {
 
 func setField(it *Item, name string, value any) error {
 	if name == "categories" {
-		categories, err := validateCategories(value)
-		if err != nil {
-			return err
-		}
+		var err error
+		it.Categories, err = validateCategories(value)
 
-		it.Categories = categories
-		return nil
+		return err
 	}
 
 	dest := stringField(it, name)
@@ -139,10 +133,6 @@ func validWebURL(text string) bool {
 }
 
 func validateCategories(value any) ([]string, error) {
-	if fields, ok := value.(map[string]any); ok && len(fields) == 0 {
-		return []string{}, nil
-	}
-
 	sequence, ok := value.([]any)
 	if !ok {
 		return nil, errors.New("wrong field type: categories")

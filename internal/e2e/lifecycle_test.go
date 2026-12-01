@@ -2,21 +2,21 @@ package e2e
 
 import (
 	"context"
-	"encoding/xml"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
+
+	"github.com/mmcdole/gofeed"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
-	"github.com/eternasuno/moon-feed/internal/store"
 	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
@@ -108,7 +108,7 @@ func TestLifecycleRestart(t *testing.T) {
 		lifecycleRequirePreviousRSS(t, f, id, previous)
 	})
 
-	lifecycleReopen(t, f)
+	lifecycleRestartServices(t, f)
 	lifecycleRequireJobCounts(t, f, 2, 1)
 	if err := f.worker.Recover(f.ctx); err != nil {
 		t.Fatalf("recover pending jobs: %v", err)
@@ -122,7 +122,7 @@ func TestLifecycleRestart(t *testing.T) {
 		runs := lifecycleFirstRestartRuns(t, started)
 		lifecycleRequireWaiting(t, started)
 		lifecycleRequirePreviousRSS(t, f, id, previous)
-		close(runs["E retry"])
+		close(runs["E"])
 		third := lifecycleStarted(t, started)
 		if third.title != "C" {
 			t.Fatalf("third recovery start = %q, want C", third.title)
@@ -132,7 +132,7 @@ func TestLifecycleRestart(t *testing.T) {
 		close(runs["B"])
 		close(third.release)
 		synctest.Wait()
-		lifecycleRequireProcessed(t, f, id, "Processed E retry", "Processed B", "Processed C")
+		lifecycleRequireProcessed(t, f, id, "Processed E", "Processed B", "Processed C")
 	})
 }
 
@@ -284,14 +284,14 @@ func lifecycleFirstRestartRuns(t *testing.T, started <-chan lifecycleRun) map[st
 	first := lifecycleStarted(t, started)
 	second := lifecycleStarted(t, started)
 	runs := map[string]chan struct{}{first.title: first.release, second.title: second.release}
-	if runs["E retry"] == nil || runs["B"] == nil {
-		t.Fatalf("running jobs = %q and %q, want E retry and B", first.title, second.title)
+	if runs["E"] == nil || runs["B"] == nil {
+		t.Fatalf("running jobs = %q and %q, want E and B", first.title, second.title)
 	}
 
 	return runs
 }
 
-func lifecycleQueueRestartJobs(t *testing.T, f *fixture, id string) lifecycleRSSItem {
+func lifecycleQueueRestartJobs(t *testing.T, f *fixture, id string) *gofeed.Item {
 	t.Helper()
 
 	f.setUpstream(http.StatusOK, rssBody("E"))
@@ -304,80 +304,51 @@ func lifecycleQueueRestartJobs(t *testing.T, f *fixture, id string) lifecycleRSS
 	}
 
 	lifecycleSaveScript(t, f, id, `function process(item) item.title = "Processed " .. item.title; return item end`)
-	body := strings.Replace(rssBody("E", "B", "C"), "<title>E</title>", "<title>E retry</title>", 1)
-	f.setUpstream(http.StatusOK, body)
-	f.advanceToFetch(t, id)
-	f.fetch(t)
+	body := strings.Replace(rssBody("E", "B", "C"), "</item>", "<pubDate>"+resultsPublication+"</pubDate></item>", 1)
+	refetch(t, f, id, body)
 
 	return previous[0]
 }
 
-func lifecycleReopen(t *testing.T, f *fixture) {
+func lifecycleRestartServices(t *testing.T, f *fixture) {
 	t.Helper()
 
-	if err := f.db.Close(); err != nil {
-		t.Fatalf("close database before restart: %v", err)
-	}
-
-	db, err := store.Open(f.ctx, f.cfg.DataDir)
-	if err != nil {
-		t.Fatalf("reopen database: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close reopened database: %v", err)
-		}
-	})
-	f.db = db
-	f.settings, err = settings.Load(f.ctx, db, f.clock, f.newID, "e2e")
+	// Keep the in-memory database alive across the service restart.
+	service, err := settings.Load(f.ctx, f.db, f.clock, f.newID, "e2e")
 	if err != nil {
 		t.Fatalf("reload settings: %v", err)
 	}
 
+	f.settings = service
 	f.wireServices()
-	t.Cleanup(f.reader.Client.CloseIdleConnections)
 }
 
-type lifecycleRSSItem struct {
-	GUID        string `xml:"guid"`
-	Title       string `xml:"title"`
-	Description string `xml:"description"`
-}
-
-func lifecycleRSS(t *testing.T, f *fixture, id string) []lifecycleRSSItem {
+func lifecycleRSS(t *testing.T, f *fixture, id string) []*gofeed.Item {
 	t.Helper()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/feeds/"+id+".xml", nil)
-	res := httptest.NewRecorder()
-	f.handler.ServeHTTP(res, req)
-	if res.Code != http.StatusOK {
-		t.Fatalf("public RSS response = %d: %s", res.Code, res.Body.String())
-	}
+	res := viewsPublicRSS(t, f, "/feeds/"+id+".xml", "")
 
-	var doc struct {
-		Items []lifecycleRSSItem `xml:"channel>item"`
-	}
-	if err := xml.Unmarshal(res.Body.Bytes(), &doc); err != nil {
-		t.Fatalf("decode public RSS: %v", err)
-	}
-
-	return doc.Items
+	return viewsParseRSS(t, res).Items
 }
 
-func lifecycleRequirePreviousRSS(t *testing.T, f *fixture, id string, previous lifecycleRSSItem) {
+func lifecycleRequirePreviousRSS(t *testing.T, f *fixture, id string, previous *gofeed.Item) {
 	t.Helper()
 
-	if got := lifecycleRSS(t, f, id); !slices.Equal(got, []lifecycleRSSItem{previous}) {
+	got := lifecycleRSS(t, f, id)
+	if len(got) != 1 || got[0].GUID != previous.GUID || got[0].Title != previous.Title || got[0].Description != previous.Description {
 		t.Fatalf("public RSS while retry is pending = %+v, want previous failed item %+v", got, previous)
 	}
 }
 
-func lifecycleRequireReplacementRSS(t *testing.T, f *fixture, id string, previous lifecycleRSSItem) {
+func lifecycleRequireReplacementRSS(t *testing.T, f *fixture, id string, previous *gofeed.Item) {
 	t.Helper()
 
 	got := lifecycleRSS(t, f, id)
-	if len(got) != 1 || got[0].GUID == "" || got[0].GUID == previous.GUID || got[0].Title != "Processed E retry" || strings.Contains(got[0].Description, "initial failure") {
+	if len(got) != 1 || got[0].GUID == "" || got[0].GUID == previous.GUID || got[0].Title != "Processed E" || strings.Contains(got[0].Description, "initial failure") {
 		t.Fatalf("public RSS after commit = %+v, want the successful replacement for %+v", got, previous)
+	}
+
+	if got[0].PublishedParsed == nil || got[0].PublishedParsed.UTC().Format(time.RFC3339) != resultsPublication {
+		t.Errorf("replacement pubDate = %q, want %s", got[0].Published, resultsPublication)
 	}
 }

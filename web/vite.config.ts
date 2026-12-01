@@ -1,13 +1,12 @@
 import solid from '@solidjs/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 const backend = 'http://localhost:8080';
 
 export default defineConfig({
   plugins: [solid(), tailwindcss()],
   server: {
-    port: 5173,
     strictPort: true,
     proxy: {
       '/api': backend,
@@ -22,5 +21,11 @@ export default defineConfig({
       },
     },
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  test: {
+    environment: 'happy-dom',
+    include: ['test/**/*.test.{ts,tsx}'],
+    setupFiles: ['test/setup.ts'],
+    restoreMocks: true,
+    unstubGlobals: true,
+  },
 });

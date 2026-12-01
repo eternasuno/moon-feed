@@ -1,9 +1,7 @@
 package e2e
 
 import (
-	"database/sql"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"testing"
@@ -13,7 +11,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/source"
-	"github.com/mmcdole/gofeed"
 )
 
 type feedsResponse struct {
@@ -29,15 +26,8 @@ const feedsUpstreamRSS = `<rss version="2.0"><channel>
 </channel></rss>`
 
 func TestFeedsReadUpstreamChannel(t *testing.T) {
-	f, before, items := feedsWithPendingJobAndOutput(t)
-	var pendingID string
-	for _, tracked := range items {
-		if tracked.Processing {
-			pendingID = tracked.ID
-		}
-	}
-
-	job := feedsJobFor(t, f, pendingID)
+	f, before, _ := feedsWithPendingJobAndOutput(t)
+	snapshot := fetchSnapshot(t, f, before.ID)
 	f.clock.Advance(time.Second)
 	f.setUpstream(http.StatusOK, feedsUpstreamRSS)
 	w := f.request(t, http.MethodPost, "/api/upstream-info", before.Source)
@@ -55,20 +45,14 @@ func TestFeedsReadUpstreamChannel(t *testing.T) {
 		t.Errorf("feed after reading upstream = %+v, want %+v", current, before)
 	}
 
-	if current := feedsItems(t, f, before.ID); !reflect.DeepEqual(current, items) {
-		t.Errorf("tracked items after reading upstream = %+v, want %+v", current, items)
-	}
-
+	fetchAssertSnapshot(t, snapshot, fetchSnapshot(t, f, before.ID))
 	feedsAssertRowCounts(t, f, 2, 1, 1)
-	if current := feedsJobFor(t, f, pendingID); current != job {
-		t.Errorf("pending job after reading upstream = %+v, want %+v", current, job)
-	}
 }
 
 func TestFeedsAdd(t *testing.T) {
 	f := newFixture(t)
 	f.setUpstream(http.StatusOK, rssBody("Validation only"))
-	input := feedsInput(f)
+	input := feedsInput()
 	now := f.clock.Now().UnixMilli()
 	w := f.request(t, http.MethodPost, "/api/feeds", input)
 	created := decodeBody[feedsResponse](t, w, http.StatusCreated)
@@ -95,7 +79,7 @@ func TestFeedsAdd(t *testing.T) {
 func TestFeedsRejectUnavailableUpstream(t *testing.T) {
 	f := newFixture(t)
 	f.setUpstream(http.StatusServiceUnavailable, "unavailable")
-	w := f.request(t, http.MethodPost, "/api/feeds", feedsInput(f))
+	w := f.request(t, http.MethodPost, "/api/feeds", feedsInput())
 	got := decodeBody[struct {
 		Error struct {
 			Code    string `json:"code"`
@@ -123,7 +107,7 @@ func TestFeedsEdit(t *testing.T) {
 	f := newFixture(t)
 	id := f.createFeed(t)
 	original := feedsGet(t, f, id)
-	input := feedsInput(f)
+	input := feedsInput()
 	updated := feedsUpdate(t, f, original, input)
 	feedsAssertRSS(t, f, updated.FeedURL, input.Channel)
 
@@ -170,16 +154,16 @@ func TestFeedsDelete(t *testing.T) {
 		t.Errorf("get deleted feed status = %d, want 404: %s", w.Code, w.Body.String())
 	}
 
-	w = feedsPublicRSS(t, f, saved.FeedURL)
+	w = viewsPublicRSS(t, f, saved.FeedURL, "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("deleted feed RSS status = %d, want 404: %s", w.Code, w.Body.String())
 	}
 }
 
-func feedsInput(f *fixture) feed.Input {
+func feedsInput() feed.Input {
 	return feed.Input{
 		Name:   "Test feed",
-		Source: source.Source{Kind: source.KindRSSURL, Value: f.upstream.URL},
+		Source: source.Source{Kind: source.KindRSSURL, Value: upstreamURL},
 		Channel: source.Channel{
 			Title: "My title", Description: "My description", Link: "https://reader.example/",
 			Language: "de", Image: "https://reader.example/channel.png",
@@ -249,25 +233,6 @@ func feedsProcessedTitle(items []feed.TrackedItem) string {
 	return ""
 }
 
-type feedsJob struct {
-	ID        string
-	Input     string
-	ClaimedAt sql.NullInt64
-	CreatedAt int64
-}
-
-func feedsJobFor(t *testing.T, f *fixture, trackedID string) feedsJob {
-	t.Helper()
-
-	var job feedsJob
-	row := f.db.Read.QueryRowContext(f.ctx, `SELECT id, input_json, claimed_at, created_at FROM jobs WHERE tracked_item_id = ?`, trackedID)
-	if err := row.Scan(&job.ID, &job.Input, &job.ClaimedAt, &job.CreatedAt); err != nil {
-		t.Fatalf("read job for tracked item %s: %v", trackedID, err)
-	}
-
-	return job
-}
-
 func feedsAssertRowCounts(t *testing.T, f *fixture, tracked, jobs, output int) {
 	t.Helper()
 
@@ -292,46 +257,17 @@ func feedsAssertUpstreamRequests(t *testing.T, f *fixture, paths ...string) {
 	}
 
 	for i, req := range requests {
-		if req.Method != http.MethodGet || req.URL.Path != paths[i] {
-			t.Errorf("upstream request %d = %s %s, want GET %s", i+1, req.Method, req.URL.Path, paths[i])
+		if req.Method != http.MethodGet || req.Path != paths[i] {
+			t.Errorf("upstream request %d = %s %s, want GET %s", i+1, req.Method, req.Path, paths[i])
 		}
 	}
-}
-
-func feedsPublicRSS(t *testing.T, f *fixture, outputURL string) *httptest.ResponseRecorder {
-	t.Helper()
-
-	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, outputURL, nil)
-	f.handler.ServeHTTP(w, r)
-
-	return w
 }
 
 func feedsAssertRSS(t *testing.T, f *fixture, outputURL string, channel source.Channel, titles ...string) {
 	t.Helper()
 
-	w := feedsPublicRSS(t, f, outputURL)
-	if w.Code != http.StatusOK {
-		t.Fatalf("public RSS status = %d, want 200: %s", w.Code, w.Body.String())
-	}
-
-	parsed, err := gofeed.NewParser().Parse(w.Body)
-	if err != nil {
-		t.Fatalf("parse public RSS: %v", err)
-	}
-
-	actual := source.Channel{
-		Title: parsed.Title, Description: parsed.Description, Link: parsed.Link, Language: parsed.Language,
-	}
-	if parsed.Image != nil {
-		actual.Image = parsed.Image.URL
-	}
-
-	if actual != channel {
-		t.Errorf("public RSS channel = %+v, want %+v", actual, channel)
-	}
-
+	parsed := viewsParseRSS(t, viewsPublicRSS(t, f, outputURL, ""))
+	viewsAssertChannel(t, parsed, channel)
 	if len(parsed.Items) != len(titles) {
 		t.Fatalf("public RSS item count = %d, want %d", len(parsed.Items), len(titles))
 	}

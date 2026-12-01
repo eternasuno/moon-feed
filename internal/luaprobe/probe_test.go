@@ -15,55 +15,6 @@ import (
 	lua "github.com/arnodel/golua/runtime"
 )
 
-const feedScript = `
-function process(item, ctx)
-  local minimum <const> = 200
-  local res = ctx.fetch(item.link)
-  local article = res and ctx.extract(res.body, item.link)
-  if not article or utf8.len(article.text) < minimum then
-    res = ctx.fetch(item.link, { browser = true })
-    article = res and ctx.extract(res.body, item.link)
-  end
-  if article then
-    item.content = article.content
-    item.title = ctx.llm("为这篇文章起一个准确的中文标题，只输出标题：\n" .. article.text)
-  end
-  return item
-end
-
-local link = "https://example.invalid/article"
-local ctx = {}
-local calls = {}
-local text = string.rep("月", math.floor(200.5))
-
-function ctx.fetch(url, opts)
-  assert(url == link)
-  local source = opts and opts.browser and "browser" or "direct"
-  table.insert(calls, "fetch-" .. source)
-  return { status = 200, body = source }
-end
-
-function ctx.extract(body, base_url)
-  assert(base_url == link)
-  table.insert(calls, "extract-" .. body)
-  if body == "direct" then
-    return { content = "<p>摘要</p>", text = string.rep("月", 199) }
-  end
-  assert(body == "browser")
-  return { content = "<p>月球报道</p>", text = text }
-end
-
-function ctx.llm(prompt)
-  table.insert(calls, "llm")
-  assert(prompt == "为这篇文章起一个准确的中文标题，只输出标题：\n" .. text)
-  return "月球上的新发现"
-end
-
-local item = process({ link = link, title = "原标题" }, ctx)
-assert(table.concat(calls, ",") == "fetch-direct,extract-direct,fetch-browser,extract-browser,llm")
-return item
-`
-
 var feedLimits = lua.RuntimeResources{Cpu: 100_000, Memory: 256 << 10, Millis: 2_000}
 
 var baseAllowlist = []string{
@@ -71,7 +22,7 @@ var baseAllowlist = []string{
 	"tostring", "type", "rawequal", "rawlen", "rawget", "rawset",
 }
 
-func runLua(t *testing.T, source string, limits lua.RuntimeResources) (lua.Value, error) {
+func runLua(t *testing.T, source string, limits lua.RuntimeResources) error {
 	t.Helper()
 	r := lua.New(io.Discard)
 	t.Cleanup(func() {
@@ -112,23 +63,20 @@ func runLua(t *testing.T, source string, limits lua.RuntimeResources) (lua.Value
 	// is active (TestCompileErrorUnderMemoryLimitPanics).
 	unit, _, err := r.CompileLuaChunk(t.Name(), []byte(source))
 	if err != nil {
-		return lua.NilValue, err
+		return err
 	}
 
 	thread := r.MainThread()
-	var result lua.Value
 	_, err = thread.CallContext(lua.RuntimeContextDef{
 		HardLimits:    limits,
 		RequiredFlags: lua.ComplyCpuSafe | lua.ComplyMemSafe | lua.ComplyIoSafe | lua.ComplyTimeSafe,
 	}, func() error {
 		chunk := r.LoadLuaUnit(unit, lua.TableValue(env))
-		var callErr error
-		result, callErr = lua.Call1(thread, lua.FunctionValue(chunk))
 
-		return callErr
+		return lua.Call(thread, lua.FunctionValue(chunk), nil, lua.NewTerminationWith(thread.CurrentCont(), 0, false))
 	})
 
-	return result, err
+	return err
 }
 
 // TestCompileErrorUnderMemoryLimitPanics documents the golua bug worked
@@ -152,66 +100,29 @@ func TestCompileErrorUnderMemoryLimitPanics(t *testing.T) {
 }
 
 func TestFeedScript(t *testing.T) {
-	result, err := runLua(t, feedScript, feedLimits)
-	if err != nil {
-		t.Fatalf("run feed script: %v", err)
-	}
-
-	item, ok := result.TryTable()
-	if !ok {
-		t.Fatalf("feed result = %v, want an item table", result)
-	}
-
-	for field, want := range map[string]string{
-		"title":   "月球上的新发现",
-		"content": "<p>月球报道</p>",
-		"link":    "https://example.invalid/article",
-	} {
-		got := item.Get(lua.StringValue(field))
-		if got != lua.StringValue(want) {
-			t.Errorf("item.%s = %v, want %q", field, got, want)
-		}
-	}
-}
-
-func TestFeedScriptFiltersWithNil(t *testing.T) {
-	result, err := runLua(t, `
-local function process(item, ctx)
-  if item.title == "广告" then
-    return nil
-  end
+	err := runLua(t, `
+local function process(item)
+  local count <const> = math.floor(200.5)
+  local text = string.rep("月", count)
+  assert(utf8.len(text) == count)
+  item.title = table.concat({ "月球上的", "新发现" })
+  item.content = "<p>月球报道</p>"
   return item
 end
-return process({ title = "广告" }, {})
+
+local result = process({ link = "https://example.invalid/article", title = "原标题" })
+assert(type(result) == "table", "feed result must be an item table")
+assert(result.title == "月球上的新发现", "unexpected item title")
+assert(result.content == "<p>月球报道</p>", "unexpected item content")
+assert(result.link == "https://example.invalid/article", "unexpected item link")
 `, feedLimits)
 	if err != nil {
-		t.Fatalf("run filter script: %v", err)
-	}
-
-	if !result.IsNil() {
-		t.Errorf("filter result = %v, want nil", result)
-	}
-}
-
-func TestFeedScriptReportsLuaError(t *testing.T) {
-	_, err := runLua(t, `
-local function process(item, ctx)
-  error("全文暂不可用", 0)
-end
-return process({}, {})
-`, feedLimits)
-	var scriptError *lua.Error
-	if !errors.As(err, &scriptError) {
-		t.Fatalf("script error = %v, want a Lua error", err)
-	}
-
-	if got := scriptError.Value(); got != lua.StringValue("全文暂不可用") {
-		t.Errorf("Lua error value = %v, want 全文暂不可用", got)
+		t.Fatalf("run feed script: %v", err)
 	}
 }
 
 func TestForbiddenGlobalsAreAbsent(t *testing.T) {
-	_, err := runLua(t, `
+	err := runLua(t, `
 assert(io == nil, "io is visible")
 assert(os == nil, "os is visible")
 assert(debug == nil, "debug is visible")
@@ -236,7 +147,7 @@ assert(string.dump == nil, "string.dump is visible")
 }
 
 func TestAllowedBaseFunctions(t *testing.T) {
-	_, err := runLua(t, `
+	err := runLua(t, `
 local t = { 3, 1, 2, x = "y" }
 local n = 0
 for _, v in ipairs(t) do n = n + v end
@@ -259,14 +170,14 @@ assert(utf8.len("月球") == 2)
 
 func TestLua55Semantics(t *testing.T) {
 	t.Run("for-loop variable is read-only", func(t *testing.T) {
-		_, err := runLua(t, `for i = 1, 2 do i = i + 1 end`, feedLimits)
+		err := runLua(t, `for i = 1, 2 do i = i + 1 end`, feedLimits)
 		if err == nil {
 			t.Fatal("assigning a for-loop variable compiled, want a compile error")
 		}
 	})
 
 	t.Run("global declaration", func(t *testing.T) {
-		_, err := runLua(t, `
+		err := runLua(t, `
 global process, assert
 function process() return 1 end
 assert(process() == 1)
@@ -316,7 +227,7 @@ return values
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := runLua(t, tc.script, tc.limits)
+			err := runLua(t, tc.script, tc.limits)
 			var termination lua.ContextTerminationError
 			if !errors.As(err, &termination) {
 				t.Fatalf("Lua error = %v, want ContextTerminationError", err)

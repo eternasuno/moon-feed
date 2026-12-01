@@ -1,47 +1,39 @@
 import type { JSX } from '@solidjs/web';
+import { createSignal, onCleanup, Show } from 'solid-js';
+import { updateSettings } from '../api';
+import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import {
-  createEffect,
-  createMemo,
-  createSignal,
-  Errored,
-  Loading,
-  onCleanup,
-  Show,
-} from 'solid-js';
-import { ApiError, getSettings, updateSettings } from '../api';
-import { LoadError, LoadingStatus } from '../components/layout';
-import { type MessageKey, useI18n } from '../i18n';
+  fieldError,
+  formError,
+  NumberField,
+  TextField,
+} from '../components/form-fields';
+import { Icon } from '../components/icons';
+import { PageHeader, Section } from '../components/page-header';
+import { useToast } from '../components/toast';
+import { formatBytes } from '../format';
+import { useI18n } from '../i18n';
+import { useSettings } from '../resources';
 import type { Settings } from '../types';
 
 export const SettingsPage = () => {
   const { t } = useI18n();
 
   return (
-    <section class="mx-auto max-w-2xl">
-      <h1 class="mb-6 text-3xl font-semibold tracking-tight">
-        {t('settings.title')}
-      </h1>
-      <Errored
-        fallback={(error, reset) => <LoadError error={error()} retry={reset} />}
-      >
-        <Loading fallback={<LoadingStatus />}>
-          <LoadedSettings />
-        </Loading>
-      </Errored>
+    <section class="mx-auto max-w-4xl">
+      <PageHeader
+        title={t('settings.title')}
+        subtitle={t('settings.subtitle')}
+      />
+      <AsyncBoundary>
+        <LoadedSettings />
+      </AsyncBoundary>
     </section>
   );
 };
 
 const LoadedSettings = () => {
-  const settings = createMemo(
-    () => {
-      const controller = new AbortController();
-      onCleanup(() => controller.abort());
-
-      return getSettings(controller.signal);
-    },
-    { name: 'settings' }
-  );
+  const settings = useSettings();
 
   return <SettingsForm initial={settings()} />;
 };
@@ -62,222 +54,219 @@ const readSettings = (data: FormData): Settings => ({
   },
 });
 
-type SaveResult =
-  | { status: 'idle' | 'saving' | 'saved' }
-  | { status: 'error'; error: unknown; field?: string };
-
-const SettingsForm = (props: { initial: Settings }) => {
-  const { t, translateError } = useI18n();
-  const [saved, setSaved] = createSignal<Settings | undefined>(undefined, {
-    name: 'saved settings',
+const useSettingsSave = () => {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [saved, setSaved] = createSignal<Settings>();
+  const [saving, setSaving] = createSignal(false, { name: 'saving settings' });
+  const [error, setError] = createSignal<unknown>(null, {
+    name: 'settings error',
   });
-  const [result, setResult] = createSignal<SaveResult>(
-    { status: 'idle' },
-    { name: 'settings save result' }
-  );
   const controller = new AbortController();
   onCleanup(() => controller.abort());
-
-  const submit = async (
-    event: Parameters<JSX.EventHandler<HTMLFormElement, SubmitEvent>>[0]
+  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = async (
+    event
   ) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    setResult({ status: 'saving' });
+    setSaving(true);
+    setError(null);
     try {
       setSaved(await updateSettings(readSettings(data), controller.signal));
-      setResult({ status: 'saved' });
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        const field =
-          error instanceof ApiError && error.field && data.has(error.field)
-            ? error.field
-            : undefined;
-        setResult({ status: 'error', error, field });
-      }
+      toast.show(t('settings.saved'));
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure);
+    } finally {
+      setSaving(false);
     }
   };
 
+  return { saved, saving, error, setError, submit };
+};
+
+const SettingsForm = (props: { initial: Settings }) => {
+  const { t } = useI18n();
+  let formElement: HTMLFormElement | undefined;
+  const form = useSettingsSave();
+  const settings = () => form.saved() ?? props.initial;
+
   return (
     <form
+      ref={formElement}
       class="grid gap-5"
-      onSubmit={(event) => void submit(event)}
-      onInput={() => setResult({ status: 'idle' })}
+      onSubmit={(event) => void form.submit(event)}
+      onInput={() => form.setError(null)}
     >
-      <Show when={saved() ?? props.initial} keyed>
-        {(settings) => <SettingsFields settings={settings} result={result()} />}
+      <Show when={formError(form.error(), formElement)}>
+        {(error) => <ErrorAlert error={error()} />}
       </Show>
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          class="btn btn-primary"
-          type="submit"
-          disabled={result().status === 'saving'}
-        >
-          {result().status === 'saving'
-            ? t('settings.saving')
-            : t('settings.save')}
-        </button>
-        <Show when={result().status === 'saved'}>
-          <p class="alert alert-success w-auto" role="status">
-            {t('settings.saved')}
-          </p>
-        </Show>
-        <Show when={globalError(result())}>
-          {(error) => (
-            <p class="alert alert-error" role="alert">
-              {translateError(error().error)}
-            </p>
+      <fieldset class="grid gap-5" disabled={form.saving()}>
+        {/* Fields are uncontrolled; remount them when saved values arrive. */}
+        <Show when={settings()} keyed>
+          {(values) => (
+            <>
+              <GlobalSection settings={values.global} error={form.error()} />
+              <ProcessingSection
+                settings={values.global}
+                error={form.error()}
+              />
+              <FetchSection settings={values.fetch} error={form.error()} />
+            </>
           )}
         </Show>
+      </fieldset>
+      <div class="sticky bottom-0 flex justify-end rounded-box border border-base-300 bg-base-100/95 p-3 backdrop-blur">
+        <button class="btn btn-primary" type="submit" disabled={form.saving()}>
+          <Show when={form.saving()} fallback={<Icon name="save" />}>
+            <span class="loading loading-spinner loading-sm" />
+          </Show>
+          {form.saving() ? t('settings.saving') : t('settings.save')}
+        </button>
       </div>
     </form>
   );
 };
 
-const globalError = (result: SaveResult) =>
-  result.status === 'error' && !result.field ? result : undefined;
-
-type SettingsFieldsProps = { settings: Settings; result: SaveResult };
-
-const SettingsFields = (props: SettingsFieldsProps) => (
-  <>
-    <GlobalFields settings={props.settings} result={props.result} />
-    <FetchFields settings={props.settings} result={props.result} />
-  </>
-);
-
-const GlobalFields = (props: SettingsFieldsProps) => {
+const GlobalSection = (props: {
+  settings: Settings['global'];
+  error: unknown;
+}) => {
   const { t } = useI18n();
 
   return (
-    <fieldset
-      class="fieldset rounded-box border border-base-300 bg-base-100 px-4 pb-4"
-      disabled={props.result.status === 'saving'}
+    <Section
+      title={t('settings.global')}
+      description={t('settings.globalHint')}
     >
-      <legend class="fieldset-legend text-base">{t('settings.global')}</legend>
-      <SettingField
-        name="global.worker_concurrency"
-        label="settings.worker_concurrency"
-        value={props.settings.global.worker_concurrency}
-        min={1}
-        max={8}
-        result={props.result}
-      />
-      <SettingField
-        name="global.min_fetch_interval_min"
-        label="settings.min_fetch_interval_min"
-        value={props.settings.global.min_fetch_interval_min}
-        min={15}
-        result={props.result}
-      />
-      <SettingField
-        name="global.default_fetch_interval_min"
-        label="settings.default_fetch_interval_min"
-        value={props.settings.global.default_fetch_interval_min}
-        min={15}
-        result={props.result}
-      />
-      <SettingField
-        name="global.default_retention"
-        label="settings.default_retention"
-        value={props.settings.global.default_retention}
-        min={1}
-        max={500}
-        result={props.result}
-      />
-    </fieldset>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <NumberField
+          name="global.min_fetch_interval_min"
+          label={t('settings.min_fetch_interval_min')}
+          hint={t('settings.min_fetch_interval_minHint')}
+          unit={t('settings.unit.minutes')}
+          value={props.settings.min_fetch_interval_min}
+          min={15}
+          required
+          error={fieldError(props.error, 'global.min_fetch_interval_min')}
+        />
+        <NumberField
+          name="global.default_fetch_interval_min"
+          label={t('settings.default_fetch_interval_min')}
+          hint={t('settings.default_fetch_interval_minHint')}
+          unit={t('settings.unit.minutes')}
+          value={props.settings.default_fetch_interval_min}
+          min={15}
+          required
+          error={fieldError(props.error, 'global.default_fetch_interval_min')}
+        />
+      </div>
+    </Section>
   );
 };
 
-const FetchFields = (props: SettingsFieldsProps) => {
+const ProcessingSection = (props: {
+  settings: Settings['global'];
+  error: unknown;
+}) => {
   const { t } = useI18n();
 
   return (
-    <fieldset
-      class="fieldset rounded-box border border-base-300 bg-base-100 px-4 pb-4"
-      disabled={props.result.status === 'saving'}
+    <Section
+      title={t('settings.processing')}
+      description={t('settings.processingHint')}
     >
-      <legend class="fieldset-legend text-base">{t('settings.fetch')}</legend>
-      <SettingField
+      <div class="grid gap-4 sm:grid-cols-2">
+        <NumberField
+          name="global.default_retention"
+          label={t('settings.default_retention')}
+          hint={t('settings.default_retentionHint')}
+          unit={t('settings.unit.items')}
+          value={props.settings.default_retention}
+          min={1}
+          max={500}
+          required
+          error={fieldError(props.error, 'global.default_retention')}
+        />
+        <NumberField
+          name="global.worker_concurrency"
+          label={t('settings.worker_concurrency')}
+          hint={t('settings.worker_concurrencyHint')}
+          unit={t('settings.unit.workers')}
+          value={props.settings.worker_concurrency}
+          min={1}
+          max={8}
+          required
+          error={fieldError(props.error, 'global.worker_concurrency')}
+        />
+      </div>
+    </Section>
+  );
+};
+
+const FetchSection = (props: {
+  settings: Settings['fetch'];
+  error: unknown;
+}) => {
+  const { t } = useI18n();
+
+  return (
+    <Section title={t('settings.fetch')} description={t('settings.fetchHint')}>
+      <TextField
         name="fetch.user_agent"
-        label="settings.user_agent"
-        value={props.settings.fetch.user_agent}
-        result={props.result}
+        label={t('settings.user_agent')}
+        hint={t('settings.user_agentHint')}
+        value={props.settings.user_agent}
+        required
+        error={fieldError(props.error, 'fetch.user_agent')}
       />
-      <SettingField
-        name="fetch.timeout_sec"
-        label="settings.timeout_sec"
-        value={props.settings.fetch.timeout_sec}
-        min={1}
-        max={110}
-        result={props.result}
-      />
-      <SettingField
+      <div class="grid gap-4 sm:grid-cols-2">
+        <NumberField
+          name="fetch.timeout_sec"
+          label={t('settings.timeout_sec')}
+          hint={t('settings.timeout_secHint')}
+          unit={t('settings.unit.seconds')}
+          value={props.settings.timeout_sec}
+          min={1}
+          max={110}
+          required
+          error={fieldError(props.error, 'fetch.timeout_sec')}
+        />
+        <MaxBodyField
+          value={props.settings.max_body_bytes}
+          error={props.error}
+        />
+      </div>
+    </Section>
+  );
+};
+
+const MaxBodyField = (props: { value: number; error: unknown }) => {
+  const { t } = useI18n();
+  const [bytes, setBytes] = createSignal(() => props.value, {
+    name: 'max body bytes preview',
+  });
+
+  return (
+    <div onInput={(event) => setBytes(readBytes(event.target, bytes()))}>
+      <NumberField
         name="fetch.max_body_bytes"
-        label="settings.max_body_bytes"
-        value={props.settings.fetch.max_body_bytes}
+        label={t('settings.max_body_bytes')}
+        hint={t('settings.max_body_bytesHint', { size: formatBytes(bytes()) })}
+        unit={t('settings.unit.bytes')}
+        value={props.value}
         min={64 * 1024}
         max={20 * 1024 * 1024}
-        result={props.result}
-      />
-    </fieldset>
-  );
-};
-
-type SettingFieldProps = {
-  name: string;
-  label: MessageKey;
-  value: number | string;
-  min?: number;
-  max?: number;
-  result: SaveResult;
-};
-
-const SettingField = (props: SettingFieldProps) => {
-  const { t, translateError } = useI18n();
-  const fieldError = () => {
-    const result = props.result;
-
-    return result.status === 'error' && result.field === props.name
-      ? result
-      : undefined;
-  };
-  const errorId = () => `${props.name}-error`;
-  let input: HTMLInputElement | undefined;
-  createEffect(
-    () => String(props.value),
-    (value) => {
-      if (input) {
-        input.value = value;
-      }
-    },
-    { name: 'initial settings field value' }
-  );
-
-  return (
-    <div class="grid gap-1 py-1">
-      <label for={props.name} class="text-sm font-medium">
-        {t(props.label)}
-      </label>
-      <input
-        id={props.name}
-        name={props.name}
-        type={typeof props.value === 'number' ? 'number' : 'text'}
-        class={['input w-full', { 'input-error': Boolean(fieldError()) }]}
         required
-        ref={input}
-        min={props.min}
-        max={props.max}
-        aria-invalid={fieldError() ? 'true' : undefined}
-        aria-describedby={fieldError() ? errorId() : undefined}
+        error={fieldError(props.error, 'fetch.max_body_bytes')}
       />
-      <Show when={fieldError()}>
-        {(result) => (
-          <p class="text-sm text-error" id={errorId()} role="alert">
-            {translateError(result().error)}
-          </p>
-        )}
-      </Show>
     </div>
   );
+};
+
+const readBytes = (target: EventTarget, fallback: number) => {
+  if (!(target instanceof HTMLInputElement)) return fallback;
+
+  const value = Number(target.value);
+
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
 };

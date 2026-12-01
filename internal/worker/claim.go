@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/source"
 )
@@ -27,7 +26,7 @@ func (p *Pool) Claim(ctx context.Context) (*Claim, error) {
 		err := tx.QueryRowContext(ctx, `
 			UPDATE jobs SET claimed_at = ?
 			WHERE id = (SELECT id FROM jobs WHERE claimed_at IS NULL ORDER BY id LIMIT 1)
-			RETURNING id, tracked_item_id, input_json`, clock.Millis(p.Clock.Now())).
+			RETURNING id, tracked_item_id, input_json`, p.Clock.Now().UnixMilli()).
 			Scan(&claim.JobID, &claim.TrackedItemID, &input)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

@@ -1,10 +1,7 @@
 // Package apperr defines errors that the HTTP layer maps to API responses.
 package apperr
 
-import (
-	"errors"
-	"net/http"
-)
+import "net/http"
 
 // Codes understood by the frontend; the UI translates by code.
 const (
@@ -53,13 +50,8 @@ func Script(message string) *Error {
 }
 
 // Status returns the HTTP status for err.
-func Status(err error) int {
-	var appErr *Error
-	if !errors.As(err, &appErr) {
-		return http.StatusInternalServerError
-	}
-
-	switch appErr.Code {
+func Status(err *Error) int {
+	switch err.Code {
 	case CodeNotFound:
 		return http.StatusNotFound
 	case CodeUnauthorized:

@@ -46,11 +46,7 @@ func IsForbidden(ip netip.Addr) bool {
 
 // NewClient constructs a direct HTTP client with the egress and redirect policies.
 func NewClient(allowPrivate bool) *http.Client {
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	if !allowPrivate {
-		dialer.Control = checkDialAddress
-	}
-
+	dialer := newDialer(allowPrivate)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	transport.DialContext = dialer.DialContext
@@ -59,6 +55,15 @@ func NewClient(allowPrivate bool) *http.Client {
 		Transport:     transport,
 		CheckRedirect: checkRedirect,
 	}
+}
+
+func newDialer(allowPrivate bool) *net.Dialer {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	if !allowPrivate {
+		dialer.Control = checkDialAddress
+	}
+
+	return dialer
 }
 
 func checkDialAddress(_ string, address string, _ syscall.RawConn) error {

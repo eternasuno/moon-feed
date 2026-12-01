@@ -10,12 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	_ "modernc.org/sqlite" // Register the SQLite driver with database/sql.
 )
 
 const sqlitePragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+
+var memoryID atomic.Uint64
 
 type DB struct {
 	Write *sql.DB
@@ -36,10 +39,9 @@ func Open(ctx context.Context, dir string) (_ *DB, err error) {
 		return nil, err
 	}
 
-	db := &DB{lock: lock}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, db.Close())
+			err = errors.Join(err, lock.Close())
 		}
 	}()
 
@@ -52,7 +54,33 @@ func Open(ctx context.Context, dir string) (_ *DB, err error) {
 		return nil, err
 	}
 
-	if err := db.openPools(ctx, path); err != nil {
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: sqlitePragmas}
+	db, err := open(ctx, dsn.String(), true)
+	if err != nil {
+		return nil, err
+	}
+
+	db.lock = lock
+
+	return db, nil
+}
+
+// OpenMemory opens an isolated in-memory store for tests.
+func OpenMemory(ctx context.Context) (*DB, error) {
+	dsn := fmt.Sprintf("file:/moonfeed-%d?vfs=memdb&_pragma=temp_store(MEMORY)&%s", memoryID.Add(1), sqlitePragmas)
+
+	return open(ctx, dsn, false)
+}
+
+func open(ctx context.Context, dsn string, wal bool) (_ *DB, err error) {
+	db := &DB{}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, db.Close())
+		}
+	}()
+
+	if err := db.openPools(ctx, dsn, wal); err != nil {
 		return nil, err
 	}
 
@@ -106,35 +134,44 @@ func prepareDatabaseFile(ctx context.Context, path string) error {
 	return nil
 }
 
-func (db *DB) openPools(ctx context.Context, path string) error {
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: sqlitePragmas}
+func (db *DB) openPools(ctx context.Context, dsn string, wal bool) error {
 	var err error
-	db.Write, err = sql.Open("sqlite", dsn.String())
+	db.Write, err = sql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("open SQLite write pool: %w", err)
 	}
 
 	db.Write.SetMaxOpenConns(1)
-	var journalMode string
-	if err := db.Write.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&journalMode); err != nil {
-		return fmt.Errorf("enable SQLite WAL: %w", err)
-	}
-
-	if journalMode != "wal" {
-		return fmt.Errorf("enable SQLite WAL: journal_mode is %q", journalMode)
+	if wal {
+		if err := enableWAL(ctx, db.Write); err != nil {
+			return err
+		}
 	}
 
 	if err := verifyForeignKeys(ctx, db.Write); err != nil {
 		return fmt.Errorf("SQLite write pool: %w", err)
 	}
 
-	db.Read, err = sql.Open("sqlite", dsn.String())
+	db.Read, err = sql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("open SQLite read pool: %w", err)
 	}
 
 	if err := verifyForeignKeys(ctx, db.Read); err != nil {
 		return fmt.Errorf("SQLite read pool: %w", err)
+	}
+
+	return nil
+}
+
+func enableWAL(ctx context.Context, pool *sql.DB) error {
+	var journalMode string
+	if err := pool.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&journalMode); err != nil {
+		return fmt.Errorf("enable SQLite WAL: %w", err)
+	}
+
+	if journalMode != "wal" {
+		return fmt.Errorf("enable SQLite WAL: journal_mode is %q", journalMode)
 	}
 
 	return nil

@@ -61,12 +61,6 @@ func (l *loginLimiter) check(password, configured string) error {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if err := s.validateCSRF(r); err != nil {
-		s.writeError(w, r, err)
-
-		return
-	}
-
 	password, err := readLoginPassword(w, r)
 	if err != nil {
 		s.writeError(w, r, err)
@@ -106,17 +100,7 @@ func readLoginPassword(w http.ResponseWriter, r *http.Request) (string, error) {
 	return *body.Password, nil
 }
 
-func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if !s.authorizeSession(w, r) {
-		return
-	}
-
-	if err := s.validateCSRF(r); err != nil {
-		s.writeError(w, r, err)
-
-		return
-	}
-
+func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request) {
 	cookie := s.sessionCookie()
 	cookie.Expires = time.Unix(0, 0).UTC()
 	cookie.MaxAge = -1
@@ -124,11 +108,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	if !s.authorizeSession(w, r) {
-		return
-	}
-
+func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Authenticated bool `json:"authenticated"`
 	}{Authenticated: true})
@@ -172,19 +152,11 @@ func (s *Server) hasSession(r *http.Request) bool {
 	return err == nil && s.Clock.Now().UnixMilli() < expires
 }
 
-func (s *Server) authorizeSession(w http.ResponseWriter, r *http.Request) bool {
-	if s.hasSession(r) {
-		return true
-	}
-
-	s.writeError(w, r, &apperr.Error{Code: apperr.CodeUnauthorized, Message: "authentication required"})
-
-	return false
-}
-
 func (s *Server) requireSession(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.authorizeSession(w, r) {
+		if !s.hasSession(r) {
+			s.writeError(w, r, &apperr.Error{Code: apperr.CodeUnauthorized, Message: "authentication required"})
+
 			return
 		}
 

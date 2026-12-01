@@ -1,16 +1,7 @@
 {
   "$schema": "node_modules/@biomejs/biome/configuration_schema.json",
-  "files": {
-    "ignoreUnknown": true,
-    "includes": [
-      "src/**",
-      "test/**",
-      "vite.config.ts",
-      "package.json",
-      "tsconfig.json",
-      "biome.json"
-    ]
-  },
+  "files": { "ignoreUnknown": true },
+  "css": { "parser": { "tailwindDirectives": true } },
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2,

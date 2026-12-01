@@ -1,4 +1,13 @@
-CREATE TABLE feeds (
+package migrations
+
+import (
+	"context"
+	"database/sql"
+
+	"github.com/pressly/goose/v3"
+)
+
+const initSchema = `CREATE TABLE feeds (
   id            TEXT    PRIMARY KEY,
   name          TEXT    NOT NULL,
   channel_json  TEXT    NOT NULL,
@@ -65,3 +74,17 @@ CREATE TABLE settings (
   value_json  TEXT    NOT NULL,
   updated_at  INTEGER NOT NULL
 ) STRICT;
+`
+
+// All lists every migration in order; append new ones with the next version.
+func All() []*goose.Migration {
+	return []*goose.Migration{
+		goose.NewGoMigration(1, &goose.GoFunc{RunTx: initUp}, nil),
+	}
+}
+
+func initUp(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, initSchema)
+
+	return err
+}

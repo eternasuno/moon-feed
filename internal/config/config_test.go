@@ -39,7 +39,18 @@ func TestLoadValid(t *testing.T) {
 			"http://[::1]:5173", 65535, "custom-data", true,
 		},
 		{"lowest port", map[string]string{"PORT": "1"}, "https://example.com", 1, ".data", false},
+		{"HTTP default port", map[string]string{"APP_URL": "HTTP://Example.COM:80/"}, "http://example.com", 8080, ".data", false},
+		{"HTTPS default port", map[string]string{"APP_URL": "https://Example.COM:0443"}, "https://example.com", 8080, ".data", false},
+		{"HTTPS nondefault port", map[string]string{"APP_URL": "https://Example.COM:00080/"}, "https://example.com:80", 8080, ".data", false},
+		{"HTTP nondefault port", map[string]string{"APP_URL": "http://Example.COM:443"}, "http://example.com:443", 8080, ".data", false},
+		{"empty port", map[string]string{"APP_URL": "https://Example.COM:"}, "https://example.com", 8080, ".data", false},
+		{"international hostname", map[string]string{"APP_URL": "https://BÜCHER.Example:443/"}, "https://xn--bcher-kva.example", 8080, ".data", false},
+		{"hostname with underscore", map[string]string{"APP_URL": "https://RSS_Feed.Example/"}, "https://rss_feed.example", 8080, ".data", false},
+		{"IPv6 default port", map[string]string{"APP_URL": "http://[2001:0DB8:0:0:0:0:0:1]:80/"}, "http://[2001:db8::1]", 8080, ".data", false},
+		{"IPv6 nondefault port", map[string]string{"APP_URL": "https://[2001:DB8::1]:8443/"}, "https://[2001:db8::1]:8443", 8080, ".data", false},
+		{"IPv4-mapped IPv6", map[string]string{"APP_URL": "https://[::FFFF:192.0.2.1]/"}, "https://[::ffff:c000:201]", 8080, ".data", false},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := validEnv()
@@ -67,40 +78,6 @@ func TestLoadValid(t *testing.T) {
 
 			if !bytes.Equal(got.SessionSecret, bytes.Repeat([]byte{0xab}, 32)) {
 				t.Error("SessionSecret did not match decoded hex")
-			}
-		})
-	}
-}
-
-func TestLoadCanonicalOrigin(t *testing.T) {
-	tests := []struct {
-		name   string
-		appURL string
-		origin string
-	}{
-		{"HTTP default port", "HTTP://Example.COM:80/", "http://example.com"},
-		{"HTTPS default port", "https://Example.COM:0443", "https://example.com"},
-		{"HTTPS nondefault port", "https://Example.COM:00080/", "https://example.com:80"},
-		{"HTTP nondefault port", "http://Example.COM:443", "http://example.com:443"},
-		{"empty port", "https://Example.COM:", "https://example.com"},
-		{"international hostname", "https://BÜCHER.Example:443/", "https://xn--bcher-kva.example"},
-		{"hostname with underscore", "https://RSS_Feed.Example/", "https://rss_feed.example"},
-		{"IPv6 default port", "http://[2001:0DB8:0:0:0:0:0:1]:80/", "http://[2001:db8::1]"},
-		{"IPv6 nondefault port", "https://[2001:DB8::1]:8443/", "https://[2001:db8::1]:8443"},
-		{"IPv4-mapped IPv6", "https://[::FFFF:192.0.2.1]/", "https://[::ffff:c000:201]"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			env := validEnv()
-			env["APP_URL"] = tt.appURL
-			got, err := config.Load(func(name string) string { return env[name] })
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if got.AppURL == nil || got.AppURL.String() != tt.origin {
-				t.Errorf("AppURL = %v, want %q", got.AppURL, tt.origin)
 			}
 		})
 	}

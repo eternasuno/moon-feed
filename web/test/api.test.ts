@@ -1,0 +1,224 @@
+import { expect, test, vi } from 'vitest';
+import { translateError } from '../src/i18n';
+import { makeSettings } from './fixtures';
+
+const { ApiError, getSession, login, request, updateSettings } =
+  await vi.importActual<typeof import('../src/api')>('../src/api');
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+const stubFetch = () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+
+  return fetchMock;
+};
+
+const t: Parameters<typeof translateError>[1] = (key) => key;
+
+test('maps the server error envelope to an ApiError', async () => {
+  const fetchMock = stubFetch().mockResolvedValue(
+    json(
+      {
+        error: {
+          code: 'validation',
+          message: 'Timeout must be positive',
+          field: 'fetch.timeout_sec',
+        },
+      },
+      422
+    )
+  );
+
+  const result = updateSettings(makeSettings());
+
+  await expect(result).rejects.toBeInstanceOf(ApiError);
+  await expect(result).rejects.toMatchObject({
+    code: 'validation',
+    message: 'Timeout must be positive',
+    status: 422,
+    field: 'fetch.timeout_sec',
+  });
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    '/api/settings',
+    expect.objectContaining({ method: 'PUT' })
+  );
+});
+
+test.each([
+  {
+    body: 'Unauthorized',
+    status: 401,
+    statusText: 'Access denied',
+    code: 'unauthorized',
+    message: 'Access denied',
+  },
+  {
+    body: 'Service unavailable',
+    status: 503,
+    statusText: '',
+    code: 'internal',
+    message: 'HTTP 503',
+  },
+  {
+    body: '{"error":{"code":"validation"}}',
+    status: 401,
+    statusText: '',
+    code: 'unauthorized',
+    message: 'HTTP 401',
+  },
+  {
+    body: '{"error":{"code":17,"message":"Malformed"}}',
+    status: 502,
+    statusText: 'Bad Gateway',
+    code: 'internal',
+    message: 'Bad Gateway',
+  },
+])('uses $code and "$message" for $status with body $body', async (row) => {
+  const { body, status, statusText, code, message } = row;
+  stubFetch().mockResolvedValue(new Response(body, { status, statusText }));
+
+  const result = getSession();
+
+  await expect(result).rejects.toBeInstanceOf(ApiError);
+  await expect(result).rejects.toMatchObject({ code, message, status });
+});
+
+test('wraps fetch rejection as a network ApiError', async () => {
+  stubFetch().mockRejectedValue(new TypeError('Connection lost'));
+
+  const result = request('/api/feeds');
+
+  await expect(result).rejects.toBeInstanceOf(ApiError);
+  await expect(result).rejects.toMatchObject({
+    code: 'network',
+    status: 0,
+    message: 'Connection lost',
+  });
+});
+
+test('rethrows the fetch error when its signal is aborted', async () => {
+  const controller = new AbortController();
+  const error = new DOMException('Cancelled', 'AbortError');
+  const fetchMock = stubFetch().mockImplementation(async (_path, init) => {
+    expect(init?.signal).toBe(controller.signal);
+    expect(init?.signal?.aborted).toBe(false);
+    controller.abort();
+    throw error;
+  });
+
+  await expect(
+    request('/api/feeds', { signal: controller.signal })
+  ).rejects.toBe(error);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { method: 'GET', contentType: null },
+  { method: 'POST', contentType: 'application/json' },
+  { method: 'PUT', contentType: 'application/json' },
+  { method: 'PATCH', contentType: 'application/json' },
+  { method: 'DELETE', contentType: 'application/json' },
+])(
+  'sends $method with same-origin credentials and Content-Type $contentType',
+  async ({ method, contentType }) => {
+    const fetchMock = stubFetch().mockResolvedValue(
+      new Response(null, { status: 204 })
+    );
+
+    await request('/api/feeds', { method });
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/feeds',
+      expect.objectContaining({ method, credentials: 'same-origin' })
+    );
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('Content-Type')).toBe(contentType);
+  }
+);
+
+test('sends JSON for login and settings and reads the responses', async () => {
+  const settings = makeSettings();
+  const saved = {
+    ...settings,
+    global: { ...settings.global, worker_concurrency: 3 },
+  };
+  const { signal } = new AbortController();
+  const fetchMock = stubFetch()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(json(saved));
+
+  await expect(login('test-password')).resolves.toBeUndefined();
+  await expect(updateSettings(settings, signal)).resolves.toEqual(saved);
+
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    1,
+    '/api/login',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ password: 'test-password' }),
+    })
+  );
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    2,
+    '/api/settings',
+    expect.objectContaining({ method: 'PUT', body: JSON.stringify(settings) })
+  );
+  expect(fetchMock.mock.calls[1]?.[1]?.signal).toBe(signal);
+});
+
+test.each([
+  { page: '/feeds', path: '/api/feeds', replacement: ['/login'] },
+  { page: '/login', path: '/api/feeds', replacement: [] },
+  { page: '/feeds', path: '/api/login', replacement: [] },
+  { page: '/feeds', path: '/api/session', replacement: [] },
+])(
+  'uses location.replace($replacement) on a 401 from $path at $page',
+  async ({ page, path, replacement }) => {
+    window.history.replaceState(null, '', page);
+    const replace = vi
+      .spyOn(window.location, 'replace')
+      .mockImplementation(() => {});
+    const fetchMock = stubFetch().mockResolvedValue(
+      json(
+        { error: { code: 'unauthorized', message: 'Sign in required' } },
+        401
+      )
+    );
+
+    await expect(request(path)).rejects.toMatchObject({ status: 401 });
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(path, expect.anything());
+    expect(replace.mock.calls).toEqual(replacement.map((url) => [url]));
+  }
+);
+
+test('reads a Markdown response as text', async () => {
+  const markdown = '# Docs\n\nUse `ctx.log`.';
+  stubFetch().mockResolvedValue(
+    new Response(markdown, {
+      headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+    })
+  );
+
+  await expect(request('/api/script-docs')).resolves.toBe(markdown);
+});
+
+test('translates a non-ApiError as an internal error', () => {
+  expect(translateError(new Error('Unexpected exception'), t)).toBe(
+    'errors.internal'
+  );
+});
+
+test('returns the server message for an unknown code', () => {
+  const message = 'Feed already archived';
+
+  expect(translateError(new ApiError('feed_archived', message, 409), t)).toBe(
+    message
+  );
+});

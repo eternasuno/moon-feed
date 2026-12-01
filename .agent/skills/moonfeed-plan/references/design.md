@@ -18,7 +18,7 @@ This document only says how things are built. Business rules come from core.feat
 | Item | Version | Notes |
 | --- | --- | --- |
 | Go | 1.27 | devenv uses `pkgs.go_1_27` (devenv-nixpkgs rolling has 1.27.3); `go.mod` says `go 1.27` |
-| golangci-lint | v2 latest (2.15.0) | Go tool in its own modfile `golangci-lint.mod`, run with `go tool -modfile=golangci-lint.mod golangci-lint`; CI needs only Go, and its dependencies stay out of `go.mod` |
+| golangci-lint | v2 latest (2.15.0) | Go tool declared in `go.mod`, run with `go tool golangci-lint`; CI needs only Go |
 | github.com/arnodel/golua | v0.4.1 | Lua 5.5; the prototype passes on Go 1.27.4 (with `-race`), API compatible with v0.1.2 |
 | modernc.org/sqlite | v1.64.0 | Pure Go |
 | github.com/google/uuid | latest | UUID v7 via `NewV7` |
@@ -41,7 +41,7 @@ This document only says how things are built. Business rules come from core.feat
 ```
 cmd/moonfeed/          main: config, lock, open DB, wiring, start, graceful shutdown
 internal/config/       environment parsing and validation
-internal/clock/        Clock interface (Real / Fake): Now, NewTimer
+internal/clock/        Clock interface (Real / Fake): Now, After
 internal/ids/          NewID function (uuid.NewV7 by default), replaceable in tests
 internal/store/        open SQLite, permissions, migrations, transaction helpers
 internal/netguard/     egress policy: private-range-rejecting Dialer, redirect checks, http.Client factory
@@ -86,7 +86,7 @@ Matches the variables already in `secretspec.toml`. Deployment docs recommend `G
 - State tables hold the current situation and may change; record tables hold results and are written mostly by insert.
 - Every physical connection sets its pragmas through the modernc DSN: `_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)`. `journal_mode=WAL` is set when the database is opened. Before migrating, verify that `PRAGMA foreign_keys` returns 1. The write pool has exactly one connection; reads use a separate pool.
 - Permissions: `umask(0077)` at startup; the database file is created empty with mode 0600 before opening; existing files wider than 0600 are fixed with a warning.
-- Migrations: embedded SQL files plus `PRAGMA user_version`, one transaction per migration, forward only, no automatic backup.
+- Forward-only migrations use Goose Go migrations: one numbered file per migration in `internal/store/migrations/` with a raw SQL constant, listed in order by `migrations.All()` and passed explicitly to the Goose provider; each runs in a transaction. Backups are manual.
 
 ### 5.2 Tables
 
@@ -215,7 +215,7 @@ All source reads go through `internal/source`, which interprets `kind`. Adding a
 
 | Column | Meaning and use |
 | --- | --- |
-| `feed_id` / `dedup_key` | Identity of a tracked item; dedup key prefixed `link:`, `id:` or `fp:` |
+| `feed_id` / `dedup_key` | Identity of a tracked item within a feed, using the content fingerprint in section 7.3 |
 | `position` | List position (from 0) in the latest successful fetch; RSS and the item page sort by it |
 
 An item that leaves the tracked items loses its row; if it comes back it gets a new row and a new id.
@@ -322,12 +322,10 @@ Unchanged output (empty script) and failed output use the same upstream item wit
 ### 7.3 Dedup key
 
 ```
-link non-empty  → "link:" + link                        (verbatim, not normalized)
-guid non-empty  → "id:"   + guid
-otherwise       → "fp:"   + hex(sha256(title ‖ 0x00 ‖ publishedRaw ‖ 0x00 ‖ content))
+lowercase hex(sha256(link + "\x00" + title + "\x00" + body))
 ```
 
-`publishedRaw` is the upstream string; `description` is used when `content` is empty.
+Use the full upstream strings before `item.Truncate`, without normalization. `body` is `content`, or `description` when `content` is empty. GUID, pubDate, author and categories do not affect identity.
 
 ## 8. Saving scripts
 
@@ -510,7 +508,7 @@ Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token 
 - Tailwind CSS 4 + daisyUI 5; use daisyUI component classes and Tailwind utilities, with as little custom CSS as possible.
 - i18n: Chinese and English UI. Message catalogs are typed TypeScript objects (`zh` and `en` with the same keys); the language defaults to the browser language, can be switched in the UI and is remembered in localStorage. Server error messages stay English; the UI translates by `error.code` and falls back to the message.
 - In development Vite runs on port 5173 (matching `APP_URL`) and proxies `/api` and `/feeds` to 8080.
-- Builds to `web/dist`, embedded by `web/embed.go` (`//go:embed all:dist`). The repository keeps `web/dist/.gitkeep`; `.gitignore` ignores everything else in dist.
+- Builds to `web/dist`, embedded by `web/embed.go` (`//go:embed all:dist`). `web/dist/` is ignored by git; on a fresh clone run `pnpm --dir web build` before Go builds or tests, because `go:embed` needs it.
 - devenv adds a `build` script; `devenv up` starts Vite and the Go service (environment injected by secretspec).
 
 ### 16.2 Pages
@@ -518,13 +516,16 @@ Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token 
 | Route | Content |
 | --- | --- |
 | `/login` | Password login |
-| `/` | Feed list: name, fetch error, failed-item marker, processing count, copy feed URL, create |
-| `/feeds/new`, `/feeds/:id` | Form (source URL, "Read from upstream", channel info, interval, retention); tabs **Items** and **Script** (the finish milestone adds **Logs**) |
+| `/` | Feed list: health stats, search, "needs attention" filter; cards with name, fetch error, failed-item marker, processing count, copy feed URL; create |
+| `/feeds/new` | Form (source URL, "Read from upstream", channel info, interval, retention) |
+| `/feeds/:id`, `/feeds/:id/script`, `/feeds/:id/settings` | Header (health, output RSS URL, fetch times, last error) and route tabs **Items**, **Script**, **Settings** (the same form plus delete); the finish milestone adds **Logs** |
 | `/settings` | Settings |
+
+The shell has a sidebar (a modal menu on small screens) with language, light/dark/system theme and logout; success feedback uses toasts.
 
 **Items**: an item with a job shows "processing"; otherwise its output status, and failed items show their latest error and "waiting for the next fetch".
 
-**Script page**: CodeMirror on the left (Lua highlighting, error line highlighting, draft autosaved to localStorage, "unsaved draft" notice); on the right the injected function docs (rendered from the embedded Markdown of `GET /api/script-docs`, with a **Copy** button that copies the raw Markdown for the user's LLM), a "Trial run" button and up to 3 side-by-side results (title, link, description, pubDate; content previewed in `<iframe sandbox srcdoc>`); "Save" at the bottom.
+**Script page**: CodeMirror on the left (Lua highlighting, error line highlighting, draft autosaved to localStorage, "unsaved draft" notice, Ctrl/⌘+S saves); on the right the injected function docs (rendered from the embedded Markdown of `GET /api/script-docs`, with a **Copy** button that copies the raw Markdown for the user's LLM); below, a "Trial run" button and up to 3 side-by-side results (title, link, description, pubDate; content previewed in `<iframe sandbox srcdoc>`); a sticky "Save" bar at the bottom. Saving an empty script asks for confirmation.
 
 ### 16.3 Requests
 
@@ -535,19 +536,19 @@ A thin `api.ts`: one error format, redirect to login on 401. Page data uses Soli
 | Layer | Content | Method |
 | --- | --- | --- |
 | Unit | dedup keys, tracked-item computation, pubDate validity, return value validation (core.feature examples), sanitizing policy, netguard IP table, RSS golden files | table-driven |
-| Store | successful fetch transaction (delete outside set, positions, dispatch rule, UPSERT keeps ids, rollback); source change race; no double claims; commit by job id (old job after re-entry); output write rules; startup recovery; feed delete cascade | real SQLite in a temp dir |
+| Store | successful fetch transaction (delete outside set, positions, dispatch rule, UPSERT keeps ids, rollback); source change race; no double claims; commit by job id (old job after re-entry); output write rules; startup recovery; feed delete cascade | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (extend `luaprobe`), resource limit classification, error line numbers | golua |
 | End-to-end | every core.feature scenario | `internal/e2e`: Fake Clock, mocked `NewID`, fake upstream, gofeed parses the output as a reader would |
-| Host functions (later phases) | fetch, Browserless, LLM | `httptest`; loopback allowed in tests, with separate cases for rejection |
-| Frontend | `biome check` | no component tests in the MVP |
+| Host functions (later phases) | fetch, Browserless, LLM | fake `http.RoundTripper` on the injected client (no sockets), with separate cases for rejection |
+| Frontend | `biome check`, `tsc`; behaviour tests that render the whole app at a URL and drive it like a user (login, feed list, create/edit/delete, items, script editor and trial, settings, preferences) | Vitest + happy-dom + Testing Library in `web/test/`, API modules mocked in `web/test/setup.ts`; no real browser binaries |
 
-`devenv test` has a 30-second timeout, so end-to-end tests use the Fake Clock and never wait for real time.
+`devenv shell -- tests` has a 30-second timeout, so end-to-end tests use the Fake Clock and never wait for real time.
 
 ## 18. Milestones
 
-Every milestone ends with `devenv shell -- check` and `devenv test` passing.
+Every milestone ends with `devenv shell -- check` and `devenv shell -- tests` passing.
 
-- **M0 Upgrade**: `devenv.nix` uses `go_1_27`; `go.mod` moves to `go 1.27` and golua v0.4.1; golangci-lint as a Go tool in `golangci-lint.mod`; extend `luaprobe`.
+- **M0 Upgrade**: `devenv.nix` uses `go_1_27`; `go.mod` moves to `go 1.27` and golua v0.4.1; golangci-lint as a Go tool; extend `luaprobe`.
 - **M1 Core business**: config, clock, ids, store (schema 5.2), netguard, source (`rss_url`), feed, scheduler, item, sandbox, hostapi (log, feed), worker, trial, settings (global, fetching), rss, httpapi; `/api/script-docs` (core content); frontend login, feed list and form, items page, script page, zh/en i18n. Acceptance: every core.feature scenario.
 - **M2 Fetch**: `ctx.fetch` (encoding, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings, redaction.
 - **M3 LLM**: LLM settings, `ctx.llm` (with json).

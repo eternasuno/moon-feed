@@ -1,0 +1,170 @@
+import { screen, waitFor } from '@testing-library/dom';
+import { expect, test, vi } from 'vitest';
+import { ApiError, getSettings, updateSettings } from '../src/api';
+import type { Settings } from '../src/types';
+import { deferred, makeSettings } from './fixtures';
+import { renderApp } from './render';
+
+test('prefills settings and previews the response size', async () => {
+  const { user } = renderApp('/settings');
+  const size = await screen.findByRole('spinbutton', {
+    name: 'Maximum response size',
+  });
+
+  const numberFields = [
+    ['Minimum fetch interval', 15],
+    ['Default fetch interval', 60],
+    ['Default items to retain', 50],
+    ['Concurrent workers', 2],
+    ['Request timeout', 30],
+  ] as const;
+  for (const [name, value] of numberFields) {
+    expect(screen.getByRole('spinbutton', { name })).toHaveValue(value);
+  }
+
+  expect(screen.getByRole('textbox', { name: 'User agent' })).toHaveValue(
+    'Moonfeed/test'
+  );
+  expect(size).toHaveValue(5242880);
+  expect(size).toHaveAccessibleDescription('64 KiB–20 MiB; currently 5 MiB.');
+
+  await user.clear(size);
+  await user.type(size, '65536');
+
+  expect(size).toHaveValue(65536);
+  expect(size).toHaveAccessibleDescription('64 KiB–20 MiB; currently 64 KiB.');
+});
+
+test('saves all settings and displays the server response', async () => {
+  const saved = makeSettings();
+  saved.global.worker_concurrency = 4;
+  saved.fetch.user_agent = 'Moonfeed/accepted';
+  vi.mocked(updateSettings).mockResolvedValue(saved);
+  const { user } = renderApp('/settings');
+  const workers = await screen.findByRole('spinbutton', {
+    name: 'Concurrent workers',
+  });
+  const agent = screen.getByRole('textbox', { name: 'User agent' });
+  await user.clear(workers);
+  await user.type(workers, '3');
+  await user.clear(agent);
+  await user.type(agent, 'Moonfeed/custom');
+  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
+    submittedSettings,
+    expect.any(AbortSignal)
+  );
+  expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual(
+    submittedSettings
+  );
+  expect(
+    screen.getByRole('spinbutton', { name: 'Concurrent workers' })
+  ).toHaveValue(4);
+  expect(screen.getByRole('textbox', { name: 'User agent' })).toHaveValue(
+    'Moonfeed/accepted'
+  );
+});
+
+const submittedSettings = {
+  global: {
+    worker_concurrency: 3,
+    min_fetch_interval_min: 15,
+    default_fetch_interval_min: 60,
+    default_retention: 50,
+  },
+  fetch: {
+    user_agent: 'Moonfeed/custom',
+    timeout_sec: 30,
+    max_body_bytes: 5242880,
+  },
+};
+
+test('clears the field validation error after input', async () => {
+  vi.mocked(updateSettings).mockRejectedValue(
+    new ApiError(
+      'validation',
+      'must be at least 15',
+      400,
+      'global.min_fetch_interval_min'
+    )
+  );
+  const { user } = renderApp('/settings');
+  await user.click(
+    await screen.findByRole('button', { name: 'Save settings' })
+  );
+
+  const message = 'Check the information you entered. must be at least 15';
+  const minimum = screen.getByRole('spinbutton', {
+    name: 'Minimum fetch interval',
+  });
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(minimum).toHaveAttribute('aria-invalid', 'true');
+  expect(minimum).toHaveAccessibleDescription(message);
+
+  await user.type(screen.getByRole('textbox', { name: 'User agent' }), '2');
+
+  expect(minimum).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+});
+
+test('settings shows a server alert when saving fails', async () => {
+  vi.mocked(updateSettings).mockRejectedValue(
+    new ApiError('internal', 'x', 500)
+  );
+  const { user } = renderApp('/settings');
+  await user.click(
+    await screen.findByRole('button', { name: 'Save settings' })
+  );
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'A server error occurred.'
+  );
+});
+
+test('disables the save button and fields while saving', async () => {
+  const response = deferred<Settings>();
+  vi.mocked(updateSettings).mockReturnValue(response.promise);
+  const { user } = renderApp('/settings');
+  await user.click(
+    await screen.findByRole('button', { name: 'Save settings' })
+  );
+
+  try {
+    expect(
+      await screen.findByRole('button', { name: 'Saving…' })
+    ).toBeDisabled();
+    const fields = [
+      ...screen.getAllByRole('spinbutton'),
+      screen.getByRole('textbox', { name: 'User agent' }),
+    ];
+    expect(fields).toHaveLength(7);
+    for (const field of fields) {
+      expect(field).toBeDisabled();
+    }
+  } finally {
+    response.resolve(makeSettings());
+  }
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled();
+  });
+  expect(screen.getByRole('textbox', { name: 'User agent' })).toBeEnabled();
+});
+
+test('settings shows a load failure and recovers on retry', async () => {
+  vi.mocked(getSettings).mockRejectedValueOnce(
+    new ApiError('internal', 'x', 500)
+  );
+  const { user } = renderApp('/settings');
+
+  expect(await screen.findByText('Could not load')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+  expect(
+    await screen.findByRole('textbox', { name: 'User agent' })
+  ).toHaveValue('Moonfeed/test');
+  expect(screen.queryByText('Could not load')).not.toBeInTheDocument();
+  expect(getSettings).toHaveBeenCalledTimes(2);
+});

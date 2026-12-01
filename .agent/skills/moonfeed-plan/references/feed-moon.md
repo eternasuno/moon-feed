@@ -58,7 +58,7 @@ Upstream items are not stored on their own: raw data exists only as a job parame
    - records each tracked item's list position (strict upstream order, publication time ignored);
    - creates a job, carrying this fetch's upstream item, for each tracked item that has no job and either no output item or a "failed" one;
    - clears the fetch error. If the commit fails nothing changes and the next fetch starts over.
-   - Dedup key: link; if missing, the upstream guid; if missing, a fingerprint of title, upstream date string and content.
+   - Dedup key uses lowercase hex SHA-256 of `link + "\x00" + title + "\x00" + body` from the full upstream item before truncation, with no normalization. The body is `content`, or `description` when `content` is empty.
    - A new N takes effect at the next successful fetch. An item that leaves the tracked items and comes back is treated as new.
 3. **Run jobs**. Workers claim jobs atomically, with global concurrency 2 by default. A run uses the feed's process script **as it is at that moment**; an empty script returns the item unchanged. A job's upstream item never changes after creation.
    - Valid `item` returned: result "processed".

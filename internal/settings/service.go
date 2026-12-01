@@ -35,7 +35,7 @@ func Load(ctx context.Context, db *store.DB, c clock.Clock, newID ids.NewID, ver
 		if errors.Is(err, sql.ErrNoRows) {
 			s.rowID = newID()
 
-			return insertDefaults(ctx, tx, s.rowID, v, clock.Millis(c.Now()))
+			return insertDefaults(ctx, tx, s.rowID, v, c.Now().UnixMilli())
 		}
 
 		if err != nil {
@@ -84,11 +84,13 @@ func (s *Service) Save(ctx context.Context, v Settings) error {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
 
+	// The transaction makes a canceled Scan roll back instead of committing
+	// a row the snapshot below never publishes.
 	err = s.db.WriteTx(ctx, func(tx *sql.Tx) error {
 		var id string
 
 		return tx.QueryRowContext(ctx, `UPDATE settings SET value_json = ?, updated_at = ? WHERE id = ? RETURNING id`,
-			string(encoded), clock.Millis(s.clock.Now()), s.rowID).Scan(&id)
+			string(encoded), s.clock.Now().UnixMilli(), s.rowID).Scan(&id)
 	})
 	if err != nil {
 		return fmt.Errorf("save settings: %w", err)

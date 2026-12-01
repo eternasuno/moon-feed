@@ -1,24 +1,33 @@
 package source_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
-	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/clock"
-	feedpkg "github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
-	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/source"
 )
+
+const feedURL = "https://example.org/feed"
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
 
 func TestReaderRSS(t *testing.T) {
 	const feed = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
@@ -29,9 +38,9 @@ func TestReaderRSS(t *testing.T) {
 <category>Local</category><category>News</category><guid>first</guid><pubDate>Sun, 29 Nov 2026 08:00:00 -0500</pubDate></item>
 <item><title>Second</title><guid>second</guid><pubDate>invalid date</pubDate></item>
 </channel></rss>`
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		requests.Add(1)
+	var requests int
+	reader := newReader(int64(len(feed)), func(req *http.Request) (*http.Response, error) {
+		requests++
 		if req.Method != http.MethodGet {
 			t.Errorf("method = %q, want GET", req.Method)
 		}
@@ -51,18 +60,16 @@ func TestReaderRSS(t *testing.T) {
 			}
 		}
 
-		fmt.Fprint(w, feed)
-	}))
-	t.Cleanup(server.Close)
+		return feedResponse(http.StatusOK, feed), nil
+	})
 
-	reader := newReader(t, int64(len(feed)))
-	got, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+	got, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if count := requests.Load(); count != 1 {
-		t.Errorf("request count = %d, want 1", count)
+	if requests != 1 {
+		t.Errorf("request count = %d, want 1", requests)
 	}
 
 	want := source.Result{
@@ -71,19 +78,15 @@ func TestReaderRSS(t *testing.T) {
 			Language: "en", Image: "https://example.org/logo.png",
 		},
 		Entries: []source.Entry{
-			{GUID: "first", PublishedRaw: "Sun, 29 Nov 2026 08:00:00 -0500", Item: item.Item{
+			source.NewEntry(item.Item{
 				Title: "First", Link: "https://example.org/first", Description: "Summary", Content: "<p>Story</p>",
 				Author: "Jane", Categories: []string{"Local", "News"}, PubDate: "2026-11-29T13:00:00Z",
-			}},
-			{GUID: "second", PublishedRaw: "invalid date", Item: item.Item{Title: "Second", Categories: []string{}}},
+			}),
+			source.NewEntry(item.Item{Title: "Second", Categories: []string{}}),
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("result = %#v, want %#v", got, want)
-	}
-
-	if key := feedpkg.DedupKey(got.Entries[0]); key != "link:https://example.org/first" {
-		t.Errorf("key with link and GUID = %q", key)
 	}
 }
 
@@ -95,8 +98,8 @@ func TestReaderAtom(t *testing.T) {
 <entry><title>Second</title><id>urn:second</id><published>2026-12-04T00:00:00Z</published>
 <updated>2026-11-30T00:00:00Z</updated></entry>
 </feed>`
-	server := newFeedServer(t, http.StatusOK, feed)
-	got, err := newReader(t, 4096).Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+	reader := newReader(4096, feedTransport(http.StatusOK, feed))
+	got, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,12 +107,12 @@ func TestReaderAtom(t *testing.T) {
 	want := source.Result{
 		Channel: source.Channel{Title: "Updates", Description: "Site updates", Link: "https://example.org/"},
 		Entries: []source.Entry{
-			{GUID: "urn:first", PublishedRaw: "2026-11-30T10:00:00+02:00", Item: item.Item{
+			source.NewEntry(item.Item{
 				Title: "First", Author: "Alex", Categories: []string{}, PubDate: "2026-11-30T08:00:00Z",
-			}},
-			{GUID: "urn:second", PublishedRaw: "2026-12-04T00:00:00Z", Item: item.Item{
+			}),
+			source.NewEntry(item.Item{
 				Title: "Second", Categories: []string{},
-			}},
+			}),
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -122,21 +125,53 @@ func TestReaderJSONFeedFallbacks(t *testing.T) {
 "id":"first","title":"%s","author":{"name":"Jane"},"authors":[],"date_modified":"2026-11-30T00:00:00Z"
 }]}`
 	wantTitle := strings.Repeat("界", 1000)
-	server := newFeedServer(t, http.StatusOK, fmt.Sprintf(feed, wantTitle+"界"))
-	got, err := newReader(t, 4096).Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+	fullTitle := wantTitle + "界"
+	body := fmt.Sprintf(feed, fullTitle)
+	reader := newReader(4096, feedTransport(http.StatusOK, body))
+	got, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := []source.Entry{{GUID: "first", PublishedRaw: "2026-11-30T00:00:00Z", Item: item.Item{
-		Title: wantTitle, Author: "Jane", Categories: []string{}, PubDate: "2026-11-30T00:00:00Z",
-	}}}
-	if !reflect.DeepEqual(got.Entries, want) {
+	want := []source.Entry{source.NewEntry(item.Item{
+		Title: fullTitle, Author: "Jane", Categories: []string{}, PubDate: "2026-11-30T00:00:00Z",
+	})}
+	if !reflect.DeepEqual(got.Entries, want) || got.Entries[0].Item.Title != wantTitle {
 		t.Fatalf("entries did not retain the fallback author and date or truncate the title: %#v", got.Entries)
 	}
+}
 
-	if key := feedpkg.DedupKey(got.Entries[0]); key != "id:first" {
-		t.Errorf("key with GUID and oversized title = %q", key)
+func TestReaderDedupFingerprint(t *testing.T) {
+	const rss = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>News</title>%s</channel></rss>`
+	const entry = `<item><link>%s</link><title>%s</title><content:encoded><![CDATA[%s]]></content:encoded>
+<description>Summary</description><guid isPermaLink="false">%s</guid><pubDate>%s</pubDate></item>`
+	const link, title, content = "https://Example.org/a%2Fb", "Title", "<p>Body</p>"
+	const firstDate, secondDate = "Sun, 29 Nov 2026 08:00:00 GMT", "Mon, 30 Nov 2026 08:00:00 GMT"
+	const fingerprint = "021690926a893446288168eed31d8adf71df7dda504f30ca871f4ce53d8f332c"
+	const descriptionFingerprint = "aedc382874c4b47c69e1f53d89bc3da9c998f7480b70a5547b3cac88964cbd50"
+	for _, tc := range []struct {
+		name, link, title, content, guid, date, want string
+	}{
+		{"original", link, title, content, "first", firstDate, fingerprint},
+		{"changed GUID and date", link, title, content, "second", secondDate, fingerprint},
+		{"changed link", "https://example.org/a%2Fb", title, content, "first", firstDate, "fa253eff60a0a7ddbb7f0af4bd64bd489ee193a7c4440d1d5d918320d1c55705"},
+		{"changed title", link, "Other title", content, "first", firstDate, "d83d5e35ca28dbb737842da2a177803282915573065eaad1556a929450c2c6dd"},
+		{"changed body", link, title, "<p>Other body</p>", "first", firstDate, "238b2b4db01019e2c88fcd9c815208841dc0f2ffebd256c299084f2152d827d9"},
+		{"description body", link, title, "", "first", firstDate, descriptionFingerprint},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(rss, fmt.Sprintf(entry, tc.link, tc.title, tc.content, tc.guid, tc.date))
+			reader := newReader(int64(len(body)), feedTransport(http.StatusOK, body))
+			got, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
+			if err != nil || len(got.Entries) != 1 {
+				t.Fatalf("Read() = %+v, %v, want one entry", got, err)
+			}
+
+			if key := got.Entries[0].Key; key != tc.want {
+				t.Errorf("key = %q, want %q", key, tc.want)
+			}
+		})
 	}
 }
 
@@ -152,10 +187,11 @@ func TestReaderDedupUsesFullFields(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const rss = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
-<channel><title>News</title><item>%s</item><item>%s</item></channel></rss>`
+<channel><title>News</title><item><link>https://example.org/same</link>%s</item>
+<item><link>https://example.org/same</link>%s</item></channel></rss>`
 			body := fmt.Sprintf(rss, fmt.Sprintf(tc.markup, tc.prefix+"x"), fmt.Sprintf(tc.markup, tc.prefix+"y"))
-			server := newFeedServer(t, http.StatusOK, body)
-			got, err := newReader(t, int64(len(body))).Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+			reader := newReader(int64(len(body)), feedTransport(http.StatusOK, body))
+			got, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,8 +204,8 @@ func TestReaderDedupUsesFullFields(t *testing.T) {
 				t.Fatal("payloads differ after truncation")
 			}
 
-			if tracked := feedpkg.Track(got.Entries, 2); len(tracked) != 2 {
-				t.Errorf("tracked %d entries, want both upstream identities", len(tracked))
+			if got.Entries[0].Key == got.Entries[1].Key {
+				t.Error("distinct upstream items have the same key")
 			}
 		})
 	}
@@ -190,8 +226,8 @@ func TestReaderUpstreamFailures(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := newFeedServer(t, tt.status, tt.body)
-			_, err := newReader(t, 128).Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+			reader := newReader(128, feedTransport(tt.status, tt.body))
+			_, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
 			appErr := requireErrorCode(t, err, apperr.CodeUpstream)
 			if appErr.Message != tt.message {
 				t.Errorf("message = %q, want %q", appErr.Message, tt.message)
@@ -201,34 +237,54 @@ func TestReaderUpstreamFailures(t *testing.T) {
 }
 
 func TestReaderNetworkFailure(t *testing.T) {
-	server := newFeedServer(t, http.StatusOK, "")
-	server.Close()
+	reader := newReader(128, func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	})
 
-	_, err := newReader(t, 128).Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+	_, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
 	appErr := requireErrorCode(t, err, apperr.CodeUpstream)
-	if !strings.Contains(appErr.Message, server.URL) || !strings.Contains(appErr.Message, "dial tcp") {
-		t.Errorf("message = %q, want the underlying dial error for %s", appErr.Message, server.URL)
+	if !strings.Contains(appErr.Message, feedURL) || !strings.Contains(appErr.Message, "dial tcp") {
+		t.Errorf("message = %q, want the underlying dial error for %s", appErr.Message, feedURL)
 	}
 }
 
-func TestReaderValidatesBeforeFetching(t *testing.T) {
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(server.Close)
+func TestReaderFetchTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		wantDeadline := time.Now().Add(5 * time.Second)
+		reader := newReader(128, func(req *http.Request) (*http.Response, error) {
+			deadline, ok := req.Context().Deadline()
+			if !ok || !deadline.Equal(wantDeadline) {
+				t.Fatalf("request deadline = %v (set: %t), want %v", deadline, ok, wantDeadline)
+			}
 
+			<-req.Context().Done()
+
+			return nil, req.Context().Err()
+		})
+
+		_, err := reader.Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: feedURL})
+		appErr := requireErrorCode(t, err, apperr.CodeUpstream)
+		if !strings.Contains(appErr.Message, context.DeadlineExceeded.Error()) {
+			t.Errorf("message = %q, want a deadline exceeded error", appErr.Message)
+		}
+	})
+}
+
+func TestReaderValidatesBeforeFetching(t *testing.T) {
 	tests := []struct {
 		src   source.Source
 		field string
 	}{
-		{source.Source{Kind: "unknown", Value: server.URL}, "source.kind"},
-		{source.Source{Kind: source.KindRSSURL, Value: strings.TrimPrefix(server.URL, "http:")}, "source.value"},
+		{source.Source{Kind: "unknown", Value: feedURL}, "source.kind"},
+		{source.Source{Kind: source.KindRSSURL, Value: strings.TrimPrefix(feedURL, "https:")}, "source.value"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {
-			reader := newReader(t, 128)
+			reader := newReader(128, func(*http.Request) (*http.Response, error) {
+				t.Fatal("fetched an invalid source")
+
+				return nil, nil
+			})
 			reader.Settings = func() settings.Fetch {
 				t.Fatal("read settings for an invalid source")
 
@@ -240,10 +296,6 @@ func TestReaderValidatesBeforeFetching(t *testing.T) {
 				t.Errorf("field = %q, want %q", appErr.Field, tt.field)
 			}
 		})
-	}
-
-	if count := requests.Load(); count != 0 {
-		t.Errorf("request count = %d, want 0", count)
 	}
 }
 
@@ -257,26 +309,23 @@ func requireErrorCode(t *testing.T, err error, code string) *apperr.Error {
 	return appErr
 }
 
-func newFeedServer(t *testing.T, status int, body string) *httptest.Server {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(status)
-		if body != "" {
-			fmt.Fprint(w, body)
-		}
-	}))
-	t.Cleanup(server.Close)
-
-	return server
+func feedTransport(status int, body string) roundTripFunc {
+	return func(*http.Request) (*http.Response, error) {
+		return feedResponse(status, body), nil
+	}
 }
 
-func newReader(t *testing.T, maxBodyBytes int64) *source.Reader {
-	t.Helper()
-	client := netguard.NewClient(true)
-	t.Cleanup(client.CloseIdleConnections)
+func feedResponse(status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": {"text/plain; charset=utf-8"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+}
 
+func newReader(maxBodyBytes int64, transport roundTripFunc) *source.Reader {
 	return &source.Reader{
-		Client: client,
+		Client: &http.Client{Transport: transport},
 		Settings: func() settings.Fetch {
 			return settings.Fetch{UserAgent: "Moonfeed test", TimeoutSec: 5, MaxBodyBytes: maxBodyBytes}
 		},

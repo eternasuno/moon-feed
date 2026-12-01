@@ -13,6 +13,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/config"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
+	"github.com/eternasuno/moon-feed/internal/source"
 )
 
 const (
@@ -27,7 +28,8 @@ const (
 func newAuthAPI(scheme string) (http.Handler, *clock.Fake) {
 	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	api := httpapi.New(httpapi.Deps{
-		Clock: fake,
+		Clock:  fake,
+		Reader: &source.Reader{},
 		Config: config.Config{
 			AppURL:        &url.URL{Scheme: scheme, Host: authHost},
 			Password:      authPassword,

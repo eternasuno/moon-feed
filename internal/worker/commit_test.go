@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/worker"
@@ -59,7 +58,7 @@ func rowCount(t *testing.T, p *worker.Pool, query string) int {
 
 func TestCommitProcessed(t *testing.T) {
 	p, c, feedID := newPool(t)
-	trackedID := seedTracked(t, p, feedID, "id:a")
+	trackedID := seedTracked(t, p, feedID, "a")
 	jobID := seedJob(t, p, trackedID, item.Item{Title: "upstream"})
 	res := sandbox.Result{Status: item.StatusProcessed, Error: "unused", Output: item.Item{
 		Title: "processed", Description: "<script>bad</script><b>ok</b>", Categories: []string{},
@@ -75,7 +74,7 @@ func TestCommitProcessed(t *testing.T) {
 		t.Fatalf("unexpected content: %+v", out.content)
 	}
 
-	now := clock.Millis(c.Now())
+	now := c.Now().UnixMilli()
 	if out.createdAt != now || out.updatedAt != now || rowCount(t, p, `SELECT COUNT(*) FROM jobs`) != 0 {
 		t.Fatalf("unexpected timestamps or remaining job: %+v", out)
 	}
@@ -83,7 +82,7 @@ func TestCommitProcessed(t *testing.T) {
 
 func TestCommitFilteredUsesStoredJobInput(t *testing.T) {
 	p, _, feedID := newPool(t)
-	trackedID := seedTracked(t, p, feedID, "id:a")
+	trackedID := seedTracked(t, p, feedID, "a")
 	seedJob(t, p, trackedID, item.Item{Title: strings.Repeat("a", 5000), Description: "<script>bad</script><b>ok</b>"})
 	claim := takeJob(t, p)
 	claim.Request.Item.Description = "changed locally"
@@ -102,7 +101,7 @@ func TestCommitFilteredUsesStoredJobInput(t *testing.T) {
 
 func TestCommitFailureUpdatesPreviousFailure(t *testing.T) {
 	p, c, feedID := newPool(t)
-	trackedID := seedTracked(t, p, feedID, "id:a")
+	trackedID := seedTracked(t, p, feedID, "a")
 	seedJob(t, p, trackedID, item.Item{Title: "first input"})
 	commitResult(t, p, takeJob(t, p), sandbox.Result{Status: item.StatusFailed, Error: "first error"}, true)
 	before := readOutput(t, p, trackedID)
@@ -114,7 +113,7 @@ func TestCommitFailureUpdatesPreviousFailure(t *testing.T) {
 	seedJob(t, p, trackedID, item.Item{Title: "new input", Content: "<script>bad</script><b>kept</b>"})
 	commitResult(t, p, takeJob(t, p), sandbox.Result{Status: item.StatusFailed, Error: "new error"}, true)
 	after := readOutput(t, p, trackedID)
-	if after.status != item.StatusFailed || after.id != before.id || after.createdAt != before.createdAt || after.updatedAt != clock.Millis(c.Now()) {
+	if after.status != item.StatusFailed || after.id != before.id || after.createdAt != before.createdAt || after.updatedAt != c.Now().UnixMilli() {
 		t.Fatalf("failure identity or timestamps changed incorrectly: before %+v, after %+v", before, after)
 	}
 
@@ -125,7 +124,7 @@ func TestCommitFailureUpdatesPreviousFailure(t *testing.T) {
 
 func TestCommitProcessedReplacesPreviousFailure(t *testing.T) {
 	p, c, feedID := newPool(t)
-	trackedID := seedTracked(t, p, feedID, "id:a")
+	trackedID := seedTracked(t, p, feedID, "a")
 	seedJob(t, p, trackedID, item.Item{Title: "first input"})
 	commitResult(t, p, takeJob(t, p), sandbox.Result{Status: item.StatusFailed, Error: "error"}, true)
 	before := readOutput(t, p, trackedID)
@@ -134,7 +133,7 @@ func TestCommitProcessedReplacesPreviousFailure(t *testing.T) {
 	seedJob(t, p, trackedID, item.Item{Title: "new input"})
 	commitResult(t, p, takeJob(t, p), sandbox.Result{Status: item.StatusProcessed, Output: item.Item{Title: "processed"}}, true)
 	after := readOutput(t, p, trackedID)
-	now := clock.Millis(c.Now())
+	now := c.Now().UnixMilli()
 	if after.id == "" || after.id == before.id || after.createdAt != now || after.updatedAt != now {
 		t.Fatalf("replacement identity or timestamps wrong: before %+v, after %+v", before, after)
 	}
@@ -144,28 +143,20 @@ func TestCommitProcessedReplacesPreviousFailure(t *testing.T) {
 	}
 }
 
-func TestCommitDiscardsJobAfterItemRemoval(t *testing.T) {
-	p, _, feedID := newPool(t)
-	trackedID := seedTracked(t, p, feedID, "id:a")
-	seedJob(t, p, trackedID, item.Item{Title: "upstream"})
-	claim := takeJob(t, p)
-	execSQL(t, p, `DELETE FROM tracked_items WHERE id = ?`, trackedID)
-	commitResult(t, p, claim, sandbox.Result{Status: item.StatusProcessed, Output: item.Item{Title: "late"}}, false)
-
-	if count := rowCount(t, p, `SELECT COUNT(*) FROM output_items`); count != 0 {
-		t.Fatalf("late result produced %d rows", count)
-	}
-}
-
 func TestCommitOldJobCannotAffectReenteredItem(t *testing.T) {
 	p, _, feedID := newPool(t)
-	oldTracked := seedTracked(t, p, feedID, "id:a")
+	oldTracked := seedTracked(t, p, feedID, "a")
 	seedJob(t, p, oldTracked, item.Item{Title: "old input"})
 	old := takeJob(t, p)
 	execSQL(t, p, `DELETE FROM tracked_items WHERE id = ?`, oldTracked)
-	newTracked := seedTracked(t, p, feedID, "id:a")
-	newJob := seedJob(t, p, newTracked, item.Item{Title: "new input"})
 	late := sandbox.Result{Status: item.StatusProcessed, Output: item.Item{Title: "late"}}
+	commitResult(t, p, old, late, false)
+	if count := rowCount(t, p, `SELECT COUNT(*) FROM output_items`); count != 0 {
+		t.Fatalf("late result produced %d rows", count)
+	}
+
+	newTracked := seedTracked(t, p, feedID, "a")
+	newJob := seedJob(t, p, newTracked, item.Item{Title: "new input"})
 	commitResult(t, p, old, late, false)
 	if rowCount(t, p, `SELECT COUNT(*) FROM output_items`) != 0 {
 		t.Fatal("late result wrote an output before the new job committed")

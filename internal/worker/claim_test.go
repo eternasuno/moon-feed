@@ -20,7 +20,7 @@ import (
 
 func newPool(t *testing.T) (*worker.Pool, *clock.Fake, string) {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
+	db, err := store.OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func newPool(t *testing.T) (*worker.Pool, *clock.Fake, string) {
 	c := clock.NewFake(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	pool := &worker.Pool{DB: db, Clock: c, NewID: ids.Sequence(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	feedID := pool.NewID()
-	now := clock.Millis(c.Now())
+	now := c.Now().UnixMilli()
 	execSQL(t, pool, `INSERT INTO feeds VALUES (?, ?, ?, ?, ?, ?)`,
 		feedID, "My feed", `{"title":"Channel","link":"https://example.test/home"}`, "{}", now, now)
 	execSQL(t, pool, `INSERT INTO feed_sources VALUES (?, ?, ?, ?, ?)`,
@@ -50,10 +50,11 @@ func execSQL(t *testing.T, p *worker.Pool, query string, args ...any) {
 	}
 }
 
-func seedTracked(t *testing.T, p *worker.Pool, feedID, key string) string {
+func seedTracked(t *testing.T, p *worker.Pool, feedID, title string) string {
 	t.Helper()
 	id := p.NewID()
-	execSQL(t, p, `INSERT INTO tracked_items VALUES (?, ?, ?, ?)`, id, feedID, key, 0)
+	entry := source.NewEntry(item.Item{Title: title})
+	execSQL(t, p, `INSERT INTO tracked_items VALUES (?, ?, ?, ?)`, id, feedID, entry.Key, 0)
 
 	return id
 }
@@ -66,7 +67,7 @@ func seedJob(t *testing.T, p *worker.Pool, trackedID string, input item.Item) st
 	}
 
 	id := p.NewID()
-	execSQL(t, p, `INSERT INTO jobs VALUES (?, ?, ?, NULL, ?)`, id, trackedID, string(body), clock.Millis(p.Clock.Now()))
+	execSQL(t, p, `INSERT INTO jobs VALUES (?, ?, ?, NULL, ?)`, id, trackedID, string(body), p.Clock.Now().UnixMilli())
 
 	return id
 }
@@ -93,9 +94,9 @@ func claimedAt(t *testing.T, p *worker.Pool, jobID string) sql.NullInt64 {
 
 func TestClaimCapturesCurrentProcessorAndFeed(t *testing.T) {
 	p, c, feedID := newPool(t)
-	trackedID := seedTracked(t, p, feedID, "id:a")
+	trackedID := seedTracked(t, p, feedID, "a")
 	jobID := seedJob(t, p, trackedID, item.Item{Title: "upstream"})
-	execSQL(t, p, `INSERT INTO feed_processors VALUES (?, ?, ?, ?)`, p.NewID(), feedID, "original", clock.Millis(c.Now()))
+	execSQL(t, p, `INSERT INTO feed_processors VALUES (?, ?, ?, ?)`, p.NewID(), feedID, "original", c.Now().UnixMilli())
 	execSQL(t, p, `UPDATE feed_processors SET code = ? WHERE feed_id = ?`, "before claim", feedID)
 	claim := takeJob(t, p)
 	execSQL(t, p, `UPDATE feed_processors SET code = ? WHERE feed_id = ?`, "after claim", feedID)
@@ -110,7 +111,7 @@ func TestClaimCapturesCurrentProcessorAndFeed(t *testing.T) {
 		t.Fatalf("unexpected request: %+v", req)
 	}
 
-	if at := claimedAt(t, p, jobID); !at.Valid || at.Int64 != clock.Millis(c.Now()) {
+	if at := claimedAt(t, p, jobID); !at.Valid || at.Int64 != c.Now().UnixMilli() {
 		t.Fatalf("unexpected claim timestamp: %+v", at)
 	}
 }
@@ -118,7 +119,7 @@ func TestClaimCapturesCurrentProcessorAndFeed(t *testing.T) {
 func TestClaimWithoutProcessorOrRSSURL(t *testing.T) {
 	p, _, feedID := newPool(t)
 	execSQL(t, p, `UPDATE feed_sources SET kind = ?, value = ? WHERE feed_id = ?`, "script", "source code", feedID)
-	seedJob(t, p, seedTracked(t, p, feedID, "id:a"), item.Item{Title: "upstream"})
+	seedJob(t, p, seedTracked(t, p, feedID, "a"), item.Item{Title: "upstream"})
 
 	if req := takeJob(t, p).Request; req.Code != "" || req.Feed.URL != "" {
 		t.Fatalf("unexpected request: %+v", req)
@@ -128,7 +129,7 @@ func TestClaimWithoutProcessorOrRSSURL(t *testing.T) {
 func TestConcurrentClaimsAreUnique(t *testing.T) {
 	p, _, feedID := newPool(t)
 	counts := make(map[string]int)
-	for _, key := range []string{"id:a", "id:b", "id:c"} {
+	for _, key := range []string{"a", "b", "c"} {
 		counts[seedJob(t, p, seedTracked(t, p, feedID, key), item.Item{Title: key})] = 0
 	}
 
@@ -169,7 +170,7 @@ func TestConcurrentClaimsAreUnique(t *testing.T) {
 
 func TestRecoverMakesClaimedJobAvailable(t *testing.T) {
 	p, _, feedID := newPool(t)
-	seedJob(t, p, seedTracked(t, p, feedID, "id:a"), item.Item{Title: "upstream"})
+	seedJob(t, p, seedTracked(t, p, feedID, "a"), item.Item{Title: "upstream"})
 	before := takeJob(t, p)
 	if claim, err := p.Claim(t.Context()); err != nil || claim != nil {
 		t.Fatalf("Claim = %v, %v, want empty queue", claim, err)

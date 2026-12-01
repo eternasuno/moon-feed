@@ -1,29 +1,44 @@
 import { createEffect, createSignal, onSettled } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { saveProcessor } from '../../script-api';
-import { createLuaEditor, highlightScriptError } from './code-mirror';
+import {
+  createLuaEditor,
+  highlightScriptError,
+  type LuaEditorOptions,
+} from './code-mirror';
 import { createDraft } from './draft';
 
-export type SaveResult =
-  | { status: 'idle' | 'saving' | 'saved' }
+type SaveResult =
+  | { status: 'idle' | 'saving' }
   | { status: 'error'; error: unknown };
 
 const normalizeCode = (code: string) => code.replace(/\r\n?/g, '\n');
 
-const mountEditor = (
-  parent: HTMLElement,
-  feedId: string,
-  initial: string,
-  language: Parameters<typeof createLuaEditor>[2],
-  onEdit: (dirty: boolean) => void
-) => {
-  let saved = normalizeCode(initial);
-  const draft = createDraft(feedId);
+type MountOptions = {
+  parent: HTMLElement;
+  feedId: string;
+  initial: string;
+  language: LuaEditorOptions['language'];
+  onEdit: (dirty: boolean) => void;
+  onSave: () => void;
+};
+
+const mountEditor = (options: MountOptions) => {
+  let saved = normalizeCode(options.initial);
+  const draft = createDraft(options.feedId);
   const code = normalizeCode(draft.read() ?? saved);
-  const editor = createLuaEditor(parent, code, language, (text) => {
-    onEdit(text !== saved);
-    draft.schedule(text === saved ? null : text);
+  const editor = createLuaEditor({
+    parent: options.parent,
+    code,
+    language: options.language,
+    onSave: options.onSave,
+    onChange: (text) => {
+      options.onEdit(text !== saved);
+      draft.schedule(text === saved ? null : text);
+    },
   });
+
+  window.addEventListener('pagehide', draft.flush);
 
   return {
     ...editor,
@@ -41,6 +56,7 @@ const mountEditor = (
       return current !== saved;
     },
     destroy: () => {
+      window.removeEventListener('pagehide', draft.flush);
       draft.flush();
       editor.view.destroy();
     },
@@ -49,11 +65,14 @@ const mountEditor = (
 
 type EditorSession = ReturnType<typeof mountEditor>;
 
-export const useScriptEditor = (
-  feedId: () => string,
-  initial: () => string,
-  parent: () => HTMLElement | undefined
-) => {
+type ScriptEditorOptions = {
+  feedId: () => string;
+  initial: () => string;
+  parent: () => HTMLElement | undefined;
+  onSave: () => void;
+};
+
+export const useScriptEditor = (options: ScriptEditorOptions) => {
   const { t, locale } = useI18n();
   const language = () => ({ label: t('script.editor'), locale: locale() });
   const [editor, setEditor] = createSignal<EditorSession | undefined>(
@@ -69,19 +88,20 @@ export const useScriptEditor = (
   );
   const controller = new AbortController();
   onSettled(() => {
-    const element = parent();
-    if (!element) return;
+    const parent = options.parent();
+    if (!parent) return;
 
-    const session = mountEditor(
-      element,
-      feedId(),
-      initial(),
-      language(),
-      (changed) => {
+    const session = mountEditor({
+      parent,
+      feedId: options.feedId(),
+      initial: options.initial(),
+      language: language(),
+      onSave: options.onSave,
+      onEdit: (changed) => {
         setDirty(changed);
         if (result().status !== 'saving') setResult({ status: 'idle' });
-      }
-    );
+      },
+    });
     setEditor(session);
     setDirty(session.dirty);
 
@@ -113,23 +133,25 @@ export type ScriptEditorState = ReturnType<typeof useScriptEditor>;
 export const saveScript = async (
   state: ScriptEditorState,
   feedId: string,
-  confirmClear: () => boolean
-) => {
+  allowEmpty: boolean
+): Promise<'saved' | 'confirm-clear' | undefined> => {
   const editor = state.editor();
-  if (!editor || state.result().status === 'saving') return;
+  if (!editor || state.result().status === 'saving') return undefined;
 
   const code = editor.text();
-  if (code === '' && !confirmClear()) return;
+  if (code === '' && !allowEmpty) return 'confirm-clear';
 
   state.setResult({ status: 'saving' });
   try {
     const saved = await saveProcessor(feedId, code, state.signal);
-    if (state.signal.aborted) return;
+    if (state.signal.aborted) return undefined;
 
     state.setDirty(editor.commit(saved.code));
-    state.setResult({ status: 'saved' });
+    state.setResult({ status: 'idle' });
+
+    return 'saved';
   } catch (error) {
-    if (state.signal.aborted) return;
+    if (state.signal.aborted) return undefined;
 
     state.setResult({ status: 'error', error });
     if (editor.text() === code) highlightScriptError(editor.view, error);

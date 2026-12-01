@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +21,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
 	"github.com/eternasuno/moon-feed/internal/ids"
-	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/scheduler"
 	"github.com/eternasuno/moon-feed/internal/settings"
@@ -29,6 +30,23 @@ import (
 	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
+const upstreamURL = "http://upstream.test"
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+
+	return fn(req)
+}
+
+type upstreamRequest struct {
+	Method string
+	Path   string
+}
+
 type fixture struct {
 	ctx       context.Context
 	clock     *clock.Fake
@@ -36,7 +54,6 @@ type fixture struct {
 	repo      *feed.Repo
 	scheduler *scheduler.Scheduler
 	worker    *worker.Pool
-	upstream  *httptest.Server
 	handler   http.Handler
 
 	cfg      config.Config
@@ -49,10 +66,9 @@ type fixture struct {
 	upstreamMu     sync.Mutex
 	upstreamStatus int
 	upstreamBody   string
-	upstreamLog    []*http.Request
+	upstreamLog    []upstreamRequest
 
-	sessionMu sync.Mutex
-	session   *http.Cookie
+	session *http.Cookie
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -65,14 +81,12 @@ func newFixture(t *testing.T) *fixture {
 		cfg: config.Config{
 			Password:      "e2e-password",
 			AppURL:        &url.URL{Scheme: "http", Host: "moonfeed.test"},
-			DataDir:       t.TempDir(),
 			SessionSecret: bytes.Repeat([]byte{1}, 32),
-			AllowPrivate:  true,
 		},
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 
-	db, err := store.Open(f.ctx, f.cfg.DataDir)
+	db, err := store.OpenMemory(f.ctx)
 	if err != nil {
 		t.Fatalf("open fixture database: %v", err)
 	}
@@ -89,10 +103,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 
 	f.setUpstream(http.StatusOK, rssBody("A"))
-	f.upstream = httptest.NewServer(http.HandlerFunc(f.serveUpstream))
-	t.Cleanup(f.upstream.Close)
 	f.wireServices()
-	t.Cleanup(f.reader.Client.CloseIdleConnections)
 
 	return f
 }
@@ -100,7 +111,7 @@ func newFixture(t *testing.T) *fixture {
 func (f *fixture) wireServices() {
 	f.repo = &feed.Repo{DB: f.db, Clock: f.clock, NewID: f.newID}
 	f.reader = &source.Reader{
-		Client:   netguard.NewClient(f.cfg.AllowPrivate),
+		Client:   &http.Client{Transport: roundTripFunc(f.serveUpstream)},
 		Settings: func() settings.Fetch { return f.settings.Get().Fetch },
 		Clock:    f.clock,
 	}
@@ -109,7 +120,7 @@ func (f *fixture) wireServices() {
 		Exec: f.exec, Settings: f.settings.Get, Logger: f.logger,
 	}
 	f.scheduler = &scheduler.Scheduler{
-		Repo: f.repo, Reader: f.reader, Settings: f.settings.Get,
+		Repo: f.repo, Reader: f.reader,
 		Clock: f.clock, Logger: f.logger, OnDispatch: f.worker.Notify,
 	}
 	f.handler = httpapi.New(httpapi.Deps{
@@ -128,30 +139,41 @@ func (f *fixture) setUpstream(status int, body string) {
 	f.upstreamStatus, f.upstreamBody = status, body
 }
 
-func (f *fixture) serveUpstream(w http.ResponseWriter, r *http.Request) {
-	request := r.Clone(context.Background())
-	request.Body = nil
+func (f *fixture) serveUpstream(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme == "http" && r.URL.Host == "upstream.test" {
+		switch r.URL.Path {
+		case "", "/", "/replacement":
+			return f.upstreamResponse(r), nil
+		}
+	}
+
+	return nil, fmt.Errorf("unexpected upstream URL %s", r.URL)
+}
+
+func (f *fixture) upstreamResponse(r *http.Request) *http.Response {
+	path := r.URL.Path
+	if path == "" {
+		path = "/"
+	}
 
 	f.upstreamMu.Lock()
-	f.upstreamLog = append(f.upstreamLog, request)
+	f.upstreamLog = append(f.upstreamLog, upstreamRequest{Method: r.Method, Path: path})
 	status, body := f.upstreamStatus, f.upstreamBody
 	f.upstreamMu.Unlock()
 
+	w := httptest.NewRecorder()
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, body)
+
+	return w.Result()
 }
 
-func (f *fixture) requests() []http.Request {
+func (f *fixture) requests() []upstreamRequest {
 	f.upstreamMu.Lock()
 	defer f.upstreamMu.Unlock()
 
-	requests := make([]http.Request, 0, len(f.upstreamLog))
-	for _, request := range f.upstreamLog {
-		requests = append(requests, *request.Clone(request.Context()))
-	}
-
-	return requests
+	return slices.Clone(f.upstreamLog)
 }
 
 func (f *fixture) request(t *testing.T, method, path string, body any) *httptest.ResponseRecorder {
@@ -178,8 +200,6 @@ func (f *fixture) request(t *testing.T, method, path string, body any) *httptest
 
 func (f *fixture) sessionCookie(t *testing.T) *http.Cookie {
 	t.Helper()
-	f.sessionMu.Lock()
-	defer f.sessionMu.Unlock()
 
 	if f.session != nil && f.clock.Now().Before(f.session.Expires) {
 		return f.session
@@ -230,7 +250,7 @@ func (f *fixture) createFeed(t *testing.T) string {
 
 	input := feed.Input{
 		Name:   "Test feed",
-		Source: source.Source{Kind: source.KindRSSURL, Value: f.upstream.URL},
+		Source: source.Source{Kind: source.KindRSSURL, Value: upstreamURL},
 		Channel: source.Channel{
 			Title: "Test feed", Description: "Test output", Link: "https://example.test/", Language: "en",
 		},
@@ -272,6 +292,14 @@ func (f *fixture) advanceToFetch(t *testing.T, feedID string) {
 	if wait := due.Sub(f.clock.Now()); wait > 0 {
 		f.clock.Advance(wait)
 	}
+}
+
+func refetch(t *testing.T, f *fixture, id, body string) {
+	t.Helper()
+
+	f.setUpstream(http.StatusOK, body)
+	f.advanceToFetch(t, id)
+	f.fetch(t)
 }
 
 func rssBody(titles ...string) string {

@@ -18,7 +18,7 @@ import (
 func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 	id, isRSS := strings.CutSuffix(r.PathValue("file"), ".xml")
 	if !isRSS {
-		s.staticHandler().ServeHTTP(w, r)
+		s.handleStatic(w, r)
 
 		return
 	}
@@ -48,16 +48,8 @@ func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, id+".xml", time.Time{}, bytes.NewReader(body))
 }
 
-type spaHandler struct {
-	assets fs.FS
-}
-
-func (s *Server) staticHandler() http.Handler {
-	return spaHandler{assets: s.Static}
-}
-
-func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.assets == nil {
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	if s.Static == nil {
 		http.NotFound(w, r)
 
 		return
@@ -68,10 +60,10 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		name = "."
 	}
 
-	info, err := fs.Stat(h.assets, name)
+	info, err := fs.Stat(s.Static, name)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
 		name = "index.html"
 	}
 
-	http.ServeFileFS(w, r, h.assets, name)
+	http.ServeFileFS(w, r, s.Static, name)
 }

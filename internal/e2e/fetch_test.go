@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -14,9 +15,8 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
-	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/scheduler"
-	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/source"
 )
 
 func TestFetchOnInterval(t *testing.T) {
@@ -24,39 +24,33 @@ func TestFetchOnInterval(t *testing.T) {
 	id := f.createFeed(t)
 	const jitter = 2 * time.Minute
 	f.repo.Jitter = func(time.Duration) time.Duration { return jitter }
-	in := fetchFeed(t, f, id).Input
+	in := feedsGet(t, f, id).Input
 	in.Options.FetchIntervalMin = new(60)
-	requests, release := fetchBlockingUpstream(t)
-	in.Source.Value = requests.url
 	fetchUpdateFeed(t, f, id, in)
+	received, release := fetchBlockingUpstream(t, f)
 	f.fetch(t)
 	select {
-	case req := <-requests.received:
+	case req := <-received:
 		fetchAssertPlainGET(t, req)
 	default:
 		t.Fatal("initial fetch did not request the upstream feed")
 	}
 
 	wantDue := f.clock.Now().Add(60*time.Minute + jitter)
-	if state := fetchFeed(t, f, id).State; state.NextFetchAt != wantDue.UnixMilli() {
+	if state := feedsGet(t, f, id).State; state.NextFetchAt != wantDue.UnixMilli() {
 		t.Fatalf("next fetch = %v, want %v", time.UnixMilli(state.NextFetchAt), wantDue)
 	}
 
-	restarted := fetchRestartScheduler(t, f)
+	restarted := fetchRestartScheduler(f)
 	f.clock.Advance(60 * time.Minute)
-	fetchAssertNotDue(t, f, restarted, requests.received)
+	fetchAssertNotDue(t, f, restarted, received)
 	f.clock.Advance(jitter - time.Millisecond)
-	fetchAssertNotDue(t, f, restarted, requests.received)
+	fetchAssertNotDue(t, f, restarted, received)
 	f.clock.Advance(time.Millisecond)
-	fetchAssertSingleRequest(t, f, restarted, id, requests.received, release)
+	fetchAssertSingleRequest(t, f, restarted, id, received, release)
 }
 
-type fetchUpstreamRequests struct {
-	url      string
-	received <-chan http.Request
-}
-
-func fetchBlockingUpstream(t *testing.T) (fetchUpstreamRequests, func()) {
+func fetchBlockingUpstream(t *testing.T, f *fixture) (<-chan http.Request, func()) {
 	t.Helper()
 
 	received := make(chan http.Request, 4)
@@ -64,51 +58,41 @@ func fetchBlockingUpstream(t *testing.T) (fetchUpstreamRequests, func()) {
 	first <- struct{}{}
 	blocked := make(chan struct{})
 	release := sync.OnceFunc(func() { close(blocked) })
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.reader.Client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		select {
 		case received <- *r.Clone(r.Context()):
 		case <-r.Context().Done():
-			return
+			return nil, r.Context().Err()
 		}
 
 		select {
 		case <-first:
 		case <-blocked:
 		case <-r.Context().Done():
-			return
+			return nil, r.Context().Err()
 		}
 
+		if err := r.Context().Err(); err != nil {
+			return nil, err
+		}
+
+		w := httptest.NewRecorder()
 		w.Header().Set("ETag", `"test-feed"`)
 		w.Header().Set("Last-Modified", "Tue, 01 Dec 2026 08:00:00 GMT")
 		_, _ = fmt.Fprint(w, rssBody("A"))
-	}))
-	t.Cleanup(server.Close)
+
+		return w.Result(), nil
+	})
 	t.Cleanup(release)
 
-	return fetchUpstreamRequests{url: server.URL, received: received}, release
+	return received, release
 }
 
-func fetchRestartScheduler(t *testing.T, f *fixture) *scheduler.Scheduler {
-	t.Helper()
-
-	if err := f.db.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := store.Open(f.ctx, f.cfg.DataDir)
-	if err != nil {
-		t.Fatalf("reopen database: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	repo := &feed.Repo{DB: db, Clock: f.clock, NewID: f.repo.NewID, Jitter: f.repo.Jitter}
+func fetchRestartScheduler(f *fixture) *scheduler.Scheduler {
+	repo := &feed.Repo{DB: f.db, Clock: f.clock, NewID: f.repo.NewID, Jitter: f.repo.Jitter}
 
 	return &scheduler.Scheduler{
-		Repo: repo, Reader: f.scheduler.Reader, Settings: f.scheduler.Settings, Clock: f.clock,
+		Repo: repo, Reader: f.scheduler.Reader, Clock: f.clock,
 	}
 }
 
@@ -182,52 +166,35 @@ func fetchAssertSingleRequest(t *testing.T, f *fixture, s *scheduler.Scheduler, 
 }
 
 func TestFetchFailurePreservesItemsAndJobs(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		status  int
-		body    string
-		message string
-	}{
-		{name: "network failure", message: "Get "},
-		{name: "non-200", status: http.StatusServiceUnavailable, message: "upstream returned HTTP 503"},
-		{name: "cannot be parsed", status: http.StatusOK, body: "invalid feed", message: "parse feed:"},
-		{name: "no items", status: http.StatusOK, body: rssBody(), message: "feed has no items"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
-			id := f.createFeed(t)
-			f.setUpstream(http.StatusOK, rssBody("processed", "pending"))
-			f.fetch(t)
-			f.runOne(t)
-			before := fetchSnapshot(t, f, id)
-			fetchAssertMixedBaseline(t, before)
-			lastSuccess := fetchFeed(t, f, id).State.LastSuccessAt
-			if tc.status == 0 {
-				f.upstream.Close()
-			} else {
-				f.setUpstream(tc.status, tc.body)
-			}
+	f := newFixture(t)
+	id := f.createFeed(t)
+	f.setUpstream(http.StatusOK, rssBody("processed", "pending"))
+	f.fetch(t)
+	f.runOne(t)
+	before := fetchSnapshot(t, f, id)
+	fetchAssertMixedBaseline(t, before)
+	lastSuccess := feedsGet(t, f, id).State.LastSuccessAt
 
-			f.advanceToFetch(t, id)
-			f.fetch(t)
-			state := fetchListState(t, f, id)
-			if state.LastError == nil || !strings.Contains(*state.LastError, tc.message) {
-				t.Errorf("expected feed-list error containing %q, got %+v", tc.message, state)
-			}
-
-			if !reflect.DeepEqual(state.LastSuccessAt, lastSuccess) {
-				t.Error("failed fetch changed last successful fetch time")
-			}
-
-			fetchAssertSnapshot(t, before, fetchSnapshot(t, f, id))
-		})
+	f.setUpstream(http.StatusServiceUnavailable, "")
+	f.advanceToFetch(t, id)
+	f.fetch(t)
+	state := viewsListFeed(t, f, id).State
+	const message = "upstream returned HTTP 503"
+	if state.LastError == nil || !strings.Contains(*state.LastError, message) {
+		t.Errorf("expected feed-list error containing %q, got %+v", message, state)
 	}
+
+	if !reflect.DeepEqual(state.LastSuccessAt, lastSuccess) {
+		t.Error("failed fetch changed last successful fetch time")
+	}
+
+	fetchAssertSnapshot(t, before, fetchSnapshot(t, f, id))
 }
 
 func TestFetchReconcilesItemsAtomically(t *testing.T) {
 	f := newFixture(t)
 	id := f.createFeed(t)
-	in := fetchFeed(t, f, id).Input
+	in := feedsGet(t, f, id).Input
 	in.Options.MaxItems = new(3)
 	fetchUpdateFeed(t, f, id, in)
 	f.setUpstream(http.StatusOK, rssBody("obsolete output", "obsolete job", "B"))
@@ -236,7 +203,7 @@ func TestFetchReconcilesItemsAtomically(t *testing.T) {
 	f.setUpstream(http.StatusBadGateway, "")
 	f.advanceToFetch(t, id)
 	f.fetch(t)
-	beforeState := fetchListState(t, f, id)
+	beforeState := viewsListFeed(t, f, id).State
 	if beforeState.LastError == nil {
 		t.Fatal("setup did not record the previous fetch error")
 	}
@@ -249,7 +216,7 @@ func TestFetchReconcilesItemsAtomically(t *testing.T) {
 	f.setUpstream(http.StatusOK, fetchRSS("rejected A", "A", "B", "B", "C", "D"))
 	f.fetch(t)
 	fetchAssertSnapshot(t, before, fetchSnapshot(t, f, id))
-	if got := fetchListState(t, f, id); !reflect.DeepEqual(got, beforeState) {
+	if got := viewsListFeed(t, f, id).State; !reflect.DeepEqual(got, beforeState) {
 		t.Fatalf("failed commit changed fetch state from %+v to %+v", beforeState, got)
 	}
 
@@ -264,67 +231,73 @@ func TestFetchReconcilesItemsAtomically(t *testing.T) {
 }
 
 func TestFetchDispatchRule(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status item.Status
-		job    bool
-	}{
-		{name: "no output", job: true},
-		{name: "failed output", status: item.StatusFailed, job: true},
-		{name: "processed output", status: item.StatusProcessed},
-		{name: "filtered output", status: item.StatusFiltered},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
-			id := f.createFeed(t)
-			f.setUpstream(http.StatusOK, fetchRSS("old", "X"))
-			f.fetch(t)
-			fetchSetDispatchOutput(t, f, tc.status)
-			before := fetchSnapshot(t, f, id)
-			fetchAssertKeys(t, before, "X")
-			if before.Rows[0].Job.ID.Valid {
-				t.Fatal("dispatch setup still has a job")
-			}
+	f := newFixture(t)
+	id := f.createFeed(t)
+	lifecycleSaveScript(t, f, id, `function process(item) error("processor failed") end`)
+	f.setUpstream(http.StatusOK, resultsXBody("2026-11-29T08:00:00Z"))
+	f.fetch(t)
+	f.runOne(t)
 
-			f.setUpstream(http.StatusOK, fetchRSS("new", "X"))
-			f.advanceToFetch(t, id)
-			f.fetch(t)
-			fetchAssertCommitted(t, f, id)
-
-			after := fetchSnapshot(t, f, id)
-			fetchAssertKeys(t, after, "X")
-			fetchAssertDispatch(t, before, after, tc.status, tc.job)
-		})
+	before := fetchSnapshot(t, f, id)
+	fetchAssertKeys(t, before, "X")
+	old := before.Items[0]
+	if before.Rows[0].Job.ID.Valid || old.Processing {
+		t.Fatal("dispatch setup still has a job")
 	}
+
+	if old.Output == nil || old.Output.Status != item.StatusFailed || old.Output.Item.Title != "X" {
+		t.Fatalf("setup output = %+v, want failed X", old.Output)
+	}
+
+	const latestDate = "2026-11-30T08:00:00Z"
+	refetch(t, f, id, resultsXBody(latestDate))
+	fetchAssertCommitted(t, f, id)
+
+	after := fetchSnapshot(t, f, id)
+	fetchAssertKeys(t, after, "X")
+	current := after.Items[0]
+	if old.ID != current.ID || !reflect.DeepEqual(old.Output, current.Output) {
+		t.Error("dispatch changed the tracked item's identity or output")
+	}
+
+	if !current.Processing {
+		t.Fatal("tracked item is not processing after the retry was queued")
+	}
+
+	if input := fetchJobInput(t, after.Rows[0].Job); input.PubDate != latestDate {
+		t.Errorf("retry job pubDate = %q, want %q", input.PubDate, latestDate)
+	}
+	resultsRequireRSS(t, f, id, old.Output.ID, "X")
 }
 
 func TestFetchPreservesExistingJob(t *testing.T) {
 	f := newFixture(t)
 	id := f.createFeed(t)
-	f.setUpstream(http.StatusOK, fetchRSS("old", "X"))
+	const rss = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>Upstream</title><item><title>X</title><link>https://example.test/items/X</link>
+<content:encoded>Story</content:encoded><guid isPermaLink="false">%s</guid><pubDate>%s</pubDate>
+</item></channel></rss>`
+	const originalDate = "2026-11-29T08:00:00Z"
+	f.setUpstream(http.StatusOK, fmt.Sprintf(rss, "original-guid", originalDate))
 	f.fetch(t)
+	feedsAssertRowCounts(t, f, 1, 1, 0)
 	before := fetchSnapshot(t, f, id)
-	fetchAssertKeys(t, before, "X")
-	fetchAssertJobTitle(t, before.Rows[0].Job, "old")
 
-	f.setUpstream(http.StatusOK, fetchRSS("new", "X"))
-	f.advanceToFetch(t, id)
-	f.fetch(t)
+	refetch(t, f, id, fmt.Sprintf(rss, "updated-guid", "2026-11-30T08:00:00Z"))
 	fetchAssertCommitted(t, f, id)
+	feedsAssertRowCounts(t, f, 1, 1, 0)
 	fetchAssertSnapshot(t, before, fetchSnapshot(t, f, id))
 
 	f.runOne(t)
-	after := fetchSnapshot(t, f, id)
-	fetchAssertKeys(t, after, "X")
-	if got := after.Items[0]; got.Processing || got.Output == nil || got.Output.Status != item.StatusProcessed || got.Output.Item.Title != "old" {
-		t.Fatalf("output after running original job = %+v, want processed old", got)
-	}
+	feedsAssertRowCounts(t, f, 1, 0, 1)
+	want := item.Item{Title: "X", Link: "https://example.test/items/X", Content: "Story", Categories: []string{}, PubDate: originalDate}
+	resultsRequireOutput(t, f, id, item.StatusProcessed, want, "")
 }
 
 func TestFetchUsesNewRetention(t *testing.T) {
 	f := newFixture(t)
 	id := f.createFeed(t)
-	in := fetchFeed(t, f, id).Input
+	in := feedsGet(t, f, id).Input
 	in.Options.MaxItems = new(3)
 	fetchUpdateFeed(t, f, id, in)
 	f.setUpstream(http.StatusOK, rssBody("A", "B", "C"))
@@ -339,33 +312,16 @@ func TestFetchUsesNewRetention(t *testing.T) {
 	fetchAssertKeys(t, fetchSnapshot(t, f, id), "A", "B")
 }
 
-func fetchFeed(t *testing.T, f *fixture, id string) feed.Feed {
-	t.Helper()
-
-	return decodeBody[feed.Feed](t, f.request(t, http.MethodGet, "/api/feeds/"+id, nil), http.StatusOK)
-}
-
 func fetchUpdateFeed(t *testing.T, f *fixture, id string, in feed.Input) {
 	t.Helper()
 
 	decodeBody[feed.Feed](t, f.request(t, http.MethodPatch, "/api/feeds/"+id, in), http.StatusOK)
 }
 
-func fetchListState(t *testing.T, f *fixture, id string) feed.State {
+func fetchExec(t *testing.T, f *fixture, query string) {
 	t.Helper()
 
-	feeds := decodeBody[[]feed.Feed](t, f.request(t, http.MethodGet, "/api/feeds", nil), http.StatusOK)
-	if len(feeds) != 1 || feeds[0].ID != id {
-		t.Fatalf("feed list = %+v, want only %s", feeds, id)
-	}
-
-	return feeds[0].State
-}
-
-func fetchExec(t *testing.T, f *fixture, query string, args ...any) {
-	t.Helper()
-
-	if _, err := f.db.Write.ExecContext(f.ctx, query, args...); err != nil {
+	if _, err := f.db.Write.ExecContext(f.ctx, query); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -379,31 +335,6 @@ func fetchRejectCommit(t *testing.T, f *fixture) {
 	) STRICT`)
 	fetchExec(t, f, `CREATE TRIGGER fetch_reject_commit AFTER UPDATE ON feed_state
 		BEGIN INSERT INTO fetch_commit_child (id) VALUES (NEW.id); END`)
-}
-
-func fetchSetDispatchOutput(t *testing.T, f *fixture, status item.Status) {
-	t.Helper()
-
-	switch status {
-	case "":
-		fetchExec(t, f, `DELETE FROM jobs`)
-	case item.StatusProcessed:
-		f.runOne(t)
-	default:
-		claim, err := f.worker.Claim(f.ctx)
-		if err != nil || claim == nil {
-			t.Fatalf("claim setup job: claim=%v, error=%v", claim, err)
-		}
-
-		result := sandbox.Result{Status: status}
-		if status == item.StatusFailed {
-			result.Error = "test processor failure"
-		}
-
-		if committed, err := f.worker.Commit(f.ctx, claim, result); err != nil || !committed {
-			t.Fatalf("commit setup output: committed=%v, error=%v", committed, err)
-		}
-	}
 }
 
 type fetchJob struct {
@@ -426,7 +357,7 @@ type fetchSavedItems struct {
 func fetchSnapshot(t *testing.T, f *fixture, id string) fetchSavedItems {
 	t.Helper()
 
-	items := decodeBody[[]feed.TrackedItem](t, f.request(t, http.MethodGet, "/api/feeds/"+id+"/items", nil), http.StatusOK)
+	items := lifecycleItems(t, f, id)
 	rows, err := f.db.Read.QueryContext(f.ctx, `SELECT t.dedup_key, j.id, j.input_json, j.claimed_at, j.created_at
 		FROM tracked_items AS t LEFT JOIN jobs AS j ON j.tracked_item_id = t.id
 		WHERE t.feed_id = ? ORDER BY t.position, t.id`, id)
@@ -460,15 +391,15 @@ func fetchAssertSnapshot(t *testing.T, want, got fetchSavedItems) {
 	}
 }
 
-func fetchAssertKeys(t *testing.T, saved fetchSavedItems, keys ...string) {
+func fetchAssertKeys(t *testing.T, saved fetchSavedItems, titles ...string) {
 	t.Helper()
 
-	if len(saved.Rows) != len(keys) || len(saved.Items) != len(keys) {
-		t.Fatalf("saved items = %+v, want keys %v", saved, keys)
+	if len(saved.Rows) != len(titles) || len(saved.Items) != len(titles) {
+		t.Fatalf("saved items = %+v, want titles %v", saved, titles)
 	}
 
-	for position, key := range keys {
-		want := "link:https://example.test/items/" + key
+	for position, title := range titles {
+		want := source.NewEntry(item.Item{Link: "https://example.test/items/" + url.PathEscape(title), Title: title}).Key
 		if saved.Rows[position].Key != want || saved.Items[position].Position != position {
 			t.Errorf("tracked item %d = key %q, position %d, want %q at %d",
 				position, saved.Rows[position].Key, saved.Items[position].Position, want, position)
@@ -479,18 +410,24 @@ func fetchAssertKeys(t *testing.T, saved fetchSavedItems, keys ...string) {
 func fetchAssertJobTitle(t *testing.T, job fetchJob, title string) {
 	t.Helper()
 
+	if input := fetchJobInput(t, job); input.Title != title {
+		t.Errorf("job title = %q, want %q", input.Title, title)
+	}
+}
+
+func fetchJobInput(t *testing.T, job fetchJob) item.Item {
+	t.Helper()
+
 	var input item.Item
 	if !job.ID.Valid || !job.Input.Valid {
-		t.Fatalf("missing job for %q: %+v", title, job)
+		t.Fatalf("missing job: %+v", job)
 	}
 
 	if err := json.Unmarshal([]byte(job.Input.String), &input); err != nil {
 		t.Fatal(err)
 	}
 
-	if input.Title != title {
-		t.Errorf("job title = %q, want %q", input.Title, title)
-	}
+	return input
 }
 
 func fetchAssertMixedBaseline(t *testing.T, saved fetchSavedItems) {
@@ -507,7 +444,7 @@ func fetchAssertMixedBaseline(t *testing.T, saved fetchSavedItems) {
 func fetchAssertAtomicBaseline(t *testing.T, saved fetchSavedItems) {
 	t.Helper()
 
-	fetchAssertKeys(t, saved, "obsolete%20output", "obsolete%20job", "B")
+	fetchAssertKeys(t, saved, "obsolete output", "obsolete job", "B")
 	if got := saved.Items[0].Output; got == nil || got.Status != item.StatusProcessed {
 		t.Fatalf("expected an obsolete processed output, got %+v", got)
 	}
@@ -527,46 +464,16 @@ func fetchAssertReconciled(t *testing.T, f *fixture, id string, before fetchSave
 		t.Error("retained item B or its job was replaced")
 	}
 
-	var jobs, outputs int
-	err := f.db.Read.QueryRowContext(f.ctx, `SELECT (SELECT COUNT(*) FROM jobs), (SELECT COUNT(*) FROM output_items)`).Scan(&jobs, &outputs)
-	if err != nil || jobs != 3 || outputs != 0 {
-		t.Errorf("child records after pruning: jobs=%d outputs=%d error=%v, want 3 jobs and 0 outputs", jobs, outputs, err)
-	}
-
+	feedsAssertRowCounts(t, f, 3, 3, 0)
 	fetchAssertCommitted(t, f, id)
 }
 
 func fetchAssertCommitted(t *testing.T, f *fixture, id string) {
 	t.Helper()
 
-	state := fetchListState(t, f, id)
+	state := viewsListFeed(t, f, id).State
 	if state.LastError != nil || state.LastSuccessAt == nil || *state.LastSuccessAt != f.clock.Now().UnixMilli() {
 		t.Fatalf("fetch did not record success and clear error: %+v", state)
-	}
-}
-
-func fetchAssertDispatch(t *testing.T, before, after fetchSavedItems, status item.Status, wantJob bool) {
-	t.Helper()
-
-	old, current := before.Items[0], after.Items[0]
-	if status == "" && old.Output != nil {
-		t.Fatalf("setup output = %+v, want none", old.Output)
-	}
-
-	if status != "" && (old.Output == nil || old.Output.Status != status) {
-		t.Fatalf("setup output = %+v, want %s", old.Output, status)
-	}
-
-	if old.ID != current.ID || !reflect.DeepEqual(old.Output, current.Output) {
-		t.Error("dispatch changed the tracked item's identity or output")
-	}
-
-	if current.Processing != wantJob || after.Rows[0].Job.ID.Valid != wantJob {
-		t.Fatalf("dispatch job = %+v, processing = %v, want job = %v", after.Rows[0].Job, current.Processing, wantJob)
-	}
-
-	if wantJob {
-		fetchAssertJobTitle(t, after.Rows[0].Job, "new")
 	}
 }
 

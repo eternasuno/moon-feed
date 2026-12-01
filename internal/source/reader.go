@@ -111,24 +111,15 @@ func mapEntry(entry *gofeed.Item, now time.Time) Entry {
 		published = entry.UpdatedParsed
 	}
 
-	publishedRaw := entry.Published
-	if publishedRaw == "" {
-		publishedRaw = entry.Updated
-	}
-
-	return Entry{
-		GUID:         entry.GUID,
-		PublishedRaw: publishedRaw,
-		Item: item.Item{
-			Title:       entry.Title,
-			Link:        entry.Link,
-			Description: entry.Description,
-			Content:     entry.Content,
-			Author:      authorName(entry),
-			Categories:  entry.Categories,
-			PubDate:     item.PubDate(published, now),
-		},
-	}.withTruncatedItem()
+	return NewEntry(item.Item{
+		Title:       entry.Title,
+		Link:        entry.Link,
+		Description: entry.Description,
+		Content:     entry.Content,
+		Author:      authorName(entry),
+		Categories:  entry.Categories,
+		PubDate:     item.PubDate(published, now),
+	})
 }
 
 func authorName(entry *gofeed.Item) string {

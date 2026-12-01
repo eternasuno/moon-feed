@@ -25,7 +25,6 @@ export const getScriptDocs = (signal: AbortSignal) =>
 export const getTrialSamples = (feedId: string, signal: AbortSignal) =>
   request<{ items: Array<Item> }>(`${feedPath(feedId)}/trial/samples`, {
     method: 'POST',
-    body: JSON.stringify({}),
     signal,
   });
 

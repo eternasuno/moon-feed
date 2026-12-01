@@ -1,7 +1,6 @@
 package item_test
 
 import (
-	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,9 +26,6 @@ func TestValidateReturnExamples(t *testing.T) {
 			PubDate: "2026-12-01T08:00:00Z",
 		}, ""},
 		{"title only", map[string]any{"title": "A"}, item.Item{Title: "A", Categories: []string{}}, ""},
-		{"valid date", map[string]any{"title": "A", "pubDate": "2026-12-01T08:00:00Z"}, item.Item{
-			Title: "A", PubDate: "2026-12-01T08:00:00Z", Categories: []string{},
-		}, ""},
 		{"string", "skip", item.Item{}, "must return an item or nil"},
 		{"unknown field", map[string]any{"title": "A", "foo": int64(1)}, item.Item{}, "unknown field: foo"},
 		{"wrong type", map[string]any{"title": int64(1)}, item.Item{}, "wrong field type: title"},
@@ -59,10 +55,8 @@ func TestValidateErrors(t *testing.T) {
 		want  string
 	}{
 		{"empty sequence", []any{}, "title and description both empty"},
-		{"empty map", map[string]any{}, "title and description both empty"},
 		{"sequence", []any{"A"}, "must return an item or nil"},
-		{"categories map", map[string]any{"categories": map[string]any{"a": "A"}}, "wrong field type: categories"},
-		{"categories scalar", map[string]any{"categories": true}, "wrong field type: categories"},
+		{"non-sequence categories", map[string]any{"categories": map[string]any{"a": "A"}}, "wrong field type: categories"},
 		{"category member type", map[string]any{"categories": []any{"\xff", true}}, "wrong field type: categories"},
 		{"category UTF-8 before length", map[string]any{"categories": []any{strings.Repeat("a", 101), "\xff"}}, "invalid UTF-8: categories"},
 		{"title UTF-8 before length", map[string]any{"title": strings.Repeat("a", 1000) + "\xff"}, "invalid UTF-8: title"},
@@ -78,19 +72,12 @@ func TestValidateErrors(t *testing.T) {
 			assertErrorPrefix(t, err, tc.want)
 		})
 	}
-
-	_, err := item.Validate([]any{true})
-	if !errors.Is(err, item.ErrNotItem) {
-		t.Fatalf("Validate(sequence) error = %v; want ErrNotItem", err)
-	}
 }
 
 func TestValidateEmptyCategories(t *testing.T) {
-	for _, categories := range []any{[]any{}, map[string]any{}} {
-		got, err := item.Validate(map[string]any{"description": "A", "categories": categories})
-		if err != nil || got.Categories == nil || len(got.Categories) != 0 {
-			t.Fatalf("Validate(%#v) categories = %#v, %v; want non-nil empty slice", categories, got.Categories, err)
-		}
+	got, err := item.Validate(map[string]any{"description": "A", "categories": []any{}})
+	if err != nil || !reflect.DeepEqual(got.Categories, []string{}) {
+		t.Fatalf("Validate() categories = %#v, %v; want non-nil empty slice", got.Categories, err)
 	}
 }
 

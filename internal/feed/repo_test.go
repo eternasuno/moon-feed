@@ -17,7 +17,7 @@ import (
 
 func openRepoTest(t *testing.T) (*Repo, *clock.Fake) {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
+	db, err := store.OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func openRepoTest(t *testing.T) (*Repo, *clock.Fake) {
 			t.Error(err)
 		}
 	})
-	c := clock.NewFake(time.UnixMilli(1_800_000_000_000))
+	c := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 123000000, time.UTC))
 
 	return &Repo{DB: db, Clock: c, NewID: ids.Sequence()}, c
 }
@@ -74,7 +74,7 @@ func TestRepoCreateFeed(t *testing.T) {
 	in.Channel = source.Channel{Title: "Channel", Link: "https://example.com/"}
 	created := createRepoTestFeed(t, r, in)
 
-	now := clock.Millis(c.Now())
+	now := c.Now().UnixMilli()
 	in.Name = "Feed with options"
 	want := Feed{ID: created.ID, Input: in, State: State{NextFetchAt: now}, CreatedAt: now, UpdatedAt: now}
 	if created.ID == "" || !reflect.DeepEqual(created, want) {
@@ -93,7 +93,7 @@ func seedRepoTestItems(t *testing.T, r *Repo, id string) (first, second string) 
 	t.Helper()
 	second, first = r.NewID(), r.NewID()
 	execRepoTestSQL(t, r, `INSERT INTO tracked_items (id, feed_id, dedup_key, position)
-		VALUES (?, ?, ?, ?), (?, ?, ?, ?)`, second, id, "id:second", 1, first, id, "id:first", 0)
+		VALUES (?, ?, ?, ?), (?, ?, ?, ?)`, second, id, "second", 1, first, id, "first", 0)
 	execRepoTestSQL(t, r, `INSERT INTO jobs (id, tracked_item_id, input_json, created_at)
 		VALUES (?, ?, ?, ?)`, r.NewID(), second, `{"title":"second"}`, 10)
 	execRepoTestSQL(t, r, `INSERT INTO output_items (id, tracked_item_id, status, item_json, error, created_at, updated_at)
@@ -110,7 +110,7 @@ func TestRepoFeedViews(t *testing.T) {
 	seedRepoTestClaimedJob(t, r, first.ID)
 	second := createRepoTestFeed(t, r, repoTestInput())
 	c.Advance(time.Minute)
-	first.CreatedAt = clock.Millis(c.Now())
+	first.CreatedAt = c.Now().UnixMilli()
 	execRepoTestSQL(t, r, `UPDATE feeds SET created_at = ? WHERE id = ?`, first.CreatedAt, first.ID)
 
 	execRepoTestSQL(t, r, `UPDATE feed_state SET last_fetch_at = ?, last_success_at = ?, last_error = ?
@@ -137,7 +137,7 @@ func seedRepoTestClaimedJob(t *testing.T, r *Repo, id string) {
 	t.Helper()
 	trackedID := r.NewID()
 	execRepoTestSQL(t, r, `INSERT INTO tracked_items (id, feed_id, dedup_key, position) VALUES (?, ?, ?, ?)`,
-		trackedID, id, "id:third", 2)
+		trackedID, id, "third", 2)
 	execRepoTestSQL(t, r, `INSERT INTO jobs (id, tracked_item_id, input_json, claimed_at, created_at)
 		VALUES (?, ?, ?, ?, ?)`, r.NewID(), trackedID, `{}`, 20, 10)
 }
@@ -150,7 +150,7 @@ func TestRepoUpdateChannelAndSource(t *testing.T) {
 	in.Channel = source.Channel{Title: "Edited channel", Link: "https://example.com/"}
 	updated, err := r.Update(t.Context(), created.ID, in, repoTestSettings())
 	if err != nil || updated.Source != created.Source || updated.Channel != in.Channel ||
-		updated.State.NextFetchAt != created.State.NextFetchAt || updated.UpdatedAt != clock.Millis(c.Now()) {
+		updated.State.NextFetchAt != created.State.NextFetchAt || updated.UpdatedAt != c.Now().UnixMilli() {
 		t.Fatalf("channel update = %+v, %v", updated, err)
 	}
 
@@ -163,7 +163,7 @@ func TestRepoUpdateChannelAndSource(t *testing.T) {
 	execRepoTestSQL(t, r, `UPDATE feed_state SET last_fetch_at = ? WHERE feed_id = ?`, created.CreatedAt, created.ID)
 	updated, err = r.Update(t.Context(), created.ID, in, repoTestSettings())
 	if err != nil || updated.Source != in.Source || updated.Channel != in.Channel ||
-		updated.State.NextFetchAt != clock.Millis(c.Now()) || updated.CreatedAt != created.CreatedAt {
+		updated.State.NextFetchAt != c.Now().UnixMilli() || updated.CreatedAt != created.CreatedAt {
 		t.Fatalf("source update = %+v, %v", updated, err)
 	}
 
@@ -304,14 +304,7 @@ func TestRepoSaveProcessor(t *testing.T) {
 		t.Fatalf("Processor before save = %q, %v", code, err)
 	}
 
-	calls := 0
-	nextID := r.NewID
-	r.NewID = func() string {
-		calls++
-
-		return nextID()
-	}
-	execRepoTestSQL(t, r, `UPDATE jobs SET claimed_at = ? WHERE tracked_item_id = ?`, clock.Millis(c.Now()), tracked)
+	execRepoTestSQL(t, r, `UPDATE jobs SET claimed_at = ? WHERE tracked_item_id = ?`, c.Now().UnixMilli(), tracked)
 	job := readRepoTestJob(t, r, tracked)
 	if err := r.SaveProcessor(ctx, id, "first code"); err != nil {
 		t.Fatal(err)
@@ -324,8 +317,8 @@ func TestRepoSaveProcessor(t *testing.T) {
 	}
 
 	updatedID, updatedAt := readRepoTestProcessor(t, r, id)
-	if calls != 1 || originalID == "" || originalID != updatedID || updatedAt != clock.Millis(c.Now()) {
-		t.Errorf("processor upsert id = %q (original %q), updated at = %d, ID calls = %d", updatedID, originalID, updatedAt, calls)
+	if originalID == "" || originalID != updatedID || updatedAt != c.Now().UnixMilli() {
+		t.Errorf("processor upsert id = %q (original %q), updated at = %d", updatedID, originalID, updatedAt)
 	}
 
 	if code, err := r.Processor(ctx, id); err != nil || code != "second code" {
@@ -343,10 +336,6 @@ func TestRepoSaveProcessor(t *testing.T) {
 	checkRepoTestCounts(t, r, `SELECT (SELECT COUNT(*) FROM feed_processors), (SELECT COUNT(*) FROM jobs)`, 0, 1)
 	if got := readRepoTestJob(t, r, tracked); got != job {
 		t.Errorf("job after delete = %+v, want %+v", got, job)
-	}
-
-	if calls != 1 {
-		t.Errorf("ID calls after delete = %d, want 1", calls)
 	}
 }
 

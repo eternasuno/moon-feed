@@ -6,39 +6,41 @@ Moonfeed: a self-hosted, single-user RSS post-processing service. Go + SQLite ba
 
 - The toolchain comes from devenv (`devenv.nix`); run tools through it, e.g. `devenv shell -- go test ./...`. direnv loads it automatically via `.envrc`.
 - Local environment variables are declared in `secretspec.toml` and stored in `.env` (gitignored) by SecretSpec. Never commit `.env` or real secrets.
-- The frontend lives in `web/` and uses pnpm (`pnpm --dir web ...`).
+- The frontend lives in `web/` and uses pnpm (`pnpm --dir web ...`). `web/dist/` is not committed but is embedded by Go: on a fresh clone run `pnpm --dir web install && pnpm --dir web build` before Go builds, lint or tests.
 
 ## Commands
 
 | Purpose | Command |
 | --- | --- |
-| Lint Go and frontend | `devenv shell -- check` |
-| All Go tests (`-race`, 30 s timeout) | `devenv test` |
+| Lint Go and frontend (golangci-lint, Biome, `tsc`) | `devenv shell -- check` |
+| All tests: Go (`-race`, 30 s timeout) and Vitest | `devenv shell -- tests` |
+| Frontend tests only | `pnpm --dir web test` |
 | golua prototype tests | `devenv shell -- lua-test` |
-| Frontend lint autofix | `pnpm --dir web lint:fix` |
+| Development: Go service (:8080) + Vite HMR (:5173) | `devenv up` |
+| Frontend lint autofix | `pnpm --dir web exec biome check --write` |
 
-Run `check` and `devenv test` before declaring a change done. Report failures with their output instead of weakening tests or lint config.
+Run `check` and `tests` before declaring a change done. Report failures with their output instead of weakening tests or lint config.
 
 ## Layout
 
-- `cmd/moonfeed/`: entry point (planned).
+- `cmd/moonfeed/`: entry point (composition root: config, store, services, HTTP server).
 - `internal/`: Go packages; `internal/luaprobe/` holds the golua regression tests.
-- `web/`: SolidJS app; `src/` must not import from `test/`.
+- `web/`: SolidJS app; `src/` must not import from `test/`. `web/test/` holds Vitest + happy-dom behaviour tests that render the whole app via `test/render.tsx` with API modules mocked in `web/test/setup.ts`.
 - Module path: `github.com/eternasuno/moon-feed`.
 
 ## Go conventions
 
-- golangci-lint v2 is a Go tool pinned in `golangci-lint.mod` (run by `check`; CI needs only Go). Config `.golangci.yml`: functions ≤ 40 lines / 40 statements, cognitive complexity ≤ 10, `errorlint`, `gosec`, `bodyclose`, `sqlclosecheck`, `rowserrcheck`, `revive` rules. Test files are exempt from `errcheck`, `funlen`, `gocognit`, `gosec`.
+- golangci-lint v2 is a Go tool declared in `go.mod` (`go tool golangci-lint`, run by `check`; CI needs only Go). Config `.golangci.yml`: functions ≤ 40 lines / 40 statements, cognitive complexity ≤ 10, `errorlint`, `gosec`, `bodyclose`, `sqlclosecheck`, `rowserrcheck`, `revive` rules. Test files are exempt from `errcheck`, `funlen`, `gocognit`, `gosec`.
 - Format with `gofmt`. Pass `context.Context` as the first argument.
 - Inject time and id generation (`Clock`, `NewID`) instead of calling `time.Now` or `uuid.NewV7` directly in business code, so tests stay deterministic.
-- Tests must not sleep on real time; the suite has a 30-second timeout.
+- Tests must run anywhere (CI included) without the external environment: no disk, network, sockets or external services, and no sleeping on real time. Inject side-effecting dependencies (clock, IDs, HTTP client transport, in-memory SQLite) and fake them; frontend tests mock the API request modules. The suite has a 30-second timeout.
 
 ## SQLite conventions
 
 - Every table is `STRICT` with a UUID v7 `TEXT` primary key; timestamps are explicit `INTEGER` UTC milliseconds.
 - No `CHECK` constraints: business validation belongs in Go. The database only enforces primary keys, NOT NULL, foreign keys and uniqueness.
 - Data read and written as a whole goes into JSON `TEXT` columns.
-- Multi-step writes run in one transaction; schema changes are forward-only migrations.
+- Multi-step writes run in one transaction. Forward-only schema migrations are Goose Go migrations: one numbered file per migration in `internal/store/migrations/` (raw SQL constant + `RunTx` function), listed in order in `migrations.All()`.
 
 ## Frontend conventions
 

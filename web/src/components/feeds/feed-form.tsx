@@ -1,27 +1,27 @@
 import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, Show } from 'solid-js';
-import { ApiError } from '../../api';
 import { getUpstreamInfo } from '../../feeds-api';
 import { useI18n } from '../../i18n';
-import type { Feed, FeedInput, Settings, Source } from '../../types';
+import type { Channel, Feed, FeedInput, Settings, Source } from '../../types';
+import { ErrorAlert } from '../feedback';
+import { fieldError, formError } from '../form-fields';
+import { Icon } from '../icons';
+import { useToast } from '../toast';
 import {
-  ChannelFields,
-  channelFields,
-  FeedField,
-  OptionFields,
-} from './feed-fields';
+  DetailsSection,
+  ScheduleSection,
+  SourceSection,
+} from './feed-form-sections';
 
 type FormProps = {
+  mode: 'create' | 'edit';
   initial: FeedInput;
   settings: Settings;
   save: (input: FeedInput, signal: AbortSignal) => Promise<Feed>;
   onSaved: (feed: Feed) => void;
 };
 
-type SaveError = { status: 'error'; error: unknown; field?: ApiError };
-type Result =
-  | { status: 'idle' | 'saving' | 'saved' | 'reading' | 'filled' }
-  | SaveError;
+type Status = 'idle' | 'saving' | 'reading';
 
 const sourceFrom = (value: string): Source => ({ kind: 'rss_url', value });
 
@@ -44,184 +44,154 @@ const readFeed = (data: FormData): FeedInput => ({
   },
 });
 
-const saveError = (error: unknown, data: FormData): SaveError => ({
-  status: 'error',
-  error,
-  field:
-    error instanceof ApiError && error.field && data.has(error.field)
-      ? error
-      : undefined,
-});
+const setControl = (form: HTMLFormElement, name: string, value: string) => {
+  const control = form.elements.namedItem(name);
+  if (
+    control instanceof HTMLInputElement ||
+    control instanceof HTMLTextAreaElement
+  ) {
+    control.value = value;
+  }
+};
 
-const fieldError = (result: Result) =>
-  result.status === 'error' ? result.field : undefined;
+const fillChannel = (form: HTMLFormElement, channel: Channel) => {
+  setControl(form, 'channel.title', channel.title);
+  setControl(form, 'channel.description', channel.description);
+  setControl(form, 'channel.link', channel.link);
+  setControl(form, 'channel.language', channel.language);
+  setControl(form, 'channel.image', channel.image);
+  const name = form.elements.namedItem('name');
+  if (name instanceof HTMLInputElement && name.value.trim() === '') {
+    name.value = channel.title;
+  }
+};
 
-export const FeedForm = (props: FormProps) => {
-  const [result, setResult] = createSignal<Result>({ status: 'idle' });
-  const busy = () =>
-    result().status === 'saving' || result().status === 'reading';
+const useFeedForm = (props: FormProps) => {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [status, setStatus] = createSignal<Status>('idle', {
+    name: 'feed form status',
+  });
+  const [error, setError] = createSignal<unknown>(null, {
+    name: 'feed form error',
+  });
   const controller = new AbortController();
   onCleanup(() => controller.abort());
+  const { signal } = controller;
+  const run = async (next: Status, work: () => Promise<void>) => {
+    setStatus(next);
+    setError(null);
+    try {
+      await work();
+    } catch (failure) {
+      if (!signal.aborted) setError(failure);
+    } finally {
+      if (!signal.aborted) setStatus('idle');
+    }
+  };
+  const save = (form: HTMLFormElement) =>
+    run('saving', async () => {
+      const feed = await props.save(readFeed(new FormData(form)), signal);
+      toast.show(
+        t(props.mode === 'create' ? 'feeds.form.created' : 'feeds.form.saved')
+      );
+      props.onSaved(feed);
+    });
+  const read = (form: HTMLFormElement) => {
+    const source = form.elements.namedItem('source.value');
+    if (!(source instanceof HTMLInputElement) || !source.reportValidity()) {
+      return;
+    }
+
+    void run('reading', async () => {
+      fillChannel(
+        form,
+        await getUpstreamInfo(sourceFrom(source.value), signal)
+      );
+      toast.show(t('feeds.form.readDone'));
+    });
+  };
+
+  return { status, error, setError, save, read };
+};
+
+export const FeedForm = (props: FormProps) => {
+  let formElement: HTMLFormElement | undefined;
+  const form = useFeedForm(props);
+  const busy = () => form.status() !== 'idle';
+  const errorFor = (name: string) => fieldError(form.error(), name);
   const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
     event.preventDefault();
-    if (busy()) return;
-
-    void saveFeed(
-      props,
-      new FormData(event.currentTarget),
-      controller.signal,
-      setResult
-    );
+    if (!busy()) void form.save(event.currentTarget);
   };
 
   return (
     <form
+      ref={formElement}
       class="grid gap-5"
       onSubmit={submit}
-      onInput={() => setResult({ status: 'idle' })}
+      onInput={() => form.setError(null)}
     >
+      <Show when={formError(form.error(), formElement)}>
+        {(error) => <ErrorAlert error={error()} />}
+      </Show>
       <fieldset class="grid gap-5" disabled={busy()}>
-        <SourceFields
-          initial={props.initial}
-          error={fieldError(result())}
-          reading={result().status === 'reading'}
-          onRead={(form) =>
-            void readUpstream(form, controller.signal, setResult)
-          }
-        />
-        <ChannelFields
-          channel={props.initial.channel}
-          error={fieldError(result())}
-        />
-        <OptionFields
-          options={props.initial.options}
-          defaults={props.settings.global}
-          error={fieldError(result())}
-        />
+        {/* Fields are uncontrolled; remount them when saved values arrive. */}
+        <Show when={props.initial} keyed>
+          {(initial) => (
+            <>
+              <SourceSection
+                initial={initial}
+                error={errorFor('source.value')}
+                reading={form.status() === 'reading'}
+                onRead={form.read}
+              />
+              <DetailsSection initial={initial} errorFor={errorFor} />
+              <ScheduleSection
+                options={initial.options}
+                defaults={props.settings.global}
+                errorFor={errorFor}
+              />
+            </>
+          )}
+        </Show>
       </fieldset>
-      <FormActions result={result()} disabled={busy()} />
+      <FormActions
+        mode={props.mode}
+        saving={form.status() === 'saving'}
+        disabled={busy()}
+      />
     </form>
   );
 };
 
-const saveFeed = async (
-  props: FormProps,
-  data: FormData,
-  signal: AbortSignal,
-  report: (result: Result) => void
-) => {
-  report({ status: 'saving' });
-  try {
-    const feed = await props.save(readFeed(data), signal);
-    if (signal.aborted) return;
-
-    report({ status: 'saved' });
-    props.onSaved(feed);
-  } catch (error) {
-    if (!signal.aborted) report(saveError(error, data));
-  }
-};
-
-const readUpstream = async (
-  form: HTMLFormElement,
-  signal: AbortSignal,
-  report: (result: Result) => void
-) => {
-  const source = form.elements.namedItem('source.value');
-  if (!(source instanceof HTMLInputElement) || !source.reportValidity()) return;
-
-  const data = new FormData(form);
-  report({ status: 'reading' });
-  try {
-    const channel = await getUpstreamInfo(sourceFrom(source.value), signal);
-    if (signal.aborted) return;
-
-    for (const field of channelFields) {
-      const control = form.elements.namedItem(`channel.${field.key}`);
-      if (
-        control instanceof HTMLInputElement ||
-        control instanceof HTMLTextAreaElement
-      ) {
-        control.value = channel[field.key];
-      }
-    }
-
-    report({ status: 'filled' });
-  } catch (error) {
-    if (!signal.aborted) report(saveError(error, data));
-  }
-};
-
-const SourceFields = (props: {
-  initial: FeedInput;
-  error?: ApiError;
-  reading: boolean;
-  onRead: (form: HTMLFormElement) => void;
+const FormActions = (props: {
+  mode: FormProps['mode'];
+  saving: boolean;
+  disabled: boolean;
 }) => {
   const { t } = useI18n();
+  const label = () => {
+    if (props.mode === 'create') {
+      return t(props.saving ? 'feeds.form.creating' : 'feeds.form.create');
+    }
 
-  return (
-    <div class="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div class="grid gap-4">
-        <FeedField
-          name="name"
-          label="feeds.name"
-          value={props.initial.name}
-          error={props.error}
-          required
-        />
-        <FeedField
-          name="source.value"
-          label="feeds.source"
-          value={props.initial.source.value}
-          error={props.error}
-          type="url"
-          required
-        />
-      </div>
-      <button
-        type="button"
-        class="btn"
-        onClick={(event) => {
-          if (event.currentTarget.form) props.onRead(event.currentTarget.form);
-        }}
-      >
-        {t(props.reading ? 'feeds.readingUpstream' : 'feeds.upstream')}
-      </button>
-    </div>
-  );
-};
-
-const FormActions = (props: { result: Result; disabled: boolean }) => {
-  const { t, translateError } = useI18n();
-  const error = () => {
-    const result = props.result;
-
-    return result.status === 'error' && !result.field ? result : undefined;
+    return t(props.saving ? 'feeds.form.saving' : 'feeds.form.save');
   };
 
   return (
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-3 rounded-box border border-base-300 bg-base-100/95 p-3 backdrop-blur">
+      <Show when={props.mode === 'create'}>
+        <a class="btn btn-ghost" href="/">
+          {t('feeds.form.cancel')}
+        </a>
+      </Show>
       <button type="submit" class="btn btn-primary" disabled={props.disabled}>
-        {t(props.result.status === 'saving' ? 'feeds.saving' : 'feeds.save')}
+        <Show when={props.saving} fallback={<Icon name="save" />}>
+          <span class="loading loading-spinner loading-sm" />
+        </Show>
+        {label()}
       </button>
-      <Show when={props.result.status === 'saved'}>
-        <p class="text-success" role="status">
-          {t('feeds.saved')}
-        </p>
-      </Show>
-      <Show when={props.result.status === 'filled'}>
-        <p class="text-success" role="status">
-          {t('feeds.upstreamLoaded')}
-        </p>
-      </Show>
-      <Show when={error()}>
-        {(failure) => (
-          <p class="alert alert-error" role="alert">
-            {translateError(failure().error)}
-          </p>
-        )}
-      </Show>
     </div>
   );
 };

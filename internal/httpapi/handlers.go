@@ -52,12 +52,6 @@ func (s *Server) handleUpstreamInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := source.Validate(src); err != nil {
-		s.writeError(w, r, err)
-
-		return
-	}
-
 	result, err := s.Reader.Read(r.Context(), src)
 	if err != nil {
 		s.writeError(w, r, err)
@@ -233,10 +227,6 @@ func (s *Server) handleTrialSamples(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, err)
 
 		return
-	}
-
-	if items == nil {
-		items = []item.Item{}
 	}
 
 	writeJSON(w, http.StatusOK, struct {

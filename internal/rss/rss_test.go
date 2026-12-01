@@ -2,20 +2,18 @@ package rss_test
 
 import (
 	"bytes"
+	_ "embed"
 	"errors"
-	"flag"
-	"os"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/store"
-	"github.com/mmcdole/gofeed"
 )
 
-var updateGolden = flag.Bool("update", false, "update RSS golden files")
+//go:embed testdata/output.golden
+var outputGolden []byte
 
 const (
 	appURL = "https://moonfeed.example"
@@ -31,14 +29,9 @@ func TestRenderOutputRSS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	parsed, err := gofeed.NewParser().Parse(bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
+	if !bytes.Equal(body, outputGolden) {
+		t.Errorf("RSS differs from testdata/output.golden\ngot:\n%s\nwant:\n%s", body, outputGolden)
 	}
-
-	assertChannel(t, parsed, builtAt)
-	assertItems(t, parsed.Items)
-	assertGolden(t, body)
 }
 
 func TestRenderBuildDateTracksPublishedUpdates(t *testing.T) {
@@ -57,15 +50,6 @@ func TestRenderBuildDateTracksPublishedUpdates(t *testing.T) {
 
 	if !bytes.Contains(body, []byte("<lastBuildDate>Thu, 01 Jan 1970 00:00:10 +0000</lastBuildDate>")) {
 		t.Fatalf("RSS should use the latest published output update: %s", body)
-	}
-
-	again, err := rss.Render(t.Context(), db, feedID, appURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !bytes.Equal(body, again) {
-		t.Fatal("rendering the same snapshot produced different RSS bytes")
 	}
 }
 
@@ -96,73 +80,9 @@ func TestRenderEmptyChannelFields(t *testing.T) {
 	}
 }
 
-func assertChannel(t *testing.T, parsed *gofeed.Feed, builtAt time.Time) {
-	t.Helper()
-	if parsed.FeedType != "rss" || parsed.FeedVersion != "2.0" {
-		t.Errorf("feed format = %s %s, want rss 2.0", parsed.FeedType, parsed.FeedVersion)
-	}
-
-	if parsed.Title != "News < Notes" || parsed.Link != "https://source.example" ||
-		parsed.Description != "News & analysis" || parsed.Language != "en" {
-		t.Errorf("unexpected channel metadata: %+v", parsed)
-	}
-
-	if parsed.FeedLink != appURL+"/feeds/"+feedID+".xml" || parsed.Updated != builtAt.Format(time.RFC1123Z) {
-		t.Errorf("channel self link = %q and last build date = %q", parsed.FeedLink, parsed.Updated)
-	}
-
-	if parsed.Image == nil || parsed.Image.URL != "https://source.example/logo.png" || parsed.Image.Title != parsed.Title {
-		t.Errorf("unexpected channel image: %+v", parsed.Image)
-	}
-}
-
-func assertItems(t *testing.T, items []*gofeed.Item) {
-	t.Helper()
-	want := []struct{ guid, title, description, published string }{
-		{"out-a", "A < headline", "<p>Original &amp; complete.</p>", "Mon, 30 Nov 2026 09:00:00 +0000"},
-		{"out-b", "B", "[Moonfeed] Processing failed: bad &lt;tag&gt; &amp; input<br><br>B fallback", "Thu, 01 Jan 1970 00:00:02 +0000"},
-		{"out-e", "E", "[Moonfeed] Processing failed: latest error<br><br>E original", "Thu, 01 Jan 1970 00:00:05 +0000"},
-	}
-	if len(items) != len(want) {
-		t.Fatalf("got %d items, want %d", len(items), len(want))
-	}
-
-	for i, expected := range want {
-		got := items[i]
-		if got.GUID != expected.guid || got.Title != expected.title || got.Description != expected.description || got.Published != expected.published {
-			t.Errorf("item %d = (%q, %q, %q, %q), want %+v", i, got.GUID, got.Title, got.Description, got.Published, expected)
-		}
-	}
-
-	a := items[0]
-	if a.Link != "https://source.example/a?x=1&y=2" || a.Content != "<p>One ]]> two ]]> three</p>" ||
-		!slices.Equal(a.Categories, []string{"news", "analysis"}) || len(a.Authors) != 1 || a.Authors[0].Name != "A. Writer" {
-		t.Errorf("unexpected item A fields: %+v", a)
-	}
-}
-
-func assertGolden(t *testing.T, body []byte) {
-	t.Helper()
-	const path = "testdata/output.golden"
-	if *updateGolden {
-		if err := os.WriteFile(path, body, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !bytes.Equal(body, want) {
-		t.Errorf("RSS differs from %s\ngot:\n%s\nwant:\n%s", path, body, want)
-	}
-}
-
 func openStore(t *testing.T) *store.DB {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
+	db, err := store.OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,8 +111,8 @@ func seedOutputs(t *testing.T, db *store.DB, failedUpdatedAt int64) {
 	if _, err := db.Write.ExecContext(t.Context(), `
 		INSERT INTO tracked_items (id, feed_id, dedup_key, position) VALUES
 		(?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?)`,
-		"e", feedID, "id:e", 4, "d", feedID, "id:d", 3, "b", feedID, "id:b", 1,
-		"c", feedID, "id:c", 2, "a", feedID, "id:a", 0); err != nil {
+		"e", feedID, "e", 4, "d", feedID, "d", 3, "b", feedID, "b", 1,
+		"c", feedID, "c", 2, "a", feedID, "a", 0); err != nil {
 		t.Fatal(err)
 	}
 

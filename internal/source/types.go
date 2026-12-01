@@ -2,10 +2,8 @@
 package source
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"strings"
 
 	"github.com/eternasuno/moon-feed/internal/item"
 )
@@ -29,57 +27,22 @@ type Channel struct {
 	Image       string `json:"image"`
 }
 
-// Entry is one upstream item with the extra data needed for its dedup key.
+// Entry pairs a truncated upstream item with its full-content fingerprint.
 type Entry struct {
-	Item         item.Item
-	GUID         string
-	PublishedRaw string
-	dedupKey     string
+	Item item.Item
+	Key  string
 }
 
-// DedupKey returns the upstream identity, using the entry fields for synthetic entries.
-func (e Entry) DedupKey() string {
-	switch {
-	case e.dedupKey != "":
-		return e.dedupKey
-	case e.Item.Link != "":
-		return "link:" + e.Item.Link
-	case e.GUID != "":
-		return "id:" + e.GUID
+// NewEntry computes the dedup key before truncating the upstream item.
+func NewEntry(full item.Item) Entry {
+	body := full.Content
+	if body == "" {
+		body = full.Description
 	}
 
-	content := cmp.Or(e.Item.Content, e.Item.Description)
-	fingerprint := sha256.Sum256([]byte(e.Item.Title + "\x00" + e.PublishedRaw + "\x00" + content))
+	fingerprint := sha256.Sum256([]byte(full.Link + "\x00" + full.Title + "\x00" + body))
 
-	return "fp:" + hex.EncodeToString(fingerprint[:])
-}
-
-func (e Entry) withTruncatedItem() Entry {
-	full := e
-	e.Item = item.Truncate(e.Item)
-
-	if full.Item.Link != e.Item.Link {
-		full.Item.Link = strings.ToValidUTF8(full.Item.Link, "")
-	}
-
-	if full.Item.Link != "" || e.GUID != "" {
-		if full.Item.Link != e.Item.Link {
-			e.dedupKey = full.DedupKey()
-		}
-
-		return e
-	}
-
-	full.Item.Title = strings.ToValidUTF8(full.Item.Title, "")
-	full.Item.Content = strings.ToValidUTF8(full.Item.Content, "")
-	full.Item.Description = strings.ToValidUTF8(full.Item.Description, "")
-	fullBody := cmp.Or(full.Item.Content, full.Item.Description)
-	body := cmp.Or(e.Item.Content, e.Item.Description)
-	if full.Item.Title != e.Item.Title || fullBody != body {
-		e.dedupKey = full.DedupKey()
-	}
-
-	return e
+	return Entry{Item: item.Truncate(full), Key: hex.EncodeToString(fingerprint[:])}
 }
 
 // Result is a successful source read, entries in upstream list order.

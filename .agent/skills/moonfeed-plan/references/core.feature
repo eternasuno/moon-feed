@@ -5,7 +5,7 @@
 #   Channel info: title, description, link, language and image of the output RSS; maintained by the user
 #   Source: where a feed's items come from; core phase supports only an upstream RSS URL
 #   Upstream item: an item read from the source; kept only as a job parameter, never stored on its own
-#   Dedup key: link; if missing, the upstream guid; if missing, a fingerprint of title, upstream date string and content
+#   Dedup key: lowercase hex SHA-256 of the full upstream link + "\x00" + title + "\x00" + body, with no normalization. Body is content, or description when content is empty.
 #   N: retention count; a global default that each feed may override
 #   Tracked items: the first N distinct dedup keys, in upstream list order, of the latest successful fetch
 #   Job: one scheduled processing of a tracked item; carries the upstream item fetched when the job was created, never changed afterwards
@@ -96,11 +96,11 @@ Feature: Moonfeed core business
         | a "filtered" output item | no job is created                         |
 
     Scenario: An existing job is neither duplicated nor modified
-      Given a job for X was created with the title "old"
-      When a successful fetch returns X with the same dedup key and the title "new"
+      Given a job for X was created with its original upstream publication date
+      When a successful fetch returns X with the same dedup key and a different GUID and upstream publication date
       Then X still has only the original job
       When that job runs with an empty script and commits
-      Then the output item's title is "old"
+      Then the output item keeps the original upstream publication date
 
     Scenario: Changing N
       When the user changes N

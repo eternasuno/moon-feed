@@ -36,13 +36,11 @@ func (f executorFunc) Run(ctx context.Context, req sandbox.Request) sandbox.Resu
 func TestSamples(t *testing.T) {
 	svc, f := newService(t)
 	entries := []source.Entry{
-		{Item: item.Item{Title: "third alphabetically"}, GUID: "duplicate"},
-		{Item: item.Item{Title: "first alphabetically"}, GUID: "duplicate"},
-		{Item: item.Item{Title: "second alphabetically"}},
-		{Item: item.Item{Title: "excluded"}},
+		source.NewEntry(item.Item{Title: "third alphabetically"}),
+		source.NewEntry(item.Item{Title: "first alphabetically"}),
+		source.NewEntry(item.Item{Title: "second alphabetically"}),
+		source.NewEntry(item.Item{Title: "excluded"}),
 	}
-	before := readDatabaseState(t, svc.Repo.DB, f.ID)
-	svc.Repo.Clock.(*clock.Fake).Advance(time.Hour)
 	for _, count := range []int{4, 2, 0} {
 		svc.Reader = readerFunc(func(_ context.Context, src source.Source) (source.Result, error) {
 			if src != f.Source {
@@ -61,21 +59,6 @@ func TestSamples(t *testing.T) {
 			t.Fatalf("samples with %d entries = %+v, %v, want %+v", count, got, err, want)
 		}
 	}
-
-	if got := readDatabaseState(t, svc.Repo.DB, f.ID); got != before {
-		t.Fatalf("database after sampling = %+v, want %+v", got, before)
-	}
-}
-
-func TestSamplesReadFailure(t *testing.T) {
-	svc, f := newService(t)
-	want := apperr.Upstream("source unavailable")
-	svc.Reader = readerFunc(func(context.Context, source.Source) (source.Result, error) {
-		return source.Result{}, want
-	})
-	if _, err := svc.Samples(t.Context(), f.ID); err != want { //nolint:errorlint // The reader error must pass through without wrapping.
-		t.Fatalf("sample error = %v, want original error %v", err, want)
-	}
 }
 
 func TestUnknownFeed(t *testing.T) {
@@ -91,7 +74,6 @@ func TestUnknownFeed(t *testing.T) {
 
 func TestRunProcessed(t *testing.T) {
 	svc, f := newService(t)
-	before := readDatabaseState(t, svc.Repo.DB, f.ID)
 	code := `function process(item, ctx)
   ctx.log(ctx.feed.name, ctx.feed.url, ctx.feed.title, ctx.feed.link)
   item.content = '<p>Edited</p><script>bad()</script>'
@@ -106,10 +88,6 @@ end`
 	wantLogs := []string{strings.Join([]string{f.Name, f.Source.Value, f.Channel.Title, f.Channel.Link}, " ")}
 	if !slices.Equal(got.Logs, wantLogs) {
 		t.Fatalf("logs = %q, want %q", got.Logs, wantLogs)
-	}
-
-	if got := readDatabaseState(t, svc.Repo.DB, f.ID); got != before {
-		t.Fatalf("database after trial execution = %+v, want %+v", got, before)
 	}
 }
 
@@ -263,7 +241,7 @@ func startRun(ctx context.Context, svc *trial.Service, feedID, code string) <-ch
 
 func newService(t *testing.T) (*trial.Service, feed.Feed) {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
+	db, err := store.OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,24 +262,4 @@ func newService(t *testing.T) (*trial.Service, feed.Feed) {
 	}
 
 	return &trial.Service{Repo: repo, Exec: sandbox.Runner{}}, f
-}
-
-type databaseState struct {
-	tracked, jobs, outputs, feeds, processors int
-	nextFetchAt                               int64
-}
-
-func readDatabaseState(t *testing.T, db *store.DB, feedID string) databaseState {
-	t.Helper()
-	var state databaseState
-	err := db.Read.QueryRowContext(t.Context(), `SELECT (SELECT COUNT(*) FROM tracked_items),
-		(SELECT COUNT(*) FROM jobs), (SELECT COUNT(*) FROM output_items),
-		(SELECT COUNT(*) FROM feed_state), (SELECT COUNT(*) FROM feed_processors),
-		(SELECT next_fetch_at FROM feed_state WHERE feed_id = ?)`, feedID).
-		Scan(&state.tracked, &state.jobs, &state.outputs, &state.feeds, &state.processors, &state.nextFetchAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return state
 }

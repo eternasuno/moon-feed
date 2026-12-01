@@ -2,7 +2,6 @@ package feed
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -10,16 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eternasuno/moon-feed/internal/clock"
-	"github.com/eternasuno/moon-feed/internal/ids"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/source"
-	"github.com/eternasuno/moon-feed/internal/store"
 )
 
 func TestFetchSchedule(t *testing.T) {
-	r, c := openFetchRepo(t)
+	r, c := openRepoTest(t)
 	checkNextFetch(t, r, time.Time{}, false)
 	now := c.Now()
 	first := createFetchFeed(t, r, Options{})
@@ -28,35 +24,34 @@ func TestFetchSchedule(t *testing.T) {
 	c.Advance(time.Minute)
 	future := createFetchFeed(t, r, Options{})
 	futureAt := c.Now().Add(time.Minute)
-	execFetchSQL(t, r, `UPDATE feed_state SET next_fetch_at = ? WHERE feed_id = ?`, futureAt.UnixMilli(), future.ID)
-	firstDue := Due{FeedID: first.ID, Source: first.Source, NextFetchAt: first.State.NextFetchAt}
-	secondDue := Due{FeedID: second.ID, Source: second.Source, NextFetchAt: second.State.NextFetchAt}
+	execRepoTestSQL(t, r, `UPDATE feed_state SET next_fetch_at = ? WHERE feed_id = ?`, futureAt.UnixMilli(), future.ID)
 	checkNextFetch(t, r, now, true)
-	checkDueFeeds(t, r, 1, firstDue)
-	checkDueFeeds(t, r, 10, firstDue, secondDue)
+	checkDueFeeds(t, r, 1, first.ID)
+	checkDueFeeds(t, r, 10, first.ID, second.ID)
 	c.Advance(time.Minute)
-	checkDueFeeds(t, r, 10, firstDue, secondDue, Due{FeedID: future.ID, Source: future.Source, NextFetchAt: futureAt.UnixMilli()})
+	checkDueFeeds(t, r, 10, first.ID, second.ID, future.ID)
 }
 
-func TestApplySuccessReconcilesTrackedItems(t *testing.T) {
-	r, c := openFetchRepo(t)
+func TestApplyDueSuccessReconcilesTrackedItems(t *testing.T) {
+	r, c := openRepoTest(t)
 	f := createFetchFeed(t, r, Options{})
-	g := settings.Global{DefaultRetention: 3, DefaultFetchIntervalMin: 15}
-	applyFetch(t, r, f, g, 2, fetchEntry("outside", "old"), fetchEntry("b", "old"))
+	execRepoTestSQL(t, r, `UPDATE settings SET value_json = ?`, `{"global":{"default_retention":3,"default_fetch_interval_min":15}}`)
+	applyFetch(t, r, f, 2, fetchEntry("outside"), fetchEntry("b"))
 	before := checkTracked(t, r, f, "outside", "b")
 	seedFetchOutput(t, r, before[0], item.StatusFailed)
-	execFetchSQL(t, r, `UPDATE jobs SET claimed_at = ? WHERE tracked_item_id = ?`, c.Now().UnixMilli(), before[1])
-	job := readFetchJob(t, r, before[1])
+	execRepoTestSQL(t, r, `UPDATE jobs SET claimed_at = ? WHERE tracked_item_id = ?`, c.Now().UnixMilli(), before[1])
+	job := readRepoTestJob(t, r, before[1])
 	c.Advance(time.Minute)
-	if err := r.ApplyFailure(t.Context(), f.ID, f.Source, "upstream error", g); err != nil {
+	target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: readFetchState(t, r, f).NextFetchAt}
+	if err := r.ApplyDueFailure(t.Context(), target, "upstream error"); err != nil {
 		t.Fatal(err)
 	}
 
 	c.Advance(time.Minute)
-	applyFetch(t, r, f, g, 2, fetchEntry("a", "new"), fetchEntry("b", "new"),
-		fetchEntry("b", "duplicate"), fetchEntry("c", "new"), fetchEntry("d", "new"))
+	applyFetch(t, r, f, 2, fetchEntry("a"), fetchEntry("b"),
+		fetchEntry("b"), fetchEntry("c"), fetchEntry("d"))
 	current := checkTracked(t, r, f, "a", "b", "c")
-	if current[1] != before[1] || readFetchJob(t, r, current[1]) != job {
+	if current[1] != before[1] || readRepoTestJob(t, r, current[1]) != job {
 		t.Fatal("retained item or its existing job changed")
 	}
 
@@ -66,13 +61,13 @@ func TestApplySuccessReconcilesTrackedItems(t *testing.T) {
 		LastFetchAt: new(now.UnixMilli()), LastSuccessAt: new(now.UnixMilli()),
 		NextFetchAt: now.Add(15 * time.Minute).UnixMilli(),
 	})
-	applyFetch(t, r, f, g, 1, fetchEntry("outside", "returned"))
+	applyFetch(t, r, f, 1, fetchEntry("outside"))
 	if returned := checkTracked(t, r, f, "outside"); returned[0] == before[0] {
 		t.Fatal("re-entering item reused its old tracked ID")
 	}
 }
 
-func TestApplySuccessDispatch(t *testing.T) {
+func TestApplyDueSuccessDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status item.Status
@@ -84,12 +79,11 @@ func TestApplySuccessDispatch(t *testing.T) {
 		{name: "filtered output", status: item.StatusFiltered},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, c := openFetchRepo(t)
+			r, c := openRepoTest(t)
 			f := createFetchFeed(t, r, Options{})
-			g := settings.Global{DefaultRetention: 1, DefaultFetchIntervalMin: 15}
-			applyFetch(t, r, f, g, 1, fetchEntry("x", "old"))
+			applyFetch(t, r, f, 1, fetchEntry("x"))
 			id := checkTracked(t, r, f, "x")[0]
-			execFetchSQL(t, r, `DELETE FROM jobs WHERE tracked_item_id = ?`, id)
+			execRepoTestSQL(t, r, `DELETE FROM jobs WHERE tracked_item_id = ?`, id)
 			outputs := 0
 			if tc.status != "" {
 				seedFetchOutput(t, r, id, tc.status)
@@ -97,8 +91,10 @@ func TestApplySuccessDispatch(t *testing.T) {
 			}
 
 			c.Advance(time.Minute)
-			entry := fetchEntry("x", "new")
-			applyFetch(t, r, f, g, tc.jobs, entry)
+			upstream := fetchEntry("x").Item
+			upstream.PubDate = "2026-01-02T00:00:00Z"
+			entry := source.NewEntry(upstream)
+			applyFetch(t, r, f, tc.jobs, entry)
 			checkFetchChildren(t, r, id, tc.jobs, outputs)
 			if tc.jobs == 1 {
 				checkNewFetchJob(t, r, id, entry.Item, c.Now())
@@ -107,34 +103,34 @@ func TestApplySuccessDispatch(t *testing.T) {
 	}
 }
 
-func TestApplySuccessUsesCurrentRetention(t *testing.T) {
-	r, _ := openFetchRepo(t)
+func TestApplyDueSuccessUsesCurrentRetention(t *testing.T) {
+	r, _ := openRepoTest(t)
 	f := createFetchFeed(t, r, Options{})
-	g := settings.Global{DefaultRetention: 3, DefaultFetchIntervalMin: 15}
-	entries := []source.Entry{fetchEntry("a", "a"), fetchEntry("b", "b"), fetchEntry("c", "c")}
-	applyFetch(t, r, f, g, 3, entries...)
+	execRepoTestSQL(t, r, `UPDATE settings SET value_json = ?`, `{"global":{"default_retention":3,"default_fetch_interval_min":15}}`)
+	entries := []source.Entry{fetchEntry("a"), fetchEntry("b"), fetchEntry("c")}
+	applyFetch(t, r, f, 3, entries...)
 	checkTracked(t, r, f, "a", "b", "c")
-	g.DefaultRetention = 1
-	applyFetch(t, r, f, g, 0, entries...)
+	execRepoTestSQL(t, r, `UPDATE settings SET value_json = ?`, `{"global":{"default_retention":1,"default_fetch_interval_min":15}}`)
+	applyFetch(t, r, f, 0, entries...)
 	checkTracked(t, r, f, "a")
-	execFetchSQL(t, r, `UPDATE feeds SET options_json = ? WHERE id = ?`, `{"max_items":2}`, f.ID)
-	applyFetch(t, r, f, g, 1, entries...)
+	execRepoTestSQL(t, r, `UPDATE feeds SET options_json = ? WHERE id = ?`, `{"max_items":2}`, f.ID)
+	applyFetch(t, r, f, 1, entries...)
 	checkTracked(t, r, f, "a", "b")
 }
 
-func TestApplyFailure(t *testing.T) {
-	r, c := openFetchRepo(t)
+func TestApplyDueFailure(t *testing.T) {
+	r, c := openRepoTest(t)
 	f := createFetchFeed(t, r, Options{})
-	g := settings.Global{DefaultRetention: 1, DefaultFetchIntervalMin: 15}
-	applyFetch(t, r, f, g, 1, fetchEntry("x", "old"))
+	applyFetch(t, r, f, 1, fetchEntry("x"))
 	successAt := c.Now().UnixMilli()
 	id := checkTracked(t, r, f, "x")[0]
 	seedFetchOutput(t, r, id, item.StatusFailed)
 	before := readFetchItems(t, r, f)
-	job := readFetchJob(t, r, id)
-	execFetchSQL(t, r, `UPDATE feeds SET options_json = ? WHERE id = ?`, `{"fetch_interval_min":30}`, f.ID)
+	job := readRepoTestJob(t, r, id)
+	execRepoTestSQL(t, r, `UPDATE feeds SET options_json = ? WHERE id = ?`, `{"fetch_interval_min":30}`, f.ID)
 	c.Advance(time.Minute)
-	if err := r.ApplyFailure(t.Context(), f.ID, f.Source, "upstream error", g); err != nil {
+	target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: readFetchState(t, r, f).NextFetchAt}
+	if err := r.ApplyDueFailure(t.Context(), target, "upstream error"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -144,7 +140,7 @@ func TestApplyFailure(t *testing.T) {
 		NextFetchAt: now.Add(30 * time.Minute).UnixMilli(),
 	})
 	checkSameFetchItems(t, r, f, before)
-	if readFetchJob(t, r, id) != job {
+	if readRepoTestJob(t, r, id) != job {
 		t.Fatal("failed fetch changed the existing job")
 	}
 }
@@ -155,17 +151,20 @@ func TestFetchIgnoresChangedSource(t *testing.T) {
 		{Kind: "script", Value: "https://example.com/feed"},
 	} {
 		t.Run(change.Kind, func(t *testing.T) {
-			r, c := openFetchRepo(t)
+			r, c := openRepoTest(t)
 			f := createFetchFeed(t, r, Options{})
-			g := settings.Global{DefaultRetention: 1, DefaultFetchIntervalMin: 15}
-			applyFetch(t, r, f, g, 1, fetchEntry("x", "old"))
-			execFetchSQL(t, r, `UPDATE feed_sources SET kind = ?, value = ? WHERE feed_id = ?`, change.Kind, change.Value, f.ID)
+			applyFetch(t, r, f, 1, fetchEntry("x"))
+			target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: readFetchState(t, r, f).NextFetchAt}
+			execRepoTestSQL(t, r, `UPDATE feed_sources SET kind = ?, value = ? WHERE feed_id = ?`, change.Kind, change.Value, f.ID)
 			before, items := readFetchState(t, r, f), readFetchItems(t, r, f)
 			c.Advance(time.Minute)
-			applyFetch(t, r, f, g, 0, fetchEntry("y", "stale"))
+			if got, err := r.ApplyDueSuccess(t.Context(), target, []source.Entry{fetchEntry("y")}); err != nil || got != 0 {
+				t.Fatalf("ApplyDueSuccess() = (%d, %v), want (0, nil)", got, err)
+			}
+
 			checkFetchState(t, r, f, before)
 			checkSameFetchItems(t, r, f, items)
-			if err := r.ApplyFailure(t.Context(), f.ID, f.Source, "stale error", g); err != nil {
+			if err := r.ApplyDueFailure(t.Context(), target, "stale error"); err != nil {
 				t.Fatal(err)
 			}
 
@@ -176,53 +175,56 @@ func TestFetchIgnoresChangedSource(t *testing.T) {
 }
 
 func TestFetchIgnoresDeletedFeed(t *testing.T) {
-	r, _ := openFetchRepo(t)
+	r, _ := openRepoTest(t)
 	f := createFetchFeed(t, r, Options{})
+	target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: f.State.NextFetchAt}
 	if err := r.Delete(t.Context(), f.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	g := settings.Global{DefaultRetention: 1, DefaultFetchIntervalMin: 15}
-	applyFetch(t, r, f, g, 0, fetchEntry("x", "stale"))
-	if err := r.ApplyFailure(t.Context(), f.ID, f.Source, "stale error", g); err != nil {
+	if got, err := r.ApplyDueSuccess(t.Context(), target, []source.Entry{fetchEntry("x")}); err != nil || got != 0 {
+		t.Fatalf("ApplyDueSuccess() = (%d, %v), want (0, nil)", got, err)
+	}
+
+	if err := r.ApplyDueFailure(t.Context(), target, "stale error"); err != nil {
 		t.Fatal(err)
 	}
 
 	checkNextFetch(t, r, time.Time{}, false)
 }
 
-func TestApplySuccessCanceled(t *testing.T) {
-	r, c := openFetchRepo(t)
+func TestApplyDueSuccessCanceled(t *testing.T) {
+	r, c := openRepoTest(t)
 	f := createFetchFeed(t, r, Options{})
-	g := settings.Global{DefaultRetention: 1, DefaultFetchIntervalMin: 15}
-	applyFetch(t, r, f, g, 1, fetchEntry("x", "old"))
+	applyFetch(t, r, f, 1, fetchEntry("x"))
 	before, items := readFetchState(t, r, f), readFetchItems(t, r, f)
 	c.Advance(time.Minute)
+	target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: before.NextFetchAt}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	got, err := r.ApplySuccess(ctx, f.ID, f.Source, []source.Entry{fetchEntry("y", "new")}, g)
+	got, err := r.ApplyDueSuccess(ctx, target, []source.Entry{fetchEntry("y")})
 	if !errors.Is(err, context.Canceled) || got != 0 {
-		t.Fatalf("canceled ApplySuccess() = (%d, %v), want (0, context.Canceled)", got, err)
+		t.Fatalf("canceled ApplyDueSuccess() = (%d, %v), want (0, context.Canceled)", got, err)
 	}
 
 	checkFetchState(t, r, f, before)
 	checkSameFetchItems(t, r, f, items)
 }
 
-func TestApplySuccessRollsBackOnStateUpdateError(t *testing.T) {
-	r, c := openFetchRepo(t)
+func TestApplyDueSuccessRollsBackOnStateUpdateError(t *testing.T) {
+	r, c := openRepoTest(t)
 	f := createFetchFeed(t, r, Options{})
-	g := settings.Global{DefaultRetention: 1, DefaultFetchIntervalMin: 15}
-	applyFetch(t, r, f, g, 1, fetchEntry("x", "old"))
+	applyFetch(t, r, f, 1, fetchEntry("x"))
 	id := checkTracked(t, r, f, "x")[0]
 	seedFetchOutput(t, r, id, item.StatusFailed)
 	before, items := readFetchState(t, r, f), readFetchItems(t, r, f)
-	execFetchSQL(t, r, `CREATE TRIGGER reject_fetch_state BEFORE UPDATE ON feed_state
+	execRepoTestSQL(t, r, `CREATE TRIGGER reject_fetch_state BEFORE UPDATE ON feed_state
 		BEGIN SELECT RAISE(ABORT, 'test fetch state update failure'); END`)
 	c.Advance(time.Minute)
-	got, err := r.ApplySuccess(t.Context(), f.ID, f.Source, []source.Entry{fetchEntry("y", "new")}, g)
+	target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: before.NextFetchAt}
+	got, err := r.ApplyDueSuccess(t.Context(), target, []source.Entry{fetchEntry("y")})
 	if err == nil || got != 0 {
-		t.Fatalf("ApplySuccess() = (%d, %v), want zero jobs and an error", got, err)
+		t.Fatalf("ApplyDueSuccess() = (%d, %v), want zero jobs and an error", got, err)
 	}
 
 	checkFetchState(t, r, f, before)
@@ -230,19 +232,20 @@ func TestApplySuccessRollsBackOnStateUpdateError(t *testing.T) {
 	checkFetchChildren(t, r, id, 1, 1)
 }
 
-func fetchEntry(key, title string) source.Entry {
-	return source.Entry{GUID: key, Item: item.Item{Title: title, Description: "description", Content: "content", Author: "author", PubDate: "2026-01-01T00:00:00Z"}}
+func fetchEntry(title string) source.Entry {
+	return source.NewEntry(item.Item{Title: title, Description: "description", Content: "content", Author: "author", PubDate: "2026-01-01T00:00:00Z"})
 }
 
-func applyFetch(t *testing.T, r *Repo, f Feed, g settings.Global, want int, entries ...source.Entry) {
+func applyFetch(t *testing.T, r *Repo, f Feed, want int, entries ...source.Entry) {
 	t.Helper()
-	got, err := r.ApplySuccess(t.Context(), f.ID, f.Source, entries, g)
+	target := Due{FeedID: f.ID, Source: f.Source, NextFetchAt: readFetchState(t, r, f).NextFetchAt}
+	got, err := r.ApplyDueSuccess(t.Context(), target, entries)
 	if err != nil || got != want {
-		t.Fatalf("ApplySuccess() = (%d, %v), want (%d, nil)", got, err, want)
+		t.Fatalf("ApplyDueSuccess() = (%d, %v), want (%d, nil)", got, err, want)
 	}
 }
 
-func checkTracked(t *testing.T, r *Repo, f Feed, keys ...string) []string {
+func checkTracked(t *testing.T, r *Repo, f Feed, titles ...string) []string {
 	t.Helper()
 	rows, err := r.DB.Read.QueryContext(t.Context(), `SELECT id, dedup_key, position FROM tracked_items WHERE feed_id = ? ORDER BY position`, f.ID)
 	if err != nil {
@@ -259,8 +262,8 @@ func checkTracked(t *testing.T, r *Repo, f Feed, keys ...string) []string {
 		}
 
 		index := len(ids)
-		if index >= len(keys) || key != "id:"+keys[index] || position != index {
-			t.Fatalf("tracked row %d has key %q and position %d, want keys %v in order", index, key, position, keys)
+		if index >= len(titles) || key != fetchEntry(titles[index]).Key || position != index {
+			t.Fatalf("tracked row %d has key %q and position %d, want entries %v in order", index, key, position, titles)
 		}
 
 		ids = append(ids, id)
@@ -270,8 +273,8 @@ func checkTracked(t *testing.T, r *Repo, f Feed, keys ...string) []string {
 		t.Fatal(err)
 	}
 
-	if len(ids) != len(keys) {
-		t.Fatalf("tracked count = %d, want %d for %v", len(ids), len(keys), keys)
+	if len(ids) != len(titles) {
+		t.Fatalf("tracked count = %d, want %d for %v", len(ids), len(titles), titles)
 	}
 
 	return ids
@@ -280,7 +283,7 @@ func checkTracked(t *testing.T, r *Repo, f Feed, keys ...string) []string {
 func seedFetchOutput(t *testing.T, r *Repo, trackedID string, status item.Status) {
 	t.Helper()
 	now := r.Clock.Now().UnixMilli()
-	execFetchSQL(t, r, `INSERT INTO output_items (id, tracked_item_id, status, item_json, created_at, updated_at)
+	execRepoTestSQL(t, r, `INSERT INTO output_items (id, tracked_item_id, status, item_json, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, r.NewID(), trackedID, status, `{"title":"old","categories":[]}`, now, now)
 }
 
@@ -294,27 +297,9 @@ func checkFetchChildren(t *testing.T, r *Repo, trackedID string, wantJobs, wantO
 	}
 }
 
-type fetchTestJob struct {
-	id, input string
-	created   int64
-	claimed   sql.NullInt64
-}
-
-func readFetchJob(t *testing.T, r *Repo, trackedID string) fetchTestJob {
-	t.Helper()
-	var job fetchTestJob
-	err := r.DB.Read.QueryRowContext(t.Context(), `SELECT id, input_json, created_at, claimed_at FROM jobs WHERE tracked_item_id = ?`, trackedID).
-		Scan(&job.id, &job.input, &job.created, &job.claimed)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return job
-}
-
 func checkNewFetchJob(t *testing.T, r *Repo, id string, want item.Item, now time.Time) {
 	t.Helper()
-	job := readFetchJob(t, r, id)
+	job := readRepoTestJob(t, r, id)
 	var got item.Item
 	if err := json.Unmarshal([]byte(job.input), &got); err != nil {
 		t.Fatal(err)
@@ -370,7 +355,7 @@ func checkNextFetch(t *testing.T, r *Repo, want time.Time, wantOK bool) {
 	}
 }
 
-func checkDueFeeds(t *testing.T, r *Repo, limit int, want ...Due) {
+func checkDueFeeds(t *testing.T, r *Repo, limit int, want ...string) {
 	t.Helper()
 	got, err := r.DueFeeds(t.Context(), limit)
 	if err != nil || !slices.Equal(got, want) {
@@ -378,25 +363,12 @@ func checkDueFeeds(t *testing.T, r *Repo, limit int, want ...Due) {
 	}
 }
 
-func openFetchRepo(t *testing.T) (*Repo, *clock.Fake) {
+func createFetchFeed(t *testing.T, r *Repo, opts Options) Feed {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
-	if err != nil {
+	if _, err := settings.Load(t.Context(), r.DB, r.Clock, r.NewID, "test"); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	c := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 123000000, time.UTC))
-
-	return &Repo{DB: db, Clock: c, NewID: ids.Sequence()}, c
-}
-
-func createFetchFeed(t *testing.T, r *Repo, opts Options) Feed {
-	t.Helper()
 	f, err := r.Create(t.Context(), Input{
 		Name: "Test feed", Source: source.Source{Kind: source.KindRSSURL, Value: "https://example.com/feed"}, Options: opts,
 	})
@@ -405,11 +377,4 @@ func createFetchFeed(t *testing.T, r *Repo, opts Options) Feed {
 	}
 
 	return f
-}
-
-func execFetchSQL(t *testing.T, r *Repo, query string, args ...any) {
-	t.Helper()
-	if _, err := r.DB.Write.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
 }

@@ -1,10 +1,9 @@
-package sandbox_test
+package sandbox
 
 import (
 	"testing"
 
 	"github.com/eternasuno/moon-feed/internal/item"
-	"github.com/eternasuno/moon-feed/internal/sandbox"
 )
 
 func TestRunAllowedEnvironment(t *testing.T) {
@@ -25,26 +24,26 @@ for name in pairs(_ENV) do assert(allowed[name], name) end
 function process(item, ctx) return item end
 `
 	input := testItem()
-	runner := sandbox.Runner{Limits: sandbox.DefaultLimits}
-	got := runner.Run(t.Context(), sandbox.Request{Item: input, Code: code})
-	requireResult(t, got, sandbox.Result{Status: item.StatusProcessed, Output: input})
+	runner := Runner{Limits: DefaultLimits}
+	got := runner.Run(t.Context(), Request{Item: input, Code: code})
+	requireResult(t, got, Result{Status: item.StatusProcessed, Output: input})
 }
 
 func TestRunMissingCategoriesAreAnEmptySequence(t *testing.T) {
 	input := item.Item{Title: "Upstream"}
-	runner := sandbox.Runner{Limits: sandbox.DefaultLimits}
+	runner := Runner{Limits: DefaultLimits}
 	code := `function process(item, ctx)
   assert(type(item.categories) == "table" and #item.categories == 0)
   return item
 end`
-	got := runner.Run(t.Context(), sandbox.Request{Item: input, Code: code})
+	got := runner.Run(t.Context(), Request{Item: input, Code: code})
 	want := item.Item{Title: input.Title, Categories: []string{}}
-	requireResult(t, got, sandbox.Result{Status: item.StatusProcessed, Output: want})
+	requireResult(t, got, Result{Status: item.StatusProcessed, Output: want})
 }
 
 func TestRunFeedInfo(t *testing.T) {
 	input := testItem()
-	feed := sandbox.FeedInfo{Name: "My feed", URL: "https://example.com/feed", Title: "Channel", Link: "https://example.com/"}
+	feed := FeedInfo{Name: "My feed", URL: "https://example.com/feed", Title: "Channel", Link: "https://example.com/"}
 	code := `function process(item, ctx)
   local feed = ctx.feed
   assert(feed.name == "My feed")
@@ -55,7 +54,7 @@ func TestRunFeedInfo(t *testing.T) {
   feed.url = "changed"
   return item
 end`
-	runner := sandbox.Runner{Limits: sandbox.DefaultLimits}
+	runner := Runner{Limits: DefaultLimits}
 	for _, url := range []string{feed.URL, ""} {
 		feed.URL = url
 		wantURL := url
@@ -64,8 +63,8 @@ end`
 		}
 
 		for range 2 {
-			got := runner.Run(t.Context(), sandbox.Request{Item: input, Code: code, Feed: feed})
-			requireResult(t, got, sandbox.Result{Status: item.StatusProcessed, Output: input, Logs: []string{wantURL}})
+			got := runner.Run(t.Context(), Request{Item: input, Code: code, Feed: feed})
+			requireResult(t, got, Result{Status: item.StatusProcessed, Output: input, Logs: []string{wantURL}})
 		}
 	}
 }
@@ -91,10 +90,10 @@ end`
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			limits := sandbox.DefaultLimits
+			limits := DefaultLimits
 			limits.LogLines, limits.LogBytes = tc.lines, tc.bytes
-			got := (sandbox.Runner{Limits: limits}).Run(t.Context(), sandbox.Request{Item: input, Code: code})
-			want := sandbox.Result{Status: item.StatusFailed, Output: input, Error: "script:5: failed", Logs: tc.want}
+			got := (Runner{Limits: limits}).Run(t.Context(), Request{Item: input, Code: code})
+			want := Result{Status: item.StatusFailed, Output: input, Error: "script:5: failed", Logs: tc.want}
 			requireResult(t, got, want)
 		})
 	}

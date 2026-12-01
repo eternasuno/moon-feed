@@ -82,6 +82,3 @@ func (f *Fake) Advance(d time.Duration) {
 
 	f.waiters = kept
 }
-
-// Millis returns t as UTC Unix milliseconds, the storage format of *_at columns.
-func Millis(t time.Time) int64 { return t.UnixMilli() }

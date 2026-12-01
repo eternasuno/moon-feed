@@ -81,7 +81,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	c := clock.Real{}
 	prefs, err := settings.Load(ctx, db, c, ids.UUIDv7, version)
 	if err != nil {
-		return nil, fmt.Errorf("load settings: %w", err)
+		return nil, err
 	}
 
 	repo := &feed.Repo{DB: db, Clock: c, NewID: ids.UUIDv7, Jitter: rand.N[time.Duration]}
@@ -97,7 +97,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	}
 
 	fetcher := &scheduler.Scheduler{
-		Repo: repo, Reader: reader, Settings: prefs.Get, Clock: c, Logger: logger, OnDispatch: pool.Notify,
+		Repo: repo, Reader: reader, Clock: c, Logger: logger, OnDispatch: pool.Notify,
 	}
 	preview := &trial.Service{Repo: repo, Reader: reader, Exec: runner}
 	static, err := fs.Sub(web.Dist, "dist")

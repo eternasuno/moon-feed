@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
-	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
@@ -40,7 +39,7 @@ func (r *Repo) Create(ctx context.Context, in Input) (Feed, error) {
 
 	var created Feed
 	err = r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		now := clock.Millis(r.Clock.Now())
+		now := r.Clock.Now().UnixMilli()
 		id := r.NewID()
 		_, err := tx.ExecContext(ctx, `INSERT INTO feeds (id, name, channel_json, options_json, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?)`, id, strings.TrimSpace(in.Name), string(channel), string(options), now, now)
@@ -138,7 +137,7 @@ func (r *Repo) Update(ctx context.Context, id string, in Input, g settings.Globa
 			return err
 		}
 
-		now := clock.Millis(r.Clock.Now())
+		now := r.Clock.Now().UnixMilli()
 		if err := updateFeedConfig(ctx, tx, current, in, now); err != nil {
 			return err
 		}
@@ -209,7 +208,7 @@ func nextFetchAfterEdit(current Feed, in Input, g settings.Global, now int64) in
 
 	lastFetch := time.UnixMilli(*current.State.LastFetchAt)
 
-	return max(now, clock.Millis(lastFetch.Add(interval)))
+	return max(now, lastFetch.Add(interval).UnixMilli())
 }
 
 func (r *Repo) Delete(ctx context.Context, id string) error {
@@ -334,17 +333,9 @@ func (r *Repo) SaveProcessor(ctx context.Context, id, code string) error {
 }
 
 func (r *Repo) upsertProcessor(ctx context.Context, tx *sql.Tx, id, code string) error {
-	var processorID string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM feed_processors WHERE feed_id = ?`, id).Scan(&processorID)
-	if errors.Is(err, sql.ErrNoRows) {
-		processorID = r.NewID()
-	} else if err != nil {
-		return fmt.Errorf("read feed processor ID: %w", err)
-	}
-
-	_, err = tx.ExecContext(ctx, `INSERT INTO feed_processors (id, feed_id, code, updated_at)
+	_, err := tx.ExecContext(ctx, `INSERT INTO feed_processors (id, feed_id, code, updated_at)
 		VALUES (?, ?, ?, ?) ON CONFLICT (feed_id) DO UPDATE SET code = excluded.code, updated_at = excluded.updated_at`,
-		processorID, id, code, clock.Millis(r.Clock.Now()))
+		r.NewID(), id, code, r.Clock.Now().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("save feed processor: %w", err)
 	}

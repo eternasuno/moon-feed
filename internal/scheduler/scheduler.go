@@ -8,7 +8,6 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/feed"
-	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 const (
@@ -22,7 +21,6 @@ const (
 type Scheduler struct {
 	Repo       *feed.Repo
 	Reader     SourceReader
-	Settings   func() settings.Settings
 	Clock      clock.Clock
 	Logger     *slog.Logger
 	OnDispatch func()
@@ -82,11 +80,11 @@ func (s *Scheduler) fetchBatch(ctx context.Context, skipped []string) ([]string,
 
 	failed := make(chan string, len(due))
 	var batch sync.WaitGroup
-	for _, f := range due {
+	for _, id := range due {
 		batch.Go(func() {
-			if err := s.fetch(ctx, f.FeedID); err != nil && ctx.Err() == nil {
-				s.logger().ErrorContext(ctx, "persist or recheck fetch", "feed_id", f.FeedID, "error", err)
-				failed <- f.FeedID
+			if err := s.fetch(ctx, id); err != nil && ctx.Err() == nil {
+				s.logger().ErrorContext(ctx, "persist or recheck fetch", "feed_id", id, "error", err)
+				failed <- id
 			}
 		})
 	}
@@ -102,7 +100,7 @@ func (s *Scheduler) fetchBatch(ctx context.Context, skipped []string) ([]string,
 	return retry, nil
 }
 
-func (s *Scheduler) reserveDue(ctx context.Context, skipped []string) ([]feed.Due, error) {
+func (s *Scheduler) reserveDue(ctx context.Context, skipped []string) ([]string, error) {
 	// A fetch finishing during the query must keep its reservation until we have filtered the snapshot.
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -113,13 +111,13 @@ func (s *Scheduler) reserveDue(ctx context.Context, skipped []string) ([]feed.Du
 	}
 
 	reserved := due[:0]
-	for _, f := range due {
-		if _, active := s.inFlight[f.FeedID]; active {
+	for _, id := range due {
+		if _, active := s.inFlight[id]; active {
 			continue
 		}
 
-		s.inFlight[f.FeedID] = struct{}{}
-		reserved = append(reserved, f)
+		s.inFlight[id] = struct{}{}
+		reserved = append(reserved, id)
 	}
 
 	return reserved, nil
@@ -148,12 +146,11 @@ func (s *Scheduler) fetch(ctx context.Context, id string) error {
 		return err
 	}
 
-	fallback := s.Settings().Global
 	if readErr != nil {
-		return s.Repo.ApplyDueFailure(ctx, f, readErr.Error(), fallback)
+		return s.Repo.ApplyDueFailure(ctx, f, readErr.Error())
 	}
 
-	n, err := s.Repo.ApplyDueSuccess(ctx, f, res.Entries, fallback)
+	n, err := s.Repo.ApplyDueSuccess(ctx, f, res.Entries)
 	if n > 0 && s.OnDispatch != nil {
 		s.OnDispatch()
 	}

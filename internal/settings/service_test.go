@@ -1,7 +1,6 @@
 package settings_test
 
 import (
-	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
@@ -31,8 +30,8 @@ func TestLoadInsertsDefaults(t *testing.T) {
 	assertSettings(t, svc.Get(), want)
 	row := readSettingsRow(t, db)
 	assertSettings(t, row.decode(t), want)
-	if row.updatedAt != clock.Millis(c.Now()) {
-		t.Fatalf("updated_at = %d, want %d", row.updatedAt, clock.Millis(c.Now()))
+	if row.updatedAt != c.Now().UnixMilli() {
+		t.Fatalf("updated_at = %d, want %d", row.updatedAt, c.Now().UnixMilli())
 	}
 }
 
@@ -41,11 +40,7 @@ func TestLoadOverlaysStoredJSON(t *testing.T) {
 	newID := ids.Sequence()
 	loadSettings(t, db, c, newID, "original")
 	const partial = `{"global":{"worker_concurrency":7},"fetch":{"timeout_sec":42}}`
-	err := db.WriteTx(t.Context(), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), `UPDATE settings SET value_json = ?`, partial)
-
-		return err
-	})
+	_, err := db.Write.ExecContext(t.Context(), `UPDATE settings SET value_json = ?`, partial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +74,8 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 	assertSettings(t, svc.Get(), want)
 	row := readSettingsRow(t, db)
 	assertSettings(t, row.decode(t), want)
-	if row.id != before.id || row.updatedAt != clock.Millis(c.Now()) {
-		t.Fatalf("saved id/timestamp = %q/%d, want %q/%d", row.id, row.updatedAt, before.id, clock.Millis(c.Now()))
+	if row.id != before.id || row.updatedAt != c.Now().UnixMilli() {
+		t.Fatalf("saved id/timestamp = %q/%d, want %q/%d", row.id, row.updatedAt, before.id, c.Now().UnixMilli())
 	}
 
 	reloaded := loadSettings(t, db, c, newID, "new-version")
@@ -106,12 +101,8 @@ func TestSaveKeepsSnapshotOnWriteFailure(t *testing.T) {
 	svc := loadSettings(t, db, c, ids.Sequence(), "test")
 	before := readSettingsRow(t, db)
 	want := svc.Get()
-	err := db.WriteTx(t.Context(), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), `CREATE TRIGGER reject_settings_update BEFORE UPDATE ON settings
-			BEGIN SELECT RAISE(ABORT, 'settings update rejected'); END`)
-
-		return err
-	})
+	_, err := db.Write.ExecContext(t.Context(), `CREATE TRIGGER reject_settings_update BEFORE UPDATE ON settings
+		BEGIN SELECT RAISE(ABORT, 'settings update rejected'); END`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +119,7 @@ func TestSaveKeepsSnapshotOnWriteFailure(t *testing.T) {
 
 func openSettingsStore(t *testing.T) (*store.DB, *clock.Fake) {
 	t.Helper()
-	db, err := store.Open(t.Context(), t.TempDir())
+	db, err := store.OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,18 +153,8 @@ func readSettingsRow(t *testing.T, db *store.DB) settingsRow {
 	t.Helper()
 	var row settingsRow
 	var count int
-	err := db.ReadTx(t.Context(), func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(t.Context(), `SELECT count(*) FROM settings`).Scan(&count); err != nil {
-			return err
-		}
-
-		if count != 1 {
-			return nil
-		}
-
-		return tx.QueryRowContext(t.Context(), `SELECT id, value_json, updated_at FROM settings`).
-			Scan(&row.id, &row.valueJSON, &row.updatedAt)
-	})
+	err := db.Read.QueryRowContext(t.Context(), `SELECT id, value_json, updated_at, count(*) OVER () FROM settings`).
+		Scan(&row.id, &row.valueJSON, &row.updatedAt, &count)
 	if err != nil {
 		t.Fatal(err)
 	}

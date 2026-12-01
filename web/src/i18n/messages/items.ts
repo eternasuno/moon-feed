@@ -1,0 +1,33 @@
+export const zh = {
+  'items.filter': '按状态筛选条目',
+  'items.filter.all': '全部',
+  'items.status.pending': '待处理',
+  'items.status.processing': '处理中',
+  'items.status.processed': '已处理',
+  'items.status.filtered': '已过滤',
+  'items.status.failed': '失败',
+  'items.refresh': '刷新',
+  'items.refreshing': '正在刷新…',
+  'items.empty': '还没有条目。首次抓取完成后会显示在这里。',
+  'items.noMatches': '没有该状态的条目。',
+  'items.untitled': '（无标题）',
+  'items.waiting': '将在下次抓取时重试。',
+  'items.error': '错误详情',
+};
+
+export const en = {
+  'items.filter': 'Filter items by status',
+  'items.filter.all': 'All',
+  'items.status.pending': 'Pending',
+  'items.status.processing': 'Processing',
+  'items.status.processed': 'Processed',
+  'items.status.filtered': 'Filtered',
+  'items.status.failed': 'Failed',
+  'items.refresh': 'Refresh',
+  'items.refreshing': 'Refreshing…',
+  'items.empty': 'No items yet. They appear here after the first fetch.',
+  'items.noMatches': 'No items have this status.',
+  'items.untitled': '(untitled)',
+  'items.waiting': 'Retried on the next fetch.',
+  'items.error': 'Error details',
+} satisfies Record<keyof typeof zh, string>;

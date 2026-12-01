@@ -1,90 +1,53 @@
 import { marked } from 'marked';
-import {
-  createMemo,
-  createSignal,
-  Errored,
-  Loading,
-  onCleanup,
-  Show,
-} from 'solid-js';
+import { createMemo } from 'solid-js';
 import { useI18n } from '../../i18n';
+import { withAbort } from '../../resources';
 import { getScriptDocs } from '../../script-api';
-import { LoadError, LoadingStatus } from '../layout';
+import { AsyncBoundary, CopyButton } from '../feedback';
+import { Icon } from '../icons';
 
-export const ScriptDocs = () => {
-  const { t } = useI18n();
-
-  return (
-    <details class="collapse collapse-arrow border border-base-300 bg-base-100">
-      <summary class="collapse-title font-semibold">{t('script.docs')}</summary>
-      <div class="collapse-content min-w-0">
-        <Errored
-          fallback={(error, reset) => (
-            <LoadError error={error()} retry={reset} />
-          )}
-        >
-          <Loading fallback={<LoadingStatus />}>
-            <LoadedDocs />
-          </Loading>
-        </Errored>
-      </div>
-    </details>
-  );
-};
+export const ScriptDocs = () => (
+  <aside
+    class="grid min-w-0 content-start overflow-hidden rounded-box border border-base-300 bg-base-100 xl:sticky xl:top-4"
+    aria-labelledby="script-docs-title"
+  >
+    <AsyncBoundary>
+      <LoadedDocs />
+    </AsyncBoundary>
+  </aside>
+);
 
 const LoadedDocs = () => {
-  const markdown = createMemo(
-    () => {
-      const controller = new AbortController();
-      onCleanup(() => controller.abort());
-
-      return getScriptDocs(controller.signal);
-    },
-    { name: 'script documentation Markdown' }
-  );
+  const { t } = useI18n();
+  const markdown = createMemo(() => withAbort(getScriptDocs), {
+    name: 'script documentation Markdown',
+  });
   const html = createMemo(() => marked(markdown(), { async: false }), {
     name: 'script documentation HTML',
   });
 
   return (
-    <div class="grid gap-3">
-      <CopyDocs markdown={markdown()} />
+    <>
+      <header class="flex items-center justify-between gap-2 border-b border-base-300 px-4 py-2.5">
+        <h2
+          id="script-docs-title"
+          class="flex items-center gap-2 text-sm font-semibold"
+        >
+          <Icon name="book" />
+          {t('script.panel.docs')}
+        </h2>
+        <CopyButton
+          text={markdown()}
+          label={t('script.docs.copy')}
+          class="btn btn-ghost btn-xs"
+          showLabel
+        />
+      </header>
       {/* The server embeds this Markdown from Moonfeed's own documentation. */}
-      <div class="prose prose-sm max-w-none wrap-anywhere" innerHTML={html()} />
-    </div>
-  );
-};
-
-const CopyDocs = (props: { markdown: string }) => {
-  const { t } = useI18n();
-  const [status, setStatus] = createSignal<'idle' | 'copied' | 'error'>(
-    'idle',
-    { name: 'copy script docs status' }
-  );
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.markdown);
-      setStatus('copied');
-    } catch {
-      setStatus('error');
-    }
-  };
-
-  return (
-    <div class="flex flex-wrap items-center gap-2">
-      <button type="button" class="btn btn-sm" onClick={() => void copy()}>
-        {t('script.copy')}
-      </button>
-      <Show when={status() === 'copied'}>
-        <span class="text-sm" role="status">
-          {t('script.copied')}
-        </span>
-      </Show>
-      <Show when={status() === 'error'}>
-        <p class="alert alert-error" role="alert">
-          {t('script.copyFailed')}
-        </p>
-      </Show>
-    </div>
+      <div
+        class="prose prose-sm max-h-[min(70vh,40rem)] max-w-none overflow-y-auto px-4 py-3 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_td]:min-w-24 [&_th]:min-w-24"
+        innerHTML={html()}
+      />
+    </>
   );
 };

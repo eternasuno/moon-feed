@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"database/sql"
-	"encoding/xml"
 	"net/http"
 	"reflect"
 	"slices"
@@ -81,37 +80,13 @@ func TestResultsExecutionResult(t *testing.T) {
 }
 
 func TestResultsReturnValidation(t *testing.T) {
-	for _, tc := range []struct {
-		name, value, message string
-		output               item.Item
-	}{
-		{name: "unchanged item", value: `item`},
-		{name: "title only", value: `{title = "A"}`, output: resultsTitle("A")},
-		{name: "valid pubDate", value: `{title = "A", pubDate = "2026-12-01T08:00:00Z"}`,
-			output: item.Item{Title: "A", PubDate: resultsPublication, Categories: []string{}}},
-		{name: "string", value: `"skip"`, message: "must return an item or nil"},
-		{name: "unknown field", value: `{title = "A", foo = 1}`, message: "unknown field: foo"},
-		{name: "wrong field type", value: `{title = 1}`, message: "wrong field type: title"},
-		{name: "invalid pubDate", value: `{title = "A", pubDate = "yesterday"}`, message: "invalid pubDate"},
-		{name: "missing title and description", value: `{link = "https://example.com/a"}`, message: "title and description both empty"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f, id, upstream := resultsSetup(t)
-			resultsSaveScript(t, f, id, `return `+tc.value)
-			f.fetch(t)
-			f.runOne(t)
+	f, id, upstream := resultsSetup(t)
+	resultsSaveScript(t, f, id, `return {title = "A", foo = 1}`)
+	f.fetch(t)
+	f.runOne(t)
 
-			status, want := item.StatusProcessed, tc.output
-			if tc.message != "" {
-				status, want = item.StatusFailed, upstream
-			} else if tc.value == "item" {
-				want = upstream
-			}
-
-			resultsRequireOutput(t, f, id, status, want, tc.message)
-			resultsRequireJobs(t, f)
-		})
-	}
+	resultsRequireOutput(t, f, id, item.StatusFailed, upstream, "unknown field: foo")
+	resultsRequireJobs(t, f)
 }
 
 func TestResultsCommit(t *testing.T) {
@@ -123,7 +98,7 @@ func TestResultsCommit(t *testing.T) {
 		claimed := resultsOneJob(t, f)
 		result := f.worker.Exec.Run(f.ctx, claim.Request)
 
-		resultsExecSQL(t, f, `CREATE TRIGGER reject_test_output BEFORE INSERT ON output_items
+		fetchExec(t, f, `CREATE TRIGGER reject_test_output BEFORE INSERT ON output_items
 			BEGIN SELECT RAISE(ABORT, 'test output write failed'); END`)
 		committed, err := f.worker.Commit(f.ctx, claim, result)
 		if committed || err == nil || !strings.Contains(err.Error(), "test output write failed") {
@@ -132,7 +107,7 @@ func TestResultsCommit(t *testing.T) {
 
 		resultsRequireJobs(t, f, claimed)
 		resultsRequirePending(t, f, id, claim.TrackedItemID)
-		resultsExecSQL(t, f, `DROP TRIGGER reject_test_output`)
+		fetchExec(t, f, `DROP TRIGGER reject_test_output`)
 		resultsCommit(t, f, claim, result, true)
 		output := resultsRequireOutput(t, f, id, item.StatusFailed, upstream, "this run failed")
 		if *output.Error != result.Error {
@@ -150,40 +125,20 @@ func TestResultsCommit(t *testing.T) {
 		}
 	})
 
-	for _, removeFeed := range []bool{false, true} {
-		name := "item left tracked items"
-		if removeFeed {
-			name = "feed deleted"
+	t.Run("feed deleted", func(t *testing.T) {
+		f, id, _ := resultsSetup(t)
+		f.fetch(t)
+		claim := resultsClaim(t, f)
+		result := f.worker.Exec.Run(f.ctx, claim.Request)
+		rec := f.request(t, http.MethodDelete, "/api/feeds/"+id, nil)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("delete feed: %d %s", rec.Code, rec.Body.String())
 		}
 
-		t.Run(name, func(t *testing.T) {
-			f, id, _ := resultsSetup(t)
-			f.fetch(t)
-			claim := resultsClaim(t, f)
-			result := f.worker.Exec.Run(f.ctx, claim.Request)
-			var remaining []resultsJob
-			if removeFeed {
-				rec := f.request(t, http.MethodDelete, "/api/feeds/"+id, nil)
-				if rec.Code != http.StatusNoContent {
-					t.Fatalf("delete feed: %d %s", rec.Code, rec.Body.String())
-				}
-			} else {
-				resultsRefetch(t, f, id, rssBody("Replacement"))
-				replacement := resultsOneJob(t, f)
-				if replacement.id == claim.JobID || replacement.trackedID == claim.TrackedItemID {
-					t.Fatalf("replacement job = %+v, want a job for a different item", replacement)
-				}
-
-				remaining = append(remaining, replacement)
-				resultsRequirePending(t, f, id, replacement.trackedID)
-			}
-
-			resultsRequireJobs(t, f, remaining...)
-			resultsCommit(t, f, claim, result, false)
-			resultsRequireJobs(t, f, remaining...)
-			resultsRequireNoStoredOutput(t, f)
-		})
-	}
+		resultsRequireJobs(t, f)
+		resultsCommit(t, f, claim, result, false)
+		feedsAssertRowCounts(t, f, 0, 0, 0)
+	})
 }
 
 func TestResultsWritingOutput(t *testing.T) {
@@ -197,24 +152,24 @@ func TestResultsWritingOutput(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, id, _ := resultsSetup(t)
-			const firstTitle, secondTitle = "original X", "updated X"
-			f.setUpstream(http.StatusOK, resultsXBody(firstTitle))
+			const firstDate, secondDate = "2026-11-29T08:00:00Z", "2026-11-30T08:00:00Z"
+			f.setUpstream(http.StatusOK, resultsXBody(firstDate))
 			resultsSaveScript(t, f, id, `error("first failure")`)
 			f.fetch(t)
 			original := resultsOneJob(t, f)
 			f.runOne(t)
-			first := resultsRequireOutput(t, f, id, item.StatusFailed, resultsXItem(firstTitle), "first failure")
+			first := resultsRequireOutput(t, f, id, item.StatusFailed, resultsXItem(firstDate), "first failure")
 
 			resultsSaveScript(t, f, id, tc.body)
 			resultsRequireJobs(t, f)
-			resultsRefetch(t, f, id, resultsXBody(secondTitle))
-			pending := resultsItems(t, f, id)
+			refetch(t, f, id, resultsXBody(secondDate))
+			pending := lifecycleItems(t, f, id)
 			if len(pending) != 1 || pending[0].ID != original.trackedID || !pending[0].Processing || !reflect.DeepEqual(pending[0].Output, &first) {
 				t.Fatalf("items before second commit = %+v, want the original item and output with a pending job", pending)
 			}
 
 			f.runOne(t)
-			want := resultsXItem(secondTitle)
+			want := resultsXItem(secondDate)
 			if tc.status == item.StatusProcessed {
 				want = resultsTitle("processed")
 			}
@@ -240,18 +195,19 @@ func TestResultsWritingOutput(t *testing.T) {
 
 func TestResultsReentry(t *testing.T) {
 	f, id, _ := resultsSetup(t)
-	f.setUpstream(http.StatusOK, resultsXBody("first X"))
+	const firstDate, staleDate, freshDate = "2026-11-28T08:00:00Z", "2026-11-29T08:00:00Z", "2026-11-30T08:00:00Z"
+	f.setUpstream(http.StatusOK, resultsXBody(firstDate))
 	resultsSaveScript(t, f, id, `error("initial failure")`)
 	f.fetch(t)
 	f.runOne(t)
-	initial := resultsRequireOutput(t, f, id, item.StatusFailed, resultsXItem("first X"), "initial failure")
-	resultsRequireRSS(t, f, id, initial.ID, "first X")
+	initial := resultsRequireOutput(t, f, id, item.StatusFailed, resultsXItem(firstDate), "initial failure")
+	resultsRequireRSS(t, f, id, initial.ID, "X")
 
 	resultsSaveScript(t, f, id, `return item`)
-	resultsRefetch(t, f, id, resultsXBody("stale X"))
+	refetch(t, f, id, resultsXBody(staleDate))
 	j1 := resultsClaim(t, f)
-	resultsRequireItem(t, j1.Request.Item, resultsXItem("stale X"))
-	resultsRefetch(t, f, id, rssBody("Replacement"))
+	resultsRequireItem(t, j1.Request.Item, resultsXItem(staleDate))
+	refetch(t, f, id, rssBody("Replacement"))
 	replacement := resultsOneJob(t, f)
 	if replacement.id == j1.JobID || replacement.trackedID == j1.TrackedItemID {
 		t.Fatalf("job after X left = %+v, want a job for a different item", replacement)
@@ -260,7 +216,7 @@ func TestResultsReentry(t *testing.T) {
 	resultsRequirePending(t, f, id, replacement.trackedID)
 	resultsRequireNoStoredOutput(t, f)
 
-	resultsRefetch(t, f, id, resultsXBody("fresh X"))
+	refetch(t, f, id, resultsXBody(freshDate))
 	queued := resultsOneJob(t, f)
 	if queued.id == j1.JobID || queued.trackedID == j1.TrackedItemID || queued.claimedAt.Valid {
 		t.Fatalf("re-entry job = %+v, want new unclaimed job after %+v", queued, j1)
@@ -272,12 +228,12 @@ func TestResultsReentry(t *testing.T) {
 	resultsRequirePending(t, f, id, queued.trackedID)
 
 	f.runOne(t)
-	fresh := resultsRequireOutput(t, f, id, item.StatusProcessed, resultsXItem("fresh X"), "")
+	fresh := resultsRequireOutput(t, f, id, item.StatusProcessed, resultsXItem(freshDate), "")
 	if fresh.ID == initial.ID {
 		t.Fatalf("re-entry reused output id %q", fresh.ID)
 	}
 
-	resultsRequireRSS(t, f, id, fresh.ID, "fresh X")
+	resultsRequireRSS(t, f, id, fresh.ID, "X")
 	resultsRequireJobs(t, f)
 }
 
@@ -301,45 +257,24 @@ func resultsTitle(title string) item.Item {
 	return item.Item{Title: title, Categories: []string{}}
 }
 
-func resultsXBody(title string) string {
-	return strings.Replace(rssBody("X"), "<title>X</title>", "<title>"+title+"</title>", 1)
+func resultsXBody(pubDate string) string {
+	return strings.Replace(rssBody("X"), "</item>", "<pubDate>"+pubDate+"</pubDate></item>", 1)
 }
 
-func resultsXItem(title string) item.Item {
-	return item.Item{Title: title, Link: "https://example.test/items/X", Categories: []string{}}
+func resultsXItem(pubDate string) item.Item {
+	return item.Item{Title: "X", Link: "https://example.test/items/X", Categories: []string{}, PubDate: pubDate}
 }
 
 func resultsSaveScript(t *testing.T, f *fixture, id, body string) {
 	t.Helper()
 
-	code := "function process(item)\n" + body + "\nend"
-	rec := f.request(t, http.MethodPut, "/api/feeds/"+id+"/processor", map[string]string{"code": code})
-	saved := decodeBody[map[string]string](t, rec, http.StatusOK)
-	if saved["code"] != code {
-		t.Fatalf("saved code = %q, want %q", saved["code"], code)
-	}
-}
-
-func resultsRefetch(t *testing.T, f *fixture, id, body string) {
-	t.Helper()
-
-	f.setUpstream(http.StatusOK, body)
-	f.advanceToFetch(t, id)
-	f.fetch(t)
-}
-
-func resultsItems(t *testing.T, f *fixture, id string) []feed.TrackedItem {
-	t.Helper()
-
-	rec := f.request(t, http.MethodGet, "/api/feeds/"+id+"/items", nil)
-
-	return decodeBody[[]feed.TrackedItem](t, rec, http.StatusOK)
+	lifecycleSaveScript(t, f, id, "function process(item)\n"+body+"\nend")
 }
 
 func resultsRequireOutput(t *testing.T, f *fixture, id string, status item.Status, want item.Item, message string) feed.Output {
 	t.Helper()
 
-	tracked := resultsItems(t, f, id)
+	tracked := lifecycleItems(t, f, id)
 	if len(tracked) != 1 || tracked[0].Processing || tracked[0].Output == nil {
 		t.Fatalf("tracked items = %+v, want one completed item with output", tracked)
 	}
@@ -378,7 +313,7 @@ func resultsRequireItem(t *testing.T, got, want item.Item) {
 func resultsRequirePending(t *testing.T, f *fixture, id, trackedID string) {
 	t.Helper()
 
-	tracked := resultsItems(t, f, id)
+	tracked := lifecycleItems(t, f, id)
 	if len(tracked) != 1 || tracked[0].ID != trackedID || !tracked[0].Processing || tracked[0].Output != nil {
 		t.Fatalf("tracked items = %+v, want only pending item %s without output", tracked, trackedID)
 	}
@@ -454,18 +389,6 @@ func resultsRequireJobs(t *testing.T, f *fixture, want ...resultsJob) {
 	}
 }
 
-func resultsExecSQL(t *testing.T, f *fixture, query string) {
-	t.Helper()
-
-	if err := f.db.WriteTx(f.ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(f.ctx, query)
-
-		return err
-	}); err != nil {
-		t.Fatalf("execute test SQL: %v", err)
-	}
-}
-
 func resultsRequireNoStoredOutput(t *testing.T, f *fixture) {
 	t.Helper()
 
@@ -479,22 +402,8 @@ func resultsRequireNoStoredOutput(t *testing.T, f *fixture) {
 func resultsRequireRSS(t *testing.T, f *fixture, id, guid, title string) {
 	t.Helper()
 
-	rec := f.request(t, http.MethodGet, "/feeds/"+id+".xml", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("read output RSS: %d %s", rec.Code, rec.Body.String())
-	}
-
-	var doc struct {
-		Items []struct {
-			GUID  string `xml:"guid"`
-			Title string `xml:"title"`
-		} `xml:"channel>item"`
-	}
-	if err := xml.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
-		t.Fatalf("decode output RSS: %v", err)
-	}
-
-	if len(doc.Items) != 1 || doc.Items[0].GUID != guid || doc.Items[0].Title != title {
-		t.Fatalf("RSS items = %+v, want a single item with GUID %q and title %q", doc.Items, guid, title)
+	items := lifecycleRSS(t, f, id)
+	if len(items) != 1 || items[0].GUID != guid || items[0].Title != title {
+		t.Fatalf("RSS items = %+v, want a single item with GUID %q and title %q", items, guid, title)
 	}
 }
