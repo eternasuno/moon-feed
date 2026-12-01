@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
@@ -25,7 +26,7 @@ type processorResponse struct {
 func (s *Server) feedResponse(f feed.Feed) feedResponse {
 	return feedResponse{
 		Feed:    f,
-		FeedURL: s.Config.AppURL.JoinPath("feeds", f.ID+".xml").String(),
+		FeedURL: s.Config.AppURL.JoinPath("feeds", url.PathEscape(f.ID+".xml")).String(),
 	}
 }
 
