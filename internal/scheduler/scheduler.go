@@ -15,6 +15,7 @@ const (
 	dueBatchSize = 100
 	fetchLimit   = 4
 	maxPollWait  = 30 * time.Second
+	persistRetry = 5 * time.Second
 )
 
 // Scheduler fetches due feeds and dispatches work after successful commits.
@@ -68,27 +69,45 @@ func (s *Scheduler) FetchDue(ctx context.Context) error {
 	s.work.Add(1)
 	defer s.work.Done()
 
-	due, err := s.reserveDue(ctx)
+	_, err := s.fetchBatch(ctx, nil)
+
+	return err
+}
+
+func (s *Scheduler) fetchBatch(ctx context.Context, skipped []string) ([]string, error) {
+	due, err := s.reserveDue(ctx, skipped)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
+	failed := make(chan string, len(due))
 	var batch sync.WaitGroup
 	for _, f := range due {
-		batch.Go(func() { s.fetch(ctx, f) })
+		batch.Go(func() {
+			if err := s.fetch(ctx, f.FeedID); err != nil && ctx.Err() == nil {
+				s.logger().ErrorContext(ctx, "persist or recheck fetch", "feed_id", f.FeedID, "error", err)
+				failed <- f.FeedID
+			}
+		})
 	}
 
 	batch.Wait()
+	close(failed)
 
-	return nil
+	var retry []string
+	for id := range failed {
+		retry = append(retry, id)
+	}
+
+	return retry, nil
 }
 
-func (s *Scheduler) reserveDue(ctx context.Context) ([]feed.Due, error) {
+func (s *Scheduler) reserveDue(ctx context.Context, skipped []string) ([]feed.Due, error) {
 	// A fetch finishing during the query must keep its reservation until we have filtered the snapshot.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	due, err := s.Repo.DueFeeds(ctx, dueBatchSize)
+	due, err := s.Repo.DueFeeds(ctx, dueBatchSize, skipped...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,59 +125,64 @@ func (s *Scheduler) reserveDue(ctx context.Context) ([]feed.Due, error) {
 	return reserved, nil
 }
 
-func (s *Scheduler) fetch(ctx context.Context, f feed.Due) {
+func (s *Scheduler) fetch(ctx context.Context, id string) error {
 	defer func() {
 		s.mu.Lock()
-		delete(s.inFlight, f.FeedID)
+		delete(s.inFlight, id)
 		s.mu.Unlock()
 	}()
 	select {
 	case <-ctx.Done():
-		return
+		return ctx.Err()
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	}
 
-	if ctx.Err() != nil {
-		return
+	f, due, err := s.Repo.DueFeed(ctx, id)
+	if err != nil || !due {
+		return err
 	}
 
-	res, err := s.Reader.Read(ctx, f.Source)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err := s.Repo.ApplyFailure(ctx, f.FeedID, f.Source, err.Error(), s.Settings().Global); err != nil {
-			s.logger().ErrorContext(ctx, "apply failed fetch", "feed_id", f.FeedID, "error", err)
-		}
-
-		return
+	res, readErr := s.Reader.Read(ctx, f.Source)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
-	n, err := s.Repo.ApplySuccess(ctx, f.FeedID, f.Source, res.Entries, s.Settings().Global)
-	if err != nil {
-		s.logger().ErrorContext(ctx, "apply successful fetch", "feed_id", f.FeedID, "error", err)
-
-		return
+	fallback := s.Settings().Global
+	if readErr != nil {
+		return s.Repo.ApplyDueFailure(ctx, f, readErr.Error(), fallback)
 	}
 
+	n, err := s.Repo.ApplyDueSuccess(ctx, f, res.Entries, fallback)
 	if n > 0 && s.OnDispatch != nil {
 		s.OnDispatch()
 	}
+
+	return err
 }
 
 func (s *Scheduler) run(ctx context.Context) {
+	retries := make(map[string]time.Time)
 	for ctx.Err() == nil {
-		if err := s.FetchDue(ctx); err != nil && ctx.Err() == nil {
-			s.logger().ErrorContext(ctx, "fetch due feeds", "error", err)
-		}
-
+		skipped, _ := pendingFetchRetries(retries, s.Clock.Now())
+		failed, err := s.fetchBatch(ctx, skipped)
 		if ctx.Err() != nil {
 			return
 		}
 
-		wait := s.pollWait(ctx)
+		now := s.Clock.Now()
+		for _, id := range failed {
+			retries[id] = now.Add(persistRetry)
+		}
+
+		wait := persistRetry
+		if err != nil {
+			s.logger().ErrorContext(ctx, "fetch due feeds", "error", err)
+		} else {
+			skipped, retryWait := pendingFetchRetries(retries, now)
+			wait = min(retryWait, s.pollWait(ctx, skipped))
+		}
+
 		select {
 		case <-ctx.Done():
 			return
@@ -168,8 +192,25 @@ func (s *Scheduler) run(ctx context.Context) {
 	}
 }
 
-func (s *Scheduler) pollWait(ctx context.Context) time.Duration {
-	next, found, err := s.Repo.NextFetchAt(ctx)
+func pendingFetchRetries(retries map[string]time.Time, now time.Time) ([]string, time.Duration) {
+	var skipped []string
+	wait := maxPollWait
+	for id, retryAt := range retries {
+		if !retryAt.After(now) {
+			delete(retries, id)
+
+			continue
+		}
+
+		skipped = append(skipped, id)
+		wait = min(wait, retryAt.Sub(now))
+	}
+
+	return skipped, wait
+}
+
+func (s *Scheduler) pollWait(ctx context.Context, skipped []string) time.Duration {
+	next, found, err := s.Repo.NextFetchAt(ctx, skipped...)
 	if err != nil && ctx.Err() == nil {
 		s.logger().ErrorContext(ctx, "find next fetch time", "error", err)
 	}

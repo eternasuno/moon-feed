@@ -160,6 +160,51 @@ func TestFetchDueLimitsConcurrentReads(t *testing.T) {
 	}
 }
 
+func TestFetchDueRechecksQueuedFeedsAfterSlotOpens(t *testing.T) {
+	started := make(chan source.Source, 6)
+	release := make(chan struct{})
+	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
+		started <- src
+
+		return readAfterRelease(ctx, src, release)
+	}}
+	s, c := newScheduler(t, reader)
+	feeds := make(map[source.Source]feed.Feed)
+	for i := range 6 {
+		f := createFeed(t, s.Repo, fmt.Sprintf("queued-%d", i))
+		feeds[f.Source] = f
+	}
+
+	finished := startFetchDue(t, s)
+	for range 4 {
+		delete(feeds, <-started)
+	}
+
+	var newSource source.Source
+	for src, f := range feeds {
+		if newSource.Value == "" {
+			newSource = src
+			newSource.Value += "-edited"
+			if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `UPDATE feed_sources SET value = ? WHERE feed_id = ?`, newSource.Value, f.ID); err != nil {
+				t.Error(err)
+			}
+		} else if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `UPDATE feed_state SET next_fetch_at = ? WHERE feed_id = ?`, clock.Millis(c.Now().Add(fetchInterval)), f.ID); err != nil {
+			t.Error(err)
+		}
+	}
+
+	close(release)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+
+	if got := reader.calls.Load(); got != 5 {
+		t.Fatalf("upstream calls = %d, want 5", got)
+	}
+
+	assertRead(t, started, newSource)
+}
+
 func TestSchedulerLoopWakesOnTimerAndNotify(t *testing.T) {
 	read := make(chan source.Source, 4)
 	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
@@ -191,6 +236,149 @@ func TestSchedulerLoopWakesOnTimerAndNotify(t *testing.T) {
 	assertRead(t, read, third.Source)
 	cancel()
 	s.Wait()
+}
+
+func TestSchedulerLoopBacksOffPersistenceErrorsPerFeed(t *testing.T) {
+	read := make(chan source.Source, 4)
+	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
+		read <- src
+
+		return success(ctx, src)
+	}}
+	s, c := newScheduler(t, reader)
+	loopClock := &observedClock{Fake: c, waits: make(chan time.Duration, 4)}
+	s.Clock = loopClock
+	first := createFeed(t, s.Repo, "write-fails")
+	if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `CREATE TRIGGER reject_fetch BEFORE UPDATE ON feed_state
+		BEGIN SELECT RAISE(ABORT, 'test write failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	s.Start(ctx)
+	t.Cleanup(func() {
+		cancel()
+		s.Wait()
+	})
+	assertRead(t, read, first.Source)
+	wait := <-loopClock.waits
+	if wait <= 0 || wait > 30*time.Second {
+		t.Fatalf("persistence retry wait = %v, want a positive bounded delay", wait)
+	}
+
+	if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `DROP TRIGGER reject_fetch`); err != nil {
+		t.Fatal(err)
+	}
+
+	second := createFeed(t, s.Repo, "healthy")
+	s.Notify()
+	assertRead(t, read, second.Source)
+	<-loopClock.waits
+	if got := reader.calls.Load(); got != 2 {
+		t.Fatalf("upstream calls before retry = %d, want 2", got)
+	}
+
+	c.Advance(wait)
+	assertRead(t, read, first.Source)
+	<-loopClock.waits
+	if got := getFeed(t, s.Repo, first.ID).State.LastSuccessAt; got == nil {
+		t.Fatal("retry did not commit")
+	}
+}
+
+func TestFetchDueUsesPersistedGlobalDefaults(t *testing.T) {
+	reader := &fakeReader{}
+	s, c := newScheduler(t, reader)
+	prefs, err := settings.Load(t.Context(), s.Repo.DB, c, s.Repo.NewID, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stale := prefs.Get()
+	stale.Global.DefaultRetention = 1
+	s.Settings = func() settings.Settings { return stale }
+	current := prefs.Get()
+	current.Global.DefaultRetention = 2
+	current.Global.DefaultFetchIntervalMin = 90
+	reader.read = func(ctx context.Context, _ source.Source) (source.Result, error) {
+		if err := prefs.Save(ctx, current); err != nil {
+			t.Error(err)
+		}
+
+		return source.Result{Entries: []source.Entry{{GUID: "first"}, {GUID: "second"}}}, nil
+	}
+	f := createFeed(t, s.Repo, "current-defaults")
+	fetchDue(t, s)
+	if got := len(trackedItems(t, s.Repo, f.ID)); got != 2 {
+		t.Errorf("retained items = %d, want 2", got)
+	}
+
+	want := clock.Millis(c.Now().Add(90 * time.Minute))
+	if got := getFeed(t, s.Repo, f.ID).State.NextFetchAt; got != want {
+		t.Errorf("next fetch = %d, want %d", got, want)
+	}
+}
+
+func TestFetchDueAppliesRetentionEditDuringRead(t *testing.T) {
+	reader := &fakeReader{read: success}
+	s, c := newScheduler(t, reader)
+	f := createFeed(t, s.Repo, "retention-edit")
+	fetchDue(t, s)
+	c.Advance(fetchInterval)
+	reader.read = func(ctx context.Context, _ source.Source) (source.Result, error) {
+		in := f.Input
+		in.Options.MaxItems = new(1)
+		if _, err := s.Repo.Update(ctx, f.ID, in, s.Settings().Global); err != nil {
+			t.Error(err)
+		}
+
+		return source.Result{Entries: []source.Entry{{GUID: "new"}, {GUID: "excess"}}}, nil
+	}
+	fetchDue(t, s)
+	if items := trackedItems(t, s.Repo, f.ID); len(items) != 1 {
+		t.Errorf("tracked items after retention edit = %d, want 1", len(items))
+	}
+
+	if got, want := getFeed(t, s.Repo, f.ID).State.LastSuccessAt, clock.Millis(c.Now()); got == nil || *got != want {
+		t.Errorf("refetch did not record success at %d", want)
+	}
+}
+
+func TestFetchDueDiscardsResultAfterIntervalEdit(t *testing.T) {
+	for _, readErr := range []error{nil, errors.New("upstream unavailable")} {
+		name := "success"
+		if readErr != nil {
+			name = "failure"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			reader := &fakeReader{read: success}
+			s, c := newScheduler(t, reader)
+			f := createFeed(t, s.Repo, "interval-edit")
+			fetchDue(t, s)
+			c.Advance(fetchInterval)
+			reader.read = func(ctx context.Context, src source.Source) (source.Result, error) {
+				in := f.Input
+				in.Options.FetchIntervalMin = new(120)
+				if _, err := s.Repo.Update(ctx, f.ID, in, s.Settings().Global); err != nil {
+					t.Error(err)
+				}
+
+				return source.Result{Entries: []source.Entry{{GUID: "stale"}}}, readErr
+			}
+			before := getFeed(t, s.Repo, f.ID).State
+			items := trackedItems(t, s.Repo, f.ID)
+			fetchDue(t, s)
+			before.NextFetchAt = clock.Millis(c.Now().Add(fetchInterval))
+			if got := getFeed(t, s.Repo, f.ID).State; !reflect.DeepEqual(got, before) {
+				t.Errorf("state after edit = %+v, want %+v", got, before)
+			}
+
+			if got := trackedItems(t, s.Repo, f.ID); !reflect.DeepEqual(got, items) {
+				t.Errorf("tracked items after edit = %+v, want %+v", got, items)
+			}
+		})
+	}
 }
 
 type fakeReader struct {

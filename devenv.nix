@@ -1,4 +1,4 @@
-{pkgs, ...}: {
+{config, lib, pkgs, ...}: {
   languages = {
     go = {
       enable = true;
@@ -17,6 +17,27 @@
   # .env is managed by SecretSpec's dotenv provider, not devenv's dotenv
   # integration, so silence the "found .env but not enabled" hint.
   dotenv.disableHint = true;
+
+  scripts.build.exec = ''
+    cd "$DEVENV_ROOT" && pnpm --dir web build && touch web/dist/.gitkeep && exec go build ./cmd/moonfeed
+  '';
+
+  processes = lib.mkIf (!config.devenv.isTesting) {
+    vite.exec = ''
+      cd "$DEVENV_ROOT" && exec pnpm --dir web dev
+    '';
+    moonfeed = {
+      exec = ''
+        set -e
+        cd "$DEVENV_ROOT"
+        mkdir -p web/dist "$DEVENV_STATE"
+        touch web/dist/.gitkeep
+        go build -o "$DEVENV_STATE/moonfeed" ./cmd/moonfeed
+        exec secretspec run --provider "''${SECRETSPEC_PROVIDER:-dotenv}" -- "$DEVENV_STATE/moonfeed"
+      '';
+      shutdown.grace = 15;
+    };
+  };
 
   scripts.check.exec = ''
     set -e

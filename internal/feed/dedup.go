@@ -1,30 +1,10 @@
 package feed
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-
-	"github.com/eternasuno/moon-feed/internal/source"
-)
+import "github.com/eternasuno/moon-feed/internal/source"
 
 // DedupKey returns the upstream identity of an entry.
 func DedupKey(e source.Entry) string {
-	if e.Item.Link != "" {
-		return "link:" + e.Item.Link
-	}
-
-	if e.GUID != "" {
-		return "id:" + e.GUID
-	}
-
-	content := e.Item.Content
-	if content == "" {
-		content = e.Item.Description
-	}
-
-	fingerprint := sha256.Sum256([]byte(e.Item.Title + "\x00" + e.PublishedRaw + "\x00" + content))
-
-	return "fp:" + hex.EncodeToString(fingerprint[:])
+	return e.DedupKey()
 }
 
 // Track returns the first n distinct entries in upstream list order.

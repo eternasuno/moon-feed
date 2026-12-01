@@ -2,6 +2,7 @@ package feed
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,8 @@ func repoTestSettings() settings.Global {
 	return settings.Global{MinFetchIntervalMin: 15, DefaultFetchIntervalMin: 60, DefaultRetention: 50}
 }
 
+const maxIntervalMinutes = int(math.MaxInt64 / int64(time.Minute))
+
 func TestValidateInput(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -36,6 +39,8 @@ func TestValidateInput(t *testing.T) {
 		{name: "source value", change: func(in *Input) { in.Source.Value = "/feed" }, field: "source.value"},
 		{name: "interval below minimum", change: func(in *Input) { in.Options.FetchIntervalMin = new(14) }, field: "options.fetch_interval_min"},
 		{name: "minimum interval", change: func(in *Input) { in.Options.FetchIntervalMin = new(15) }},
+		{name: "maximum interval", change: func(in *Input) { in.Options.FetchIntervalMin = new(maxIntervalMinutes) }},
+		{name: "interval above maximum", change: func(in *Input) { in.Options.FetchIntervalMin = new(maxIntervalMinutes + 1) }, field: "options.fetch_interval_min"},
 		{name: "zero items", change: func(in *Input) { in.Options.MaxItems = new(0) }, field: "options.max_items"},
 		{name: "minimum items", change: func(in *Input) { in.Options.MaxItems = new(1) }},
 		{name: "maximum items", change: func(in *Input) { in.Options.MaxItems = new(500) }},
@@ -97,6 +102,20 @@ func TestEffectiveFeedOptions(t *testing.T) {
 	}
 }
 
+func TestEffectiveIntervalClampsLegacyValues(t *testing.T) {
+	g := repoTestSettings()
+	g.DefaultFetchIntervalMin = maxIntervalMinutes + 1
+	want := time.Duration(maxIntervalMinutes) * time.Minute
+	if got := EffectiveInterval(Options{}, g); got != want {
+		t.Errorf("EffectiveInterval with oversized default = %v, want %v", got, want)
+	}
+
+	g.DefaultFetchIntervalMin = 60
+	if got := EffectiveInterval(Options{FetchIntervalMin: new(maxIntervalMinutes + 1)}, g); got != want {
+		t.Errorf("EffectiveInterval with oversized override = %v, want %v", got, want)
+	}
+}
+
 func TestNextFetchJitter(t *testing.T) {
 	now := time.UnixMilli(10_000)
 	for _, tc := range []struct {
@@ -105,6 +124,7 @@ func TestNextFetchJitter(t *testing.T) {
 	}{
 		{20 * time.Minute, 2 * time.Minute},
 		{time.Hour, 5 * time.Minute},
+		{time.Duration(maxIntervalMinutes) * time.Minute, 5 * time.Minute},
 	} {
 		t.Run(tc.interval.String(), func(t *testing.T) {
 			r := Repo{Jitter: func(limit time.Duration) time.Duration {
@@ -112,9 +132,9 @@ func TestNextFetchJitter(t *testing.T) {
 					t.Errorf("jitter limit = %v, want %v", limit, tc.limit)
 				}
 
-				return time.Second
+				return tc.limit - time.Second
 			}}
-			if got, want := r.nextFetch(now, tc.interval), now.Add(tc.interval).Add(time.Second); !got.Equal(want) {
+			if got, want := r.nextFetch(now, tc.interval), now.Add(tc.interval).Add(tc.limit-time.Second); !got.Equal(want) {
 				t.Errorf("nextFetch = %v, want %v", got, want)
 			}
 		})

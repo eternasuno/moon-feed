@@ -48,3 +48,5 @@ devenv.local.yaml
 node_modules/
 web/dist/*
 !web/dist/.gitkeep
+
+.maki

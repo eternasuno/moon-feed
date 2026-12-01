@@ -24,9 +24,9 @@ const (
 
 func TestRenderOutputRSS(t *testing.T) {
 	db := openStore(t)
-	seedOutputs(t, db)
-	now := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
-	body, err := rss.Render(t.Context(), db, feedID, appURL, now)
+	builtAt := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+	seedOutputs(t, db, builtAt.UnixMilli())
+	body, err := rss.Render(t.Context(), db, feedID, appURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +36,42 @@ func TestRenderOutputRSS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertChannel(t, parsed, now)
+	assertChannel(t, parsed, builtAt)
 	assertItems(t, parsed.Items)
 	assertGolden(t, body)
 }
 
+func TestRenderBuildDateTracksPublishedUpdates(t *testing.T) {
+	db := openStore(t)
+	seedOutputs(t, db, 9000)
+	if _, err := db.Write.ExecContext(t.Context(), `
+		UPDATE output_items SET updated_at = CASE id WHEN 'out-e' THEN 10000 ELSE 11000 END
+		WHERE id IN ('out-e', 'out-c')`); err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := rss.Render(t.Context(), db, feedID, appURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Contains(body, []byte("<lastBuildDate>Thu, 01 Jan 1970 00:00:10 +0000</lastBuildDate>")) {
+		t.Fatalf("RSS should use the latest published output update: %s", body)
+	}
+
+	again, err := rss.Render(t.Context(), db, feedID, appURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(body, again) {
+		t.Fatal("rendering the same snapshot produced different RSS bytes")
+	}
+}
+
 func TestRenderMissingFeed(t *testing.T) {
 	db := openStore(t)
-	_, err := rss.Render(t.Context(), db, "missing", appURL, time.Time{})
+	_, err := rss.Render(t.Context(), db, "missing", appURL)
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("Render error = %v, want ErrNotFound", err)
 	}
@@ -52,7 +80,7 @@ func TestRenderMissingFeed(t *testing.T) {
 func TestRenderEmptyChannelFields(t *testing.T) {
 	db := openStore(t)
 	insertFeed(t, db, `{"title":"","link":"https://source.example","description":"Summary"}`)
-	body, err := rss.Render(t.Context(), db, feedID, appURL, time.Unix(0, 0))
+	body, err := rss.Render(t.Context(), db, feedID, appURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +96,7 @@ func TestRenderEmptyChannelFields(t *testing.T) {
 	}
 }
 
-func assertChannel(t *testing.T, parsed *gofeed.Feed, now time.Time) {
+func assertChannel(t *testing.T, parsed *gofeed.Feed, builtAt time.Time) {
 	t.Helper()
 	if parsed.FeedType != "rss" || parsed.FeedVersion != "2.0" {
 		t.Errorf("feed format = %s %s, want rss 2.0", parsed.FeedType, parsed.FeedVersion)
@@ -79,7 +107,7 @@ func assertChannel(t *testing.T, parsed *gofeed.Feed, now time.Time) {
 		t.Errorf("unexpected channel metadata: %+v", parsed)
 	}
 
-	if parsed.FeedLink != appURL+"/feeds/"+feedID+".xml" || parsed.Updated != now.Format(time.RFC1123Z) {
+	if parsed.FeedLink != appURL+"/feeds/"+feedID+".xml" || parsed.Updated != builtAt.Format(time.RFC1123Z) {
 		t.Errorf("channel self link = %q and last build date = %q", parsed.FeedLink, parsed.Updated)
 	}
 
@@ -157,7 +185,7 @@ func insertFeed(t *testing.T, db *store.DB, channelJSON string) {
 	}
 }
 
-func seedOutputs(t *testing.T, db *store.DB) {
+func seedOutputs(t *testing.T, db *store.DB, failedUpdatedAt int64) {
 	t.Helper()
 	insertFeed(t, db, `{"title":"News < Notes","link":"https://source.example","description":"News & analysis","language":"en","image":"https://source.example/logo.png"}`)
 	if _, err := db.Write.ExecContext(t.Context(), `
@@ -171,7 +199,7 @@ func seedOutputs(t *testing.T, db *store.DB) {
 	if _, err := db.Write.ExecContext(t.Context(), `
 		INSERT INTO output_items (id, tracked_item_id, status, item_json, error, created_at, updated_at) VALUES
 		(?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)`,
-		"out-e", "e", "failed", `{"title":"E","description":"E original"}`, "latest error", 5000, 9000,
+		"out-e", "e", "failed", `{"title":"E","description":"E original"}`, "latest error", 5000, failedUpdatedAt,
 		"out-c", "c", "filtered", `{"title":"C"}`, nil, 3000, 3000,
 		"out-b", "b", "failed", `{"title":"B","content":"<p>B fallback</p>"}`, "bad <tag> & input", 2000, 2000,
 		"out-a", "a", "processed", `{"title":"A < headline","link":"https://source.example/a?x=1&y=2","description":"<p>Original &amp; complete.</p>","content":"<p>One ]]> two ]]> three</p>","author":"A. Writer","categories":["news","analysis"],"pubDate":"2026-11-30T09:00:00Z"}`, nil, 1000, 1000); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/item"
@@ -129,6 +130,46 @@ func TestPoolShutdownLeavesExecutingJobClaimed(t *testing.T) {
 	if !claimedAt(t, p, jobID).Valid || rowCount(t, p, `SELECT COUNT(*) FROM output_items`) != 0 {
 		t.Fatal("shutdown changed the claimed job or wrote an output")
 	}
+}
+
+func TestPoolRetriesCommitWithoutReexecution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, clock, feedID := newPool(t)
+		trackedID := seedTracked(t, p, feedID, "id:a")
+		jobID := seedJob(t, p, trackedID, item.Item{Title: "upstream"})
+		execSQL(t, p, `CREATE TRIGGER reject_output BEFORE INSERT ON output_items
+			BEGIN SELECT RAISE(ABORT, 'test output write failed'); END`)
+
+		p.Settings = func() settings.Settings { return settings.Settings{Global: settings.Global{WorkerConcurrency: 1}} }
+		var executions int
+		p.Exec = executorFunc(func(_ context.Context, _ sandbox.Request) sandbox.Result {
+			executions++
+
+			return sandbox.Result{Status: item.StatusProcessed, Output: item.Item{Title: "processed"}}
+		})
+		startPool(t, p)
+		synctest.Wait()
+
+		if executions != 1 || !claimedAt(t, p, jobID).Valid || rowCount(t, p, `SELECT COUNT(*) FROM output_items`) != 0 {
+			t.Fatal("expected one execution and a rolled-back commit with the job still claimed")
+		}
+
+		execSQL(t, p, `DROP TRIGGER reject_output`)
+		clock.Advance(time.Second)
+		synctest.Wait()
+
+		if jobs := rowCount(t, p, `SELECT COUNT(*) FROM jobs`); jobs != 0 {
+			t.Fatalf("jobs after commit retry = %d, want 0", jobs)
+		}
+
+		if output := readOutput(t, p, trackedID); output.status != item.StatusProcessed || output.content.Title != "processed" {
+			t.Fatalf("unexpected output after commit retry: %+v", output)
+		}
+
+		if executions != 1 {
+			t.Fatalf("executions after commit retry = %d, want 1", executions)
+		}
+	})
 }
 
 func TestRunOneEmpty(t *testing.T) {

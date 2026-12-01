@@ -61,8 +61,9 @@ type TrackedItem struct {
 }
 
 type Due struct {
-	FeedID string
-	Source source.Source
+	FeedID      string
+	Source      source.Source
+	NextFetchAt int64
 }
 
 type Tracked struct {
@@ -87,8 +88,14 @@ func ValidateInput(in Input, g settings.Global) error {
 		return err
 	}
 
-	if minutes := in.Options.FetchIntervalMin; minutes != nil && *minutes < g.MinFetchIntervalMin {
-		return apperr.Validation("options.fetch_interval_min", "must meet the minimum fetch interval")
+	if minutes := in.Options.FetchIntervalMin; minutes != nil {
+		if *minutes < g.MinFetchIntervalMin {
+			return apperr.Validation("options.fetch_interval_min", "must meet the minimum fetch interval")
+		}
+
+		if *minutes > settings.MaxFetchIntervalMin {
+			return apperr.Validation("options.fetch_interval_min", "exceeds the maximum supported fetch interval")
+		}
 	}
 
 	if limit := in.Options.MaxItems; limit != nil && !validRetention(*limit) {
@@ -120,7 +127,7 @@ func EffectiveInterval(o Options, g settings.Global) time.Duration {
 		minutes = *o.FetchIntervalMin
 	}
 
-	return time.Duration(minutes) * time.Minute
+	return time.Duration(min(minutes, settings.MaxFetchIntervalMin)) * time.Minute
 }
 
 func EffectiveRetention(o Options, g settings.Global) int {

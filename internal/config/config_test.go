@@ -72,6 +72,40 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+func TestLoadCanonicalOrigin(t *testing.T) {
+	tests := []struct {
+		name   string
+		appURL string
+		origin string
+	}{
+		{"HTTP default port", "HTTP://Example.COM:80/", "http://example.com"},
+		{"HTTPS default port", "https://Example.COM:0443", "https://example.com"},
+		{"HTTPS nondefault port", "https://Example.COM:00080/", "https://example.com:80"},
+		{"HTTP nondefault port", "http://Example.COM:443", "http://example.com:443"},
+		{"empty port", "https://Example.COM:", "https://example.com"},
+		{"international hostname", "https://BÜCHER.Example:443/", "https://xn--bcher-kva.example"},
+		{"hostname with underscore", "https://RSS_Feed.Example/", "https://rss_feed.example"},
+		{"IPv6 default port", "http://[2001:0DB8:0:0:0:0:0:1]:80/", "http://[2001:db8::1]"},
+		{"IPv6 nondefault port", "https://[2001:DB8::1]:8443/", "https://[2001:db8::1]:8443"},
+		{"IPv4-mapped IPv6", "https://[::FFFF:192.0.2.1]/", "https://[::ffff:c000:201]"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := validEnv()
+			env["APP_URL"] = tt.appURL
+			got, err := config.Load(func(name string) string { return env[name] })
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got.AppURL == nil || got.AppURL.String() != tt.origin {
+				t.Errorf("AppURL = %v, want %q", got.AppURL, tt.origin)
+			}
+		})
+	}
+}
+
 func TestLoadInvalid(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -85,6 +119,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"opaque URL", "APP_URL", "https:example.com"},
 		{"missing host", "APP_URL", "https://:443"},
 		{"malformed URL", "APP_URL", "https://[::1"},
+		{"IPv6 URL with zone", "APP_URL", "https://[fe80::1%25eth0]"},
+		{"URL port too large", "APP_URL", "https://example.com:65536"},
 		{"URL credentials", "APP_URL", "https://user:password@example.com"},
 		{"URL path", "APP_URL", "https://example.com/feed"},
 		{"encoded URL path", "APP_URL", "https://example.com/%2f"},

@@ -4,7 +4,9 @@ package trial
 import (
 	"context"
 	"sync"
+	"time"
 
+	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
@@ -52,7 +54,7 @@ func (s *Service) Samples(ctx context.Context, feedID string) ([]item.Item, erro
 	return samples, nil
 }
 
-// Run waits for the trial slot and executes the draft once for the given item.
+// Run waits up to five seconds for the trial slot and executes the draft once.
 func (s *Service) Run(ctx context.Context, feedID, code string, it item.Item) (Outcome, error) {
 	f, err := s.Repo.Get(ctx, feedID)
 	if err != nil {
@@ -65,15 +67,21 @@ func (s *Service) Run(ctx context.Context, feedID, code string, it item.Item) (O
 	}
 
 	s.gateOnce.Do(func() { s.gate = make(chan struct{}, 1) })
+	admissionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	select {
 	case s.gate <- struct{}{}:
 		defer func() { <-s.gate }()
-	case <-ctx.Done():
-		return Outcome{}, ctx.Err()
+	case <-admissionCtx.Done():
 	}
 
+	admissionErr := admissionCtx.Err()
+	cancel()
 	if err := ctx.Err(); err != nil {
 		return Outcome{}, err
+	}
+
+	if admissionErr != nil {
+		return Outcome{}, &apperr.Error{Code: apperr.CodeRateLimited, Message: "trial runner is busy"}
 	}
 
 	if it.Categories == nil {

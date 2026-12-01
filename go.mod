@@ -2,7 +2,10 @@ module github.com/eternasuno/moon-feed
 
 go 1.27
 
-require github.com/arnodel/golua v0.4.1
+require (
+	github.com/arnodel/golua v0.4.1
+	golang.org/x/net v0.58.0
+)
 
 require (
 	github.com/aymerick/douceur v0.2.0 // indirect
@@ -15,7 +18,6 @@ require (
 	github.com/mmcdole/goxpp/v2 v2.0.0 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	golang.org/x/net v0.58.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	modernc.org/libc v1.80.1 // indirect

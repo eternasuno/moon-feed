@@ -119,7 +119,7 @@ func mapEntry(entry *gofeed.Item, now time.Time) Entry {
 	return Entry{
 		GUID:         entry.GUID,
 		PublishedRaw: publishedRaw,
-		Item: item.Truncate(item.Item{
+		Item: item.Item{
 			Title:       entry.Title,
 			Link:        entry.Link,
 			Description: entry.Description,
@@ -127,8 +127,8 @@ func mapEntry(entry *gofeed.Item, now time.Time) Entry {
 			Author:      authorName(entry),
 			Categories:  entry.Categories,
 			PubDate:     item.PubDate(published, now),
-		}),
-	}
+		},
+	}.withTruncatedItem()
 }
 
 func authorName(entry *gofeed.Item) string {

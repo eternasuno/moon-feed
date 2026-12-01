@@ -200,6 +200,57 @@ func TestRunGate(t *testing.T) {
 	})
 }
 
+func TestRunAdmissionTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc, f := newService(t)
+		started := make(chan context.Context, 1)
+		release := make(chan struct{})
+		svc.Exec = executorFunc(func(ctx context.Context, req sandbox.Request) sandbox.Result {
+			if req.Code == "first" {
+				started <- ctx
+				<-release
+			} else {
+				t.Error("busy draft reached the executor")
+			}
+
+			return sandbox.Result{Status: item.StatusFiltered}
+		})
+		first := startRun(t.Context(), svc, f.ID, "first")
+		defer func() {
+			close(release)
+			if err := <-first; err != nil {
+				t.Errorf("admitted run error = %v", err)
+			}
+		}()
+		executionCtx := <-started
+		busy := startRun(t.Context(), svc, f.ID, "busy")
+		synctest.Wait()
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		select {
+		case err := <-busy:
+			t.Fatalf("queued run returned before five seconds: %v", err)
+		default:
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case err := <-busy:
+			var appErr *apperr.Error
+			if !errors.As(err, &appErr) || appErr.Code != apperr.CodeRateLimited || appErr.Message == "" {
+				t.Errorf("busy error = %#v, want a rate-limited application error with a message", err)
+			}
+		default:
+			t.Error("busy run is still waiting after five seconds")
+		}
+
+		if err := executionCtx.Err(); err != nil {
+			t.Errorf("admitted execution context ended after five seconds: %v", err)
+		}
+	})
+}
+
 func startRun(ctx context.Context, svc *trial.Service, feedID, code string) <-chan error {
 	done := make(chan error, 1)
 	go func() {

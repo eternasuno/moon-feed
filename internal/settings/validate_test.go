@@ -2,13 +2,17 @@ package settings_test
 
 import (
 	"errors"
+	"math"
 	"testing"
+	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 func TestValidate(t *testing.T) {
+	const maxIntervalMinutes = int(math.MaxInt64 / int64(time.Minute))
+
 	tests := []struct {
 		name  string
 		edit  func(*settings.Settings)
@@ -26,6 +30,17 @@ func TestValidate(t *testing.T) {
 			v.Global.DefaultFetchIntervalMin = 70
 		}, ""},
 		{"default interval below configured minimum", func(v *settings.Settings) { v.Global.MinFetchIntervalMin = 61 }, "global.default_fetch_interval_min"},
+		{"intervals at maximum", func(v *settings.Settings) {
+			v.Global.MinFetchIntervalMin = maxIntervalMinutes
+			v.Global.DefaultFetchIntervalMin = maxIntervalMinutes
+		}, ""},
+		{"minimum interval above maximum", func(v *settings.Settings) {
+			v.Global.MinFetchIntervalMin = maxIntervalMinutes + 1
+			v.Global.DefaultFetchIntervalMin = maxIntervalMinutes + 1
+		}, "global.min_fetch_interval_min"},
+		{"default interval above maximum", func(v *settings.Settings) {
+			v.Global.DefaultFetchIntervalMin = maxIntervalMinutes + 1
+		}, "global.default_fetch_interval_min"},
 		{"retention below minimum", func(v *settings.Settings) { v.Global.DefaultRetention = 0 }, "global.default_retention"},
 		{"retention minimum", func(v *settings.Settings) { v.Global.DefaultRetention = 1 }, ""},
 		{"retention maximum", func(v *settings.Settings) { v.Global.DefaultRetention = 500 }, ""},

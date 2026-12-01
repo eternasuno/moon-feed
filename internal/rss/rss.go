@@ -70,17 +70,18 @@ type encoded struct {
 }
 
 // Render reads a feed and its published output from one database snapshot.
-func Render(ctx context.Context, db *store.DB, feedID, appURL string, now time.Time) ([]byte, error) {
+func Render(ctx context.Context, db *store.DB, feedID, appURL string) ([]byte, error) {
 	var info source.Channel
 	var entries []entry
+	var builtAt int64
 	err := db.ReadTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		info, err = readChannel(ctx, tx, feedID)
+		info, builtAt, err = readChannel(ctx, tx, feedID)
 		if err != nil {
 			return err
 		}
 
-		entries, err = readEntries(ctx, tx, feedID)
+		entries, builtAt, err = readEntries(ctx, tx, feedID, builtAt)
 
 		return err
 	})
@@ -88,10 +89,10 @@ func Render(ctx context.Context, db *store.DB, feedID, appURL string, now time.T
 		return nil, err
 	}
 
-	return encodeDocument(info, entries, appURL+"/feeds/"+feedID+".xml", now)
+	return encodeDocument(info, entries, appURL+"/feeds/"+feedID+".xml", time.UnixMilli(builtAt).UTC())
 }
 
-func encodeDocument(info source.Channel, entries []entry, selfURL string, now time.Time) ([]byte, error) {
+func encodeDocument(info source.Channel, entries []entry, selfURL string, builtAt time.Time) ([]byte, error) {
 	doc := document{
 		Version:   "2.0",
 		ContentNS: "http://purl.org/rss/1.0/modules/content/",
@@ -103,7 +104,7 @@ func encodeDocument(info source.Channel, entries []entry, selfURL string, now ti
 			Description:   info.Description,
 			Language:      info.Language,
 			SelfLink:      atomLink{Href: selfURL, Rel: "self", Type: "application/rss+xml"},
-			LastBuildDate: now.Format(time.RFC1123Z),
+			LastBuildDate: builtAt.Format(time.RFC1123Z),
 			Items:         entries,
 		},
 	}
@@ -119,34 +120,39 @@ func encodeDocument(info source.Channel, entries []entry, selfURL string, now ti
 	return append(append([]byte(xml.Header), body...), '\n'), nil
 }
 
-func readChannel(ctx context.Context, tx *sql.Tx, feedID string) (source.Channel, error) {
+func readChannel(ctx context.Context, tx *sql.Tx, feedID string) (source.Channel, int64, error) {
 	var data []byte
 	var info source.Channel
-	err := tx.QueryRowContext(ctx, `SELECT channel_json FROM feeds WHERE id = ?`, feedID).Scan(&data)
+	var builtAt int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT f.channel_json, max(f.updated_at, coalesce(st.last_success_at, f.updated_at))
+		FROM feeds AS f
+		LEFT JOIN feed_state AS st ON st.feed_id = f.id
+		WHERE f.id = ?`, feedID).Scan(&data, &builtAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return info, apperr.ErrNotFound
+		return info, 0, apperr.ErrNotFound
 	}
 
 	if err != nil {
-		return info, fmt.Errorf("read RSS channel: %w", err)
+		return info, 0, fmt.Errorf("read RSS channel: %w", err)
 	}
 
 	if err := json.Unmarshal(data, &info); err != nil {
-		return info, fmt.Errorf("decode RSS channel: %w", err)
+		return info, 0, fmt.Errorf("decode RSS channel: %w", err)
 	}
 
-	return info, nil
+	return info, builtAt, nil
 }
 
-func readEntries(ctx context.Context, tx *sql.Tx, feedID string) ([]entry, error) {
+func readEntries(ctx context.Context, tx *sql.Tx, feedID string, builtAt int64) ([]entry, int64, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT o.id, o.status, o.item_json, o.error, o.created_at
+		SELECT o.id, o.status, o.item_json, o.error, o.created_at, o.updated_at
 		FROM tracked_items AS t
 		JOIN output_items AS o ON o.tracked_item_id = t.id
 		WHERE t.feed_id = ? AND o.status IN (?, ?)
 		ORDER BY t.position`, feedID, item.StatusProcessed, item.StatusFailed)
 	if err != nil {
-		return nil, fmt.Errorf("read RSS output items: %w", err)
+		return nil, 0, fmt.Errorf("read RSS output items: %w", err)
 	}
 
 	defer func() { _ = rows.Close() }()
@@ -156,24 +162,25 @@ func readEntries(ctx context.Context, tx *sql.Tx, feedID string) ([]entry, error
 		var status item.Status
 		var data []byte
 		var failure sql.NullString
-		var createdAt int64
-		if err := rows.Scan(&id, &status, &data, &failure, &createdAt); err != nil {
-			return nil, fmt.Errorf("scan RSS output item: %w", err)
+		var createdAt, updatedAt int64
+		if err := rows.Scan(&id, &status, &data, &failure, &createdAt, &updatedAt); err != nil {
+			return nil, 0, fmt.Errorf("scan RSS output item: %w", err)
 		}
 
 		entry, err := renderEntry(id, status, data, failure.String, createdAt)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 
 		entries = append(entries, entry)
+		builtAt = max(builtAt, updatedAt)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate RSS output items: %w", err)
+		return nil, 0, fmt.Errorf("iterate RSS output items: %w", err)
 	}
 
-	return entries, nil
+	return entries, builtAt, nil
 }
 
 func renderEntry(id string, status item.Status, data []byte, failure string, createdAt int64) (entry, error) {

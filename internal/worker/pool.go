@@ -81,12 +81,17 @@ func (p *Pool) RunOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	return p.execute(ctx, claim)
+	res, err := p.execute(ctx, claim)
+	if err != nil {
+		return false, err
+	}
+
+	return p.Commit(ctx, claim, res)
 }
 
-func (p *Pool) execute(ctx context.Context, claim *Claim) (bool, error) {
+func (p *Pool) execute(ctx context.Context, claim *Claim) (sandbox.Result, error) {
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return sandbox.Result{}, err
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, sandbox.DefaultLimits.Timeout)
@@ -100,11 +105,25 @@ func (p *Pool) execute(ctx context.Context, claim *Claim) (bool, error) {
 		p.Logger.Warn("script failed", "feed_id", claim.FeedID, "job_id", claim.JobID, "error", res.Error)
 	}
 
-	if err := ctx.Err(); err != nil {
-		return false, err
+	return res, ctx.Err()
+}
+
+func (p *Pool) executeAndCommit(ctx context.Context, claim *Claim) {
+	res, err := p.execute(ctx, claim)
+	if err != nil {
+		return
 	}
 
-	return p.Commit(ctx, claim, res)
+	for ctx.Err() == nil {
+		_, err := p.Commit(ctx, claim, res)
+		if err == nil {
+			return
+		}
+
+		if !p.waitForDBRetry(ctx, err) {
+			return
+		}
+	}
 }
 
 func (p *Pool) work(ctx context.Context) {
@@ -116,7 +135,7 @@ func (p *Pool) work(ctx context.Context) {
 
 		claim, err := p.Claim(ctx)
 		if err == nil && claim != nil {
-			_, err = p.execute(ctx, claim)
+			p.executeAndCommit(ctx, claim)
 		}
 
 		p.release()
@@ -132,13 +151,11 @@ func (p *Pool) awaitWork(ctx context.Context, queue <-chan struct{}, claim *Clai
 		return false
 	}
 
-	delay := idlePoll
-	switch {
-	case err != nil:
-		p.Logger.Warn("worker database error", "error", err)
-		delay = dbRetry
-		queue = nil
-	case claim != nil:
+	if err != nil {
+		return p.waitForDBRetry(ctx, err)
+	}
+
+	if claim != nil {
 		return true
 	}
 
@@ -147,7 +164,21 @@ func (p *Pool) awaitWork(ctx context.Context, queue <-chan struct{}, claim *Clai
 		return false
 	case <-queue:
 		return true
-	case <-p.Clock.After(delay):
+	case <-p.Clock.After(idlePoll):
+		return true
+	}
+}
+
+func (p *Pool) waitForDBRetry(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+
+	p.Logger.Warn("worker database error", "error", err)
+	select {
+	case <-ctx.Done():
+		return false
+	case <-p.Clock.After(dbRetry):
 		return true
 	}
 }

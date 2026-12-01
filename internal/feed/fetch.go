@@ -14,10 +14,20 @@ import (
 	"github.com/eternasuno/moon-feed/internal/source"
 )
 
-func (r *Repo) DueFeeds(ctx context.Context, limit int) ([]Due, error) {
-	rows, err := r.DB.Read.QueryContext(ctx, `SELECT st.feed_id, s.kind, s.value
-		FROM feed_state AS st JOIN feed_sources AS s ON s.feed_id = st.feed_id
-		WHERE st.next_fetch_at <= ? ORDER BY st.next_fetch_at LIMIT ?`, clock.Millis(r.Clock.Now()), limit)
+const dueFeedSelect = `SELECT st.feed_id, s.kind, s.value, st.next_fetch_at
+	FROM feed_state AS st JOIN feed_sources AS s ON s.feed_id = st.feed_id`
+
+const skipFetchFeeds = `NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value = st.feed_id)`
+
+func (r *Repo) DueFeeds(ctx context.Context, limit int, skipped ...string) ([]Due, error) {
+	skipJSON, err := json.Marshal(skipped)
+	if err != nil {
+		return nil, fmt.Errorf("encode skipped feeds: %w", err)
+	}
+
+	rows, err := r.DB.Read.QueryContext(ctx, dueFeedSelect+`
+		WHERE st.next_fetch_at <= ? AND `+skipFetchFeeds+`
+		ORDER BY st.next_fetch_at LIMIT ?`, clock.Millis(r.Clock.Now()), string(skipJSON), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list due feeds: %w", err)
 	}
@@ -26,7 +36,7 @@ func (r *Repo) DueFeeds(ctx context.Context, limit int) ([]Due, error) {
 	due := []Due{}
 	for rows.Next() {
 		var feed Due
-		if err := rows.Scan(&feed.FeedID, &feed.Source.Kind, &feed.Source.Value); err != nil {
+		if err := rows.Scan(&feed.FeedID, &feed.Source.Kind, &feed.Source.Value, &feed.NextFetchAt); err != nil {
 			return nil, fmt.Errorf("read due feed: %w", err)
 		}
 
@@ -40,9 +50,32 @@ func (r *Repo) DueFeeds(ctx context.Context, limit int) ([]Due, error) {
 	return due, nil
 }
 
-func (r *Repo) NextFetchAt(ctx context.Context) (time.Time, bool, error) {
+// DueFeed returns the current fetch target if the feed still exists and is due.
+func (r *Repo) DueFeed(ctx context.Context, feedID string) (Due, bool, error) {
+	var f Due
+	err := r.DB.Read.QueryRowContext(ctx, dueFeedSelect+`
+		WHERE st.feed_id = ? AND st.next_fetch_at <= ?`, feedID, clock.Millis(r.Clock.Now())).
+		Scan(&f.FeedID, &f.Source.Kind, &f.Source.Value, &f.NextFetchAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Due{}, false, nil
+	}
+
+	if err != nil {
+		return Due{}, false, fmt.Errorf("read current due feed: %w", err)
+	}
+
+	return f, true, nil
+}
+
+func (r *Repo) NextFetchAt(ctx context.Context, skipped ...string) (time.Time, bool, error) {
+	skipJSON, err := json.Marshal(skipped)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("encode skipped feeds: %w", err)
+	}
+
 	var next sql.NullInt64
-	if err := r.DB.Read.QueryRowContext(ctx, `SELECT MIN(next_fetch_at) FROM feed_state`).Scan(&next); err != nil {
+	if err := r.DB.Read.QueryRowContext(ctx, `SELECT MIN(next_fetch_at) FROM feed_state AS st
+		WHERE `+skipFetchFeeds, string(skipJSON)).Scan(&next); err != nil {
 		return time.Time{}, false, fmt.Errorf("read next fetch time: %w", err)
 	}
 
@@ -54,9 +87,18 @@ func (r *Repo) NextFetchAt(ctx context.Context) (time.Time, bool, error) {
 }
 
 func (r *Repo) ApplySuccess(ctx context.Context, feedID string, src source.Source, entries []source.Entry, g settings.Global) (int, error) {
+	return r.applySuccess(ctx, feedID, src, nil, entries, g)
+}
+
+// ApplyDueSuccess reconciles items only if the source and deadline still match the fetch target.
+func (r *Repo) ApplyDueSuccess(ctx context.Context, f Due, entries []source.Entry, fallback settings.Global) (int, error) {
+	return r.applySuccess(ctx, f.FeedID, f.Source, &f.NextFetchAt, entries, fallback)
+}
+
+func (r *Repo) applySuccess(ctx context.Context, feedID string, src source.Source, deadline *int64, entries []source.Entry, fallback settings.Global) (int, error) {
 	var dispatched int
 	err := r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		opts, current, err := currentFetchOptions(ctx, tx, feedID, src)
+		opts, g, current, err := currentFetchPolicy(ctx, tx, feedID, src, deadline, fallback)
 		if err != nil || !current {
 			return err
 		}
@@ -89,8 +131,17 @@ func (r *Repo) ApplySuccess(ctx context.Context, feedID string, src source.Sourc
 }
 
 func (r *Repo) ApplyFailure(ctx context.Context, feedID string, src source.Source, fetchErr string, g settings.Global) error {
+	return r.applyFailure(ctx, feedID, src, nil, fetchErr, g)
+}
+
+// ApplyDueFailure records the upstream error only if the source and deadline still match the fetch target.
+func (r *Repo) ApplyDueFailure(ctx context.Context, f Due, fetchErr string, fallback settings.Global) error {
+	return r.applyFailure(ctx, f.FeedID, f.Source, &f.NextFetchAt, fetchErr, fallback)
+}
+
+func (r *Repo) applyFailure(ctx context.Context, feedID string, src source.Source, deadline *int64, fetchErr string, fallback settings.Global) error {
 	return r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		opts, current, err := currentFetchOptions(ctx, tx, feedID, src)
+		opts, g, current, err := currentFetchPolicy(ctx, tx, feedID, src, deadline, fallback)
 		if err != nil || !current {
 			return err
 		}
@@ -107,25 +158,36 @@ func (r *Repo) ApplyFailure(ctx context.Context, feedID string, src source.Sourc
 	})
 }
 
-func currentFetchOptions(ctx context.Context, tx *sql.Tx, feedID string, src source.Source) (Options, bool, error) {
-	var raw string
-	err := tx.QueryRowContext(ctx, `SELECT f.options_json FROM feeds AS f
-		JOIN feed_sources AS s ON s.feed_id = f.id WHERE f.id = ? AND s.kind = ? AND s.value = ?`,
-		feedID, src.Kind, src.Value).Scan(&raw)
+func currentFetchPolicy(ctx context.Context, tx *sql.Tx, feedID string, src source.Source, deadline *int64, fallback settings.Global) (Options, settings.Global, bool, error) {
+	var rawOptions string
+	var rawSettings sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT f.options_json, (SELECT value_json FROM settings) FROM feeds AS f
+		JOIN feed_sources AS s ON s.feed_id = f.id JOIN feed_state AS st ON st.feed_id = f.id
+		WHERE f.id = ? AND s.kind = ? AND s.value = ? AND (? IS NULL OR st.next_fetch_at = ?)`,
+		feedID, src.Kind, src.Value, deadline, deadline).Scan(&rawOptions, &rawSettings)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Options{}, false, nil
+		return Options{}, settings.Global{}, false, nil
 	}
 
 	if err != nil {
-		return Options{}, false, fmt.Errorf("read current fetch options: %w", err)
+		return Options{}, settings.Global{}, false, fmt.Errorf("read current fetch policy: %w", err)
 	}
 
 	var opts Options
-	if err := json.Unmarshal([]byte(raw), &opts); err != nil {
-		return Options{}, false, fmt.Errorf("decode current fetch options: %w", err)
+	if err := json.Unmarshal([]byte(rawOptions), &opts); err != nil {
+		return Options{}, settings.Global{}, false, fmt.Errorf("decode current fetch options: %w", err)
 	}
 
-	return opts, true, nil
+	if !rawSettings.Valid {
+		return opts, fallback, true, nil
+	}
+
+	current := settings.Defaults("")
+	if err := json.Unmarshal([]byte(rawSettings.String), &current); err != nil {
+		return Options{}, settings.Global{}, false, fmt.Errorf("decode fetch settings: %w", err)
+	}
+
+	return opts, current.Global, true, nil
 }
 
 func pruneTrackedItems(ctx context.Context, tx *sql.Tx, feedID string, tracked []Tracked) error {

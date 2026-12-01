@@ -85,11 +85,14 @@ func (s *Server) routes() *http.ServeMux {
 	api("GET /api/settings", s.handleGetSettings)
 	api("PUT /api/settings", s.handleSaveSettings)
 	api("GET /api/script-docs", s.handleScriptDocs)
-	mux.HandleFunc("/api/", s.handleAPINotFound)
+	mux.Handle("/api", s.requireSession(http.HandlerFunc(s.handleAPINotFound)))
+	mux.Handle("/api/", s.requireSession(http.HandlerFunc(s.handleAPINotFound)))
 
 	mux.HandleFunc("GET /feeds/{file}", s.handleRSS)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
-	mux.Handle("GET /", s.staticHandler())
+	spa := http.NewServeMux()
+	spa.Handle("GET /", s.staticHandler())
+	mux.Handle("/", spa)
 
 	return mux
 }

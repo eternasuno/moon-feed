@@ -13,6 +13,7 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/clock"
+	feedpkg "github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/item"
 	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/settings"
@@ -78,7 +79,11 @@ func TestReaderRSS(t *testing.T) {
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("result = %#v, want %#v", got, want)
+		t.Fatalf("result = %#v, want %#v", got, want)
+	}
+
+	if key := feedpkg.DedupKey(got.Entries[0]); key != "link:https://example.org/first" {
+		t.Errorf("key with link and GUID = %q", key)
 	}
 }
 
@@ -127,7 +132,46 @@ func TestReaderJSONFeedFallbacks(t *testing.T) {
 		Title: wantTitle, Author: "Jane", Categories: []string{}, PubDate: "2026-11-30T00:00:00Z",
 	}}}
 	if !reflect.DeepEqual(got.Entries, want) {
-		t.Errorf("entries did not retain the fallback author and date or truncate the title: %#v", got.Entries)
+		t.Fatalf("entries did not retain the fallback author and date or truncate the title: %#v", got.Entries)
+	}
+
+	if key := feedpkg.DedupKey(got.Entries[0]); key != "id:first" {
+		t.Errorf("key with GUID and oversized title = %q", key)
+	}
+}
+
+func TestReaderDedupUsesFullFields(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		markup string
+		prefix string
+	}{
+		{"title", "<title>%s</title>", strings.Repeat("界", 1000)},
+		{"content", "<title>News</title><content:encoded>%s</content:encoded>", strings.Repeat("a", 2<<20)},
+		{"description", "<description>%s</description>", strings.Repeat("a", 64<<10)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const rss = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>News</title><item>%s</item><item>%s</item></channel></rss>`
+			body := fmt.Sprintf(rss, fmt.Sprintf(tc.markup, tc.prefix+"x"), fmt.Sprintf(tc.markup, tc.prefix+"y"))
+			server := newFeedServer(t, http.StatusOK, body)
+			got, err := newReader(t, int64(len(body))).Read(t.Context(), source.Source{Kind: source.KindRSSURL, Value: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(got.Entries) != 2 {
+				t.Fatalf("got %d entries, want 2", len(got.Entries))
+			}
+
+			if !reflect.DeepEqual(got.Entries[0].Item, got.Entries[1].Item) {
+				t.Fatal("payloads differ after truncation")
+			}
+
+			if tracked := feedpkg.Track(got.Entries, 2); len(tracked) != 2 {
+				t.Errorf("tracked %d entries, want both upstream identities", len(tracked))
+			}
+		})
 	}
 }
 

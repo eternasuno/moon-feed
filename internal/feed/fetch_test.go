@@ -29,13 +29,13 @@ func TestFetchSchedule(t *testing.T) {
 	future := createFetchFeed(t, r, Options{})
 	futureAt := c.Now().Add(time.Minute)
 	execFetchSQL(t, r, `UPDATE feed_state SET next_fetch_at = ? WHERE feed_id = ?`, futureAt.UnixMilli(), future.ID)
-	firstDue := Due{FeedID: first.ID, Source: first.Source}
-	secondDue := Due{FeedID: second.ID, Source: second.Source}
+	firstDue := Due{FeedID: first.ID, Source: first.Source, NextFetchAt: first.State.NextFetchAt}
+	secondDue := Due{FeedID: second.ID, Source: second.Source, NextFetchAt: second.State.NextFetchAt}
 	checkNextFetch(t, r, now, true)
 	checkDueFeeds(t, r, 1, firstDue)
 	checkDueFeeds(t, r, 10, firstDue, secondDue)
 	c.Advance(time.Minute)
-	checkDueFeeds(t, r, 10, firstDue, secondDue, Due{FeedID: future.ID, Source: future.Source})
+	checkDueFeeds(t, r, 10, firstDue, secondDue, Due{FeedID: future.ID, Source: future.Source, NextFetchAt: futureAt.UnixMilli()})
 }
 
 func TestApplySuccessReconcilesTrackedItems(t *testing.T) {
