@@ -1,25 +1,31 @@
 ---
 name: moonfeed-plan
-description: 审查或实现 Moonfeed MVP 时使用，覆盖 RSS 拉取与发布、Lua 脚本、试运行、外部抓取、LLM 额度与验收。
+description: Use when reviewing or implementing the Moonfeed MVP — feed management, fetching and tracked items, the job queue, Lua scripts, trial runs, RSS output, the database schema, external fetching and LLM calls.
 ---
 
-# Moonfeed 开发计划
+# Moonfeed development plan
 
-Moonfeed 是自托管的单用户 RSS 二次处理服务。每个源可启用一个 Lua 5.4 脚本，按增量改写或过滤条目，并输出阅读器可订阅的 RSS。
+Moonfeed is a self-hosted, single-user RSS post-processing service. Each feed may have a Lua 5.5 process script that handles the first N upstream items (the tracked items) and produces an RSS feed for readers.
 
-## 按任务读取计划
+## Read the plan by task
 
-查阅 [项目说明书](references/feed-moon.md) 中和当前任务直接相关的章节。
+- [core.feature](references/core.feature): core business rules in Gherkin; highest priority and the core-phase acceptance tests.
+- [Specification](references/feed-moon.md): rule summary, scope, stack, milestones, deferred features.
+- [Detailed design](references/design.md): packages, database schema, transactions, API, tests.
 
-- 源管理、队列、去重、重启和 RSS 输出读取第 3、4、7 节。
-- 脚本、试运行和注入函数读取第 5、6 节。涉及外部网络或运行限制时一并读取第 9 节。
-- 设置和 LLM 调用读取第 6、8、9 节。
-- 审查设计、推进里程碑或做端到端验收时读取第 10 节，并回查本次涉及的功能规则。
+On conflict, core.feature wins, then the specification. Read only the parts relevant to the task.
 
-## 执行和验证
+- Feeds, sources, fetching, tracked items, dispatch, RSS output: the matching core.feature rules; specification sections 4 and 7; design sections 5, 7 and 14.
+- Running jobs, saving scripts, return value validation, trial runs: the matching core.feature rules; specification sections 4 and 5; design sections 6, 8, 9, 10 and 12.
+- Injected functions, egress policy, execution limits: specification sections 6 and 9; design sections 10 and 11.
+- Settings and LLM: specification section 8; design sections 11.5 and 15.
+- Reviewing the design, advancing a milestone or end-to-end acceptance: specification section 10, design sections 17 and 18, then core.feature.
 
-1. 查看现有代码和测试，确认本次覆盖的里程碑和用户可观察结果。审查请求交付问题、证据和建议，实施请求按授权范围修改。
-2. 变更入库、脚本或输出时，验证同一条目的去重键和 RSS GUID 稳定，排队及重试沿用入库时绑定的脚本版本。涉及外部调用时，核对超时、失败、重启和额度状态如何传递。
-3. Lua 原型用 `devenv shell -- lua-test`。运行 `devenv shell -- check` 和 `devenv test` 检查现有 Go 代码。实施某个里程碑后，按说明书的场景核对行为并注明尚未验证的边界。
+## Execute and verify
 
-当前已有 devenv 和 golua 原型。按仓库实际实现判断其余里程碑的完成情况。
+1. Inspect existing code and tests; identify the milestone and the user-visible results in scope. Review requests deliver findings, evidence and suggestions; implementation requests change only what was authorized.
+2. When changing fetching, job execution or output, verify: tracked-item updates and dispatch happen in one transaction; the dispatch rule is "no job, and no output item or a failed one"; results commit only if deleting the job by id affects a row; runs use the feed's current process script and saving a script never touches jobs; failures are not retried; the GUID is the output item id and pubDate is the item's pubDate or the output item's creation time.
+3. Run `devenv shell -- lua-test` for the Lua prototype, and `devenv shell -- check` plus `devenv test` for existing code. After implementing a milestone, check the core.feature scenarios and state which boundaries remain unverified.
+4. Keep languages and dependencies on the latest stable versions; do not pin old versions.
+
+The repository currently has devenv and the golua prototype (still Go 1.26 + golua v0.1.2, pending milestone 0). Judge other milestones by what the repository actually implements.
