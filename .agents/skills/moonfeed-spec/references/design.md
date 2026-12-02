@@ -1,6 +1,6 @@
-# Moonfeed Detailed Design (v1.0)
+# Moonfeed Detailed Design
 
-Dec 2, 2026 · Refines [core.feature](core.feature) (core business rules) and [feed-moon.md](feed-moon.md) (specification). Replaces the per-feed job design; the previous implementation is deleted and rewritten.
+Refines [core.feature](core.feature) (core business rules) and [feed-moon.md](feed-moon.md) (specification) and describes the implemented system.
 
 This document only says how things are built. Business rules come from core.feature first, then the specification; on conflict, fix the rules first, then this document.
 
@@ -9,7 +9,7 @@ This document only says how things are built. Business rules come from core.feat
 - Single instance, single process. Concurrency relies on in-process synchronization and SQLite's single writer. On startup the process takes a `flock` on `DATA_DIR/moonfeed.lock` so a second instance cannot start by mistake.
 - Output: one statically linked Go binary (`CGO_ENABLED=0`) plus the SQLite files in `DATA_DIR`.
 - Code follows `.golangci.yml` (functions at most 40 lines, cognitive complexity at most 10) and `web/biome.json` (functions at most 40 lines, files at most 300 lines): split packages by responsibility and keep functions short.
-- All languages and dependencies use the latest stable versions. `go.mod` has no `toolchain` line; run `go get -u ./...` and `pnpm up --latest` before each milestone.
+- All languages and dependencies use the latest stable versions. `go.mod` has no `toolchain` line; update with `go get -u ./...` and `pnpm up --latest`.
 - Business validation lives in code; the database only enforces integrity (primary keys, NOT NULL, foreign keys, uniqueness).
 - **Keep it simple, fail fast.** The design guarantees that stored data is never wrong and that normal operation keeps working; it does not add code paths for rare corner cases. Database errors are not handled or retried: background work (scheduler, run finalization) logs the error and exits the process non-zero, HTTP handlers return 500. An operator fixes the cause and restarts; startup recovery (section 11) brings run state back.
 
@@ -25,7 +25,7 @@ This document only says how things are built. Business rules come from core.feat
 | github.com/google/uuid | latest | UUID v7 via `NewV7` |
 | github.com/mmcdole/gofeed | latest | RSS and Atom parsing |
 | github.com/microcosm-cc/bluemonday | latest | HTML sanitizing |
-| codeberg.org/readeck/go-readability/v2, github.com/PuerkitoBio/goquery, golang.org/x/net | latest | Fetch phase |
+| codeberg.org/readeck/go-readability/v2, github.com/PuerkitoBio/goquery, golang.org/x/net | latest | `ctx.fetch`, `ctx.extract`, `ctx.html.select` |
 | solid-js, @solidjs/web, @solidjs/router, @solidjs/vite-plugin | 2.x / 3.x latest | |
 | vite, typescript, vitest, happy-dom, @testing-library/dom | latest | |
 | codemirror, @codemirror/legacy-modes | latest | Lua highlighting |
@@ -53,7 +53,7 @@ internal/sandbox/      golua runtime: allowlisted environment, limits, ctx table
 internal/rss/          return value validation, HTML sanitizing, RSS 2.0 rendering
 internal/catalog/      subscriptions and scripts: CRUD, selections, syntax check on save
 internal/cache/        per-script cache repository: lookup, insert with quota, mark and sweep
-internal/llm/          LLM phase: OpenAI-compatible client and the daily token quota
+internal/llm/          ctx.llm: OpenAI-compatible client and the daily token quota
 internal/runner/       one execution: snapshot, host wiring, sandbox, validation, render, commit; real and trial modes
 internal/scheduler/    due scripts, claim, global concurrency gate, restart recovery
 internal/httpapi/      REST API, login, static assets, RSS route
@@ -95,7 +95,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Data read and written as a whole and never queried is stored as JSON `TEXT`.
 - Every connection sets `foreign_keys(1)`, `busy_timeout(5000)`, `synchronous(NORMAL)` through the modernc DSN; `journal_mode=WAL` on open; verify `PRAGMA foreign_keys` returns 1 before migrating. The write pool has exactly one connection; reads use a separate pool.
 - Permissions: `umask(0077)` at startup; the database file is created with mode 0600 before opening.
-- Forward-only Goose Go migrations: one numbered file per migration in `internal/store/migrations/` (raw SQL constant + `RunTx`), listed in order by `migrations.All()`. The rewrite starts again from migration 1.
+- Forward-only Goose Go migrations: one numbered file per migration in `internal/store/migrations/` (raw SQL constant + `RunTx`), listed in order by `migrations.All()`.
 
 ### 5.2 Tables
 
@@ -107,8 +107,8 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 | `outputs` | `script_id` UNIQUE → scripts ON DELETE CASCADE, `xml`, `etag`, `built_at` | Rendered RSS of the latest successful run; absent row = 404 |
 | `cache_entries` | `script_id` → scripts ON DELETE CASCADE, `key`, `value` (JSON), `size`, `last_run_id`, `created_at` | UNIQUE(`script_id`, `key`) |
 | `settings` | `key` UNIQUE, `value` (JSON) | One row per setting key |
-| `llm_usage` | `day` UNIQUE (`YYYY-MM-DD` UTC), `tokens` | LLM phase |
-| `runs` | `script_id` → scripts ON DELETE CASCADE, `started_at`, `finished_at`, `status`, `error`, `logs` (JSON), `item_count` (nullable) | M4 run history: the newest 50 scheduled runs per script; `id` is the claim's run id. Migration 002 |
+| `llm_usage` | `day` UNIQUE (`YYYY-MM-DD` UTC), `tokens` | Daily LLM token usage |
+| `runs` | `script_id` → scripts ON DELETE CASCADE, `started_at`, `finished_at`, `status`, `error`, `logs` (JSON), `item_count` (nullable) | Run history: the newest 50 scheduled runs per script; `id` is the claim's run id. Migration 002 |
 
 `last_status` is `succeeded` or `failed`; null before the first run. Configuration changes during a run are not detected: the run commits its own result and the next run uses the new configuration.
 
@@ -240,7 +240,7 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `ctx.now()` | `Clock.Now()` in UTC milliseconds |
 | `ctx.log(...)` | `tostring` each argument, join with spaces |
 
-**Fetch phase** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`):
+**Fetching** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`):
 
 - `ctx.fetch`: options `method` (GET/POST/HEAD), `headers` (string map; the settings User-Agent unless overridden), `body`, `timeout` (positive seconds, default `fetch_timeout_sec`, always within the run deadline), `browser`; unknown options or wrong types raise. At most 5 redirects, each checked by netguard; the body is capped at `max_body_bytes` (exceeding returns `nil, err`); non-2xx is returned normally; `headers` are lowercase names with repeated values joined by `, `. Textual bodies (`text/*`, JSON, XML, JavaScript; sniffed when the type is missing) are converted to UTF-8 with `x/net/html/charset` (header, BOM, HTML meta); other bodies stay raw.
 - `browser = true`: GET without a body only; `nil, "browserless not configured"` without an endpoint. The target host is resolved and checked against the netguard deny list (skipped with `ALLOW_PRIVATE_NETWORK`), then `POST {endpoint}/content` with `{url, setExtraHTTPHeaders}` and `Authorization: Bearer <token>` (keeps the token out of URLs and errors). A non-2xx from Browserless is `nil, err`; `status` and `url` come from `X-Response-Code` / `X-Response-URL`, `headers` holds only `content-type`. Redirects and subresources loaded inside Browserless are outside Moonfeed's control.
@@ -248,7 +248,7 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 - `ctx.html.select(html, css)`: cascadia compile (invalid selector is `nil, err`) and goquery; at most 1000 elements, each `{text, html (inner), attrs}`.
 - No per-run call limit; the run deadline bounds them.
 
-**LLM phase** (`ctx.llm`, package `llm`):
+**LLM** (`ctx.llm`, package `llm`):
 
 - Options `system`, `model`, `max_tokens` (positive integer), `json`; unknown options or wrong types raise.
 - `nil, "llm not configured"` without base URL, key, or a model (from opts or settings).
@@ -275,7 +275,7 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session |
 | `GET /api/subscriptions`, `POST /api/subscriptions` | List (with `used_by` script names); create: fetch once, reject with the reason on failure, default `name` to the upstream title |
 | `GET/PATCH/DELETE /api/subscriptions/{id}` | Detail (with `used_by`); edit name, URL, `max_items` (URL change re-checks with one fetch); delete |
-| `GET /api/stats` | Home page counts: scripts total / succeeded / failed, subscriptions, running; today's LLM tokens and limit from M3 |
+| `GET /api/stats` | Home page counts: scripts total / succeeded / failed, subscriptions, running; today's LLM tokens and limit |
 | `GET /api/scripts`, `POST /api/scripts` | List (status, last run, last error, output URL); create |
 | `GET /api/scripts/{id}/runs`, `GET /api/scripts/{id}/runs/{run_id}` | Run history newest first (no logs; 404 for an unknown script); one run with `logs` |
 | `GET/PATCH/DELETE /api/scripts/{id}` | Detail with `last_logs`; edit name, code (compiled first; syntax errors return their line), interval, `subscription_ids`; delete |
@@ -310,8 +310,8 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | | `fetch_timeout_sec` | 30 | 1–300 |
 | | `max_body_bytes` | 5 MiB | 64 KiB–50 MiB |
 | Cache | `max_entry_bytes` / `max_entries` / `max_total_bytes` | 1 MiB / 10,000 / 100 MiB | positive |
-| Browserless (fetch phase) | `endpoint` / `token` | empty | http(s) URL without query or fragment / no control characters |
-| LLM (LLM phase) | `llm_base_url` / `llm_api_key` / `llm_model` | empty | http(s) URL / no control characters / — |
+| Browserless | `endpoint` / `token` | empty | http(s) URL without query or fragment / no control characters |
+| LLM | `llm_base_url` / `llm_api_key` / `llm_model` | empty | http(s) URL / no control characters / — |
 | | `llm_timeout_sec` | 120 | 5–600 |
 | | `llm_default_max_tokens` / `llm_max_tokens_cap` | 1024 / 8192 | 1–65536, default ≤ cap |
 | | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
@@ -329,7 +329,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | Route | Content |
 | --- | --- |
 | `/login` | Password login |
-| `/` | Stat cards, then the script list. Cards: scripts (total, last run succeeded, last run failed; the failed count filters the list), subscriptions, running now, and from M3 today's LLM tokens / daily limit. List: name, status badge, last run and last success time, last error, copy output URL; create |
+| `/` | Stat cards, then the script list. Cards: scripts (total, last run succeeded, last run failed; the failed count filters the list), subscriptions, running now, today's LLM tokens / daily limit. List: name, status badge, last run and last success time, last error, copy output URL; create |
 | `/scripts/new`, `/scripts/:id` | Script page (below) |
 | `/subscriptions` | Subscription list with `used_by`; add and edit in a modal (URL, name, N); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
 | `/settings` | Settings |
@@ -362,7 +362,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Store | cascades, cache quota, mark and sweep, finalize after the script was deleted leaves no rows, restart recovery | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
 | Scenarios | every core.feature scenario, including scheduling, publication and cache sweep | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
-| Host functions | fetch, Browserless, encoding (`webfetch`); extract, select (`sandbox`); LLM, daily quota (M3) | fake `http.RoundTripper`; IP-literal targets, no DNS |
+| Host functions | fetch, Browserless, encoding (`webfetch`); extract, select (`sandbox`); LLM, daily quota (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS |
 | Frontend | lint, `tsc`, login, script list, script page and trial UI, subscriptions, settings, preferences | Vitest + happy-dom |
 
 ### 15.2 End-to-end tests (`devenv --profile e2e shell -- e2e`)
@@ -371,25 +371,16 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - The `e2e` script creates a temporary directory, builds `web/dist` and the binary into it (or uses a prebuilt `E2E_MOONFEED_BIN`), and runs `pnpm --dir web exec playwright test` with `E2E_MOONFEED_BIN` and `E2E_DATA_DIR`. Extra arguments go to Playwright.
 - Playwright starts the binary (temporary disk database, `ALLOW_PRIVATE_NETWORK=true`) and `web/e2e/fixtures/server.ts`, a local site serving RSS and Atom feeds; tests never reach the internet. Ports, password and the stored session live in `web/e2e/env.ts`; a `setup` project signs in through the API.
 - Tests share one server and database and run serially, so each spec creates its own subscriptions and scripts and asserts only on them. Playwright sets `locale: 'zh-CN'`; select elements by role and accessible name with the `zh-CN` copy, and name each test after the core.feature scenario it covers.
-- Journeys: sign in; add a subscription (success and an unreachable URL); create a script selecting two subscriptions, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a subscription used by a script and see the confirmation; the output URL of a script whose code always fails returns 404. Scheduled runs and publication are covered by the scenario tests, not end to end.
-- CI (when implemented): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
+- Journeys: sign in; add a subscription (success and an unreachable URL); create a script selecting two subscriptions, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a subscription used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; a trial run that fetches a Shift_JIS page and extracts it; configuring the LLM in settings, trial-running `ctx.llm` and seeing today's tokens on the home page. Scheduled runs and publication are covered by the scenario tests, not end to end.
+- CI (not implemented yet): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
-## 16. Milestones
-
-Every milestone ends with `devenv shell -- check` and `devenv shell -- tests` passing; from M1 on, also `devenv --profile e2e shell -- e2e`.
-
-- **M1 Core business**: delete the previous implementation; config, clock, ids, store, netguard, fingerprint, settings, upstream, luavalue, sandbox (`ctx.feeds`, `ctx.cache`, `ctx.hash`, `ctx.now`, `ctx.log`), rss, catalog, cache, runner, scheduler, httpapi, script docs; frontend login, script list, script page, subscriptions, settings, zh/en; the e2e profile, Playwright setup and fixture server. Acceptance: every core.feature scenario in `internal/scenario` and the end-to-end journeys.
-- **M2 Fetch**: `ctx.fetch` (encoding, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings, redaction.
-- **M3 LLM**: LLM settings, `ctx.llm` (with json), daily token quota.
-- **M4 Finish**: run history (`runs` table, newest 50 scheduled runs per script, trial runs excluded) shown on the script page with per-run logs loaded on expand; deployment docs in the README (reverse proxy, `GOMEMLIMIT`, permissions, backups, restarts).
-
-## 17. Risks
+## 16. Risks
 
 | Risk | Mitigation |
 | --- | --- |
 | golua is alpha | `luaprobe` regression tests; `GOMEMLIMIT` backstop; strict allowlist; compile outside limits and recover panics |
 | Large host allocations escape VM memory accounting | `RequireBytes` for fetched bodies and built tables; input and output caps |
-| Several scripts fetching the same subscription | single user, low volume; coalescing is deferred |
+| Several scripts fetching the same subscription | single user, low volume; coalescing is not implemented |
 | Long trial runs hold an HTTP request open | single user; disconnect cancels; deadline bounds it |
 | Browserless loads redirects and subresources outside netguard | only the submitted target URL is checked; documented in the settings page |
 | A run that keeps failing keeps an old output online | the script list shows the failure prominently |

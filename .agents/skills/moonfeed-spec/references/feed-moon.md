@@ -1,6 +1,6 @@
 # Moonfeed Project Specification
 
-Nov 30, 2026 · @eterna suno (rewritten Dec 2, 2026: subscriptions are configuration only, scripts process several subscriptions per run and publish a complete feed, per-script cache; the previous per-feed job model is dropped and its code will be rewritten)
+Describes the implemented behavior. Business rules with acceptance scenarios are in [core.feature](core.feature); how things are built is in [design.md](design.md).
 
 ## 1. Overview
 
@@ -115,17 +115,17 @@ return {
 
 Ordinary failures of external functions return `nil, err`.
 
-| Function | Phase | Returns | Notes |
-| --- | --- | --- | --- |
-| `ctx.feeds()` | core | array | Selected subscriptions, fetched live on the first call and reused for the run; raises an error if any fetch fails |
-| `ctx.log(...)` | core | nothing | Shown in trial runs; real runs keep the latest run's lines and show them on the script page |
-| `ctx.now()` | core | integer | Current UTC milliseconds (injected clock) |
-| `ctx.hash(...)` | core | string | Lowercase hex SHA-256; arguments are strings or nil, framed like the fingerprint |
-| `ctx.cache(key, fn)` | core | value | See below |
-| `ctx.fetch(url, opts?)` | fetch | `{status, headers, body, url}` | opts: `method`, `headers`, `body`, `timeout`, `browser`. `browser = true` only uses Browserless. `url` is the final URL |
-| `ctx.extract(html, base_url)` | fetch | `{title, content, text, byline}` | Readability extraction without requests; `content` is sanitized HTML |
-| `ctx.html.select(html, css)` | fetch | element list | Each element: `text`, `html`, `attrs` |
-| `ctx.llm(prompt, opts?)` | LLM | string or table | opts: `system`, `model`, `max_tokens`, `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
+| Function | Returns | Notes |
+| --- | --- | --- |
+| `ctx.feeds()` | array | Selected subscriptions, fetched live on the first call and reused for the run; raises an error if any fetch fails |
+| `ctx.log(...)` | nothing | Shown in trial runs; real runs keep the latest run's lines and show them on the script page |
+| `ctx.now()` | integer | Current UTC milliseconds (injected clock) |
+| `ctx.hash(...)` | string | Lowercase hex SHA-256; arguments are strings or nil, framed like the fingerprint |
+| `ctx.cache(key, fn)` | value | See below |
+| `ctx.fetch(url, opts?)` | `{status, headers, body, url}` | opts: `method`, `headers`, `body`, `timeout`, `browser`. `browser = true` only uses Browserless. `url` is the final URL |
+| `ctx.extract(html, base_url)` | `{title, content, text, byline}` | Readability extraction without requests; `content` is sanitized HTML |
+| `ctx.html.select(html, css)` | element list | Each element: `text`, `html`, `attrs` |
+| `ctx.llm(prompt, opts?)` | string or table | opts: `system`, `model`, `max_tokens`, `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
 
 **`ctx.cache(key, fn)`**
 
@@ -154,13 +154,13 @@ Ordinary failures of external functions return `nil, err`.
 
 ## 8. Settings
 
-| Group | Items | Phase |
-| --- | --- | --- |
-| Global | concurrency, minimum and default script interval, default N, run deadline | core |
-| Fetching | User-Agent, timeout, response size limit | core |
-| Cache | entry size, entry count and total bytes per script | core |
-| Browserless | endpoint, token; empty means disabled | fetch |
-| LLM | base URL, API key, default model, timeout, daily token limit | LLM |
+| Group | Items |
+| --- | --- |
+| Global | concurrency, minimum and default script interval, default N, run deadline |
+| Fetching | User-Agent, timeout, response size limit |
+| Cache | entry size, entry count and total bytes per script |
+| Browserless | endpoint, token; empty means disabled |
+| LLM | base URL, API key, default model, timeout, daily token limit |
 
 The LLM client targets the OpenAI-compatible API without per-vendor adapters. Secrets are stored in plain text in the database; the database file has mode 0600, and the UI and logs only show masks.
 
@@ -173,23 +173,16 @@ The LLM client targets the OpenAI-compatible API without per-vendor adapters. Se
 - Data directory mode 0700, database files 0600. Credentials are hidden in logs, previews and errors.
 - Fail fast: database errors are not retried or worked around. Background work logs the error and exits the process; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
 
-## 10. Milestones
+## 10. Not implemented
 
-The existing implementation follows the previous model and is deleted and rewritten.
+These are deliberately absent; each row names the need that would justify it.
 
-1. **Core business**. Admin login, subscriptions, scripts with selection and interval, scheduler, live fetching, Lua sandbox (`ctx.feeds`, `ctx.log`, `ctx.now`, `ctx.hash`, `ctx.cache`), validation, rendering and output, script saving, trial runs, CodeMirror editor, injected function docs with a copy button, zh/en UI, status display. Acceptance: every core.feature scenario.
-2. **Fetch**. `ctx.fetch` (encoding conversion, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings.
-3. **LLM**. LLM settings, `ctx.llm` (including `json`), token usage tracking and the daily token limit.
-4. **Finish**. Run history (the newest 50 scheduled runs per script with status, times, item count, error and logs, on the script page; trial runs are not recorded), deployment docs.
-
-## 11. Deferred / to consider later
-
-| Feature | When it may be needed |
+| Feature | Would be needed when |
 | --- | --- |
 | Coalescing concurrent fetches of the same URL | Several scripts share a subscription and upstreams rate-limit |
 | Conditional requests (ETag / Last-Modified) | Full fetches cost too much bandwidth |
 | Output authentication (token in URL or Basic auth) | Output URLs must be public |
-| Time-based statistics on the home page (runs in the last 24 h, success rate) | Run history exists (M4); add when wanted |
+| Time-based statistics on the home page (runs in the last 24 h, success rate) | Trends across runs matter more than the per-script history |
 | `ctx.json`, `ctx.re`, `ctx.text`, `ctx.url`, `ctx.time`, `markdown(html)` | Specific scripts need them |
 | Upstream author, categories, enclosures in the input | Scripts need them; enclosures would allow podcast output |
 | Script version history, "Generate script with LLM" | Comparing or rolling back scripts; editor assistance |

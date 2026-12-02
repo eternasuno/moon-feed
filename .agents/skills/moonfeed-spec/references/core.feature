@@ -1,4 +1,4 @@
-# Moonfeed core business rules (core phase)
+# Moonfeed core business rules
 #
 # Glossary
 #   Subscription: reusable configuration of an upstream RSS/Atom feed: name, URL and N. Items are never stored.
@@ -13,7 +13,8 @@
 #   Output: the RSS rendered from the latest successful run of a script
 #   Time: integer UTC milliseconds everywhere in Lua
 #
-# Not in the core phase: ctx.fetch / ctx.extract / ctx.html.select / ctx.llm, output authentication
+# Not covered here (see feed-moon.md and design.md): ctx.fetch / ctx.extract / ctx.html.select / ctx.llm,
+# settings, run history. Output authentication does not exist.
 
 Feature: Moonfeed core business
 
