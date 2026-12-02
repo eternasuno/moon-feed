@@ -47,6 +47,7 @@ internal/model/        Feed and Item input types shared by upstream, sandbox and
 internal/scriptdocs/   embedded Markdown for LLM-facing script docs
 internal/settings/     settings model, defaults, validation, atomic snapshot, redaction
 internal/upstream/     fetch one subscription, parse RSS/Atom, first N, fingerprints, dedupe
+internal/webfetch/     ctx.fetch: direct requests through netguard, Browserless rendering, UTF-8 conversion
 internal/luavalue/     Lua <-> Go value conversion and the cache JSON codec
 internal/sandbox/      golua runtime: allowlisted environment, limits, ctx table, entry chunk, error classification
 internal/rss/          return value validation, HTML sanitizing, RSS 2.0 rendering
@@ -65,7 +66,7 @@ Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the la
 
 1. foundation: `apperr`, `clock`, `config`, `ids`, `fingerprint`, `model`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
 2. `settings`, `luavalue`
-3. `upstream`, `sandbox`, `rss`, `catalog`, `cache`, `llm`
+3. `upstream`, `webfetch`, `sandbox`, `rss`, `catalog`, `cache`, `llm`
 4. `runner`
 5. `scheduler`
 6. `httpapi`, wired by `cmd/moonfeed`
@@ -135,7 +136,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Run the chunk once; its first return value is the result. A missing return or a non-table is an invalid return value.
 - Saving a script only compiles it (no execution).
 - Resource limit errors are rewritten as "CPU step limit exceeded / memory limit exceeded / run deadline exceeded".
-- Errors and logs pass through `settings.Redactor` and are capped at 4 KiB per error.
+- The runner passes errors and logs through `Settings.Redact` (configured secrets become `[redacted]`); errors are capped at 4 KiB.
 
 ### 7.3 Limits
 
@@ -156,11 +157,12 @@ type Host interface {
     Cache(ctx context.Context, key string, compute func() (luavalue.Value, error)) (luavalue.Value, error)
     Log(line string)
     Now() int64
-    // fetch phase: Fetch, Extract, Select; LLM phase: LLM
+    Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) // implemented by webfetch
+    // LLM phase: LLM
 }
 ```
 
-`ctx.hash` is implemented inside `sandbox` with `fingerprint`; it needs no host.
+`ctx.hash`, `ctx.extract` and `ctx.html.select` are pure and implemented inside `sandbox`; they need no host.
 
 ## 8. Values and cache
 
@@ -237,7 +239,13 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `ctx.now()` | `Clock.Now()` in UTC milliseconds |
 | `ctx.log(...)` | `tostring` each argument, join with spaces |
 
-**Fetch phase** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`): the previous rules stay: methods GET/POST/HEAD, at most 5 redirects each checked by netguard, textual bodies converted to UTF-8, non-2xx returned normally, Browserless via `POST {endpoint}/content` only when configured (the target URL must be http(s) and pass the netguard check when submitted; redirects and subresources loaded inside Browserless are outside Moonfeed's control); `extract` uses readeck/go-readability with sanitized `content`; `select` uses goquery with at most 1000 elements. No per-run call limit; the run deadline bounds them.
+**Fetch phase** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`):
+
+- `ctx.fetch`: options `method` (GET/POST/HEAD), `headers` (string map; the settings User-Agent unless overridden), `body`, `timeout` (positive seconds, default `fetch_timeout_sec`, always within the run deadline), `browser`; unknown options or wrong types raise. At most 5 redirects, each checked by netguard; the body is capped at `max_body_bytes` (exceeding returns `nil, err`); non-2xx is returned normally; `headers` are lowercase names with repeated values joined by `, `. Textual bodies (`text/*`, JSON, XML, JavaScript; sniffed when the type is missing) are converted to UTF-8 with `x/net/html/charset` (header, BOM, HTML meta); other bodies stay raw.
+- `browser = true`: GET without a body only; `nil, "browserless not configured"` without an endpoint. The target host is resolved and checked against the netguard deny list (skipped with `ALLOW_PRIVATE_NETWORK`), then `POST {endpoint}/content` with `{url, setExtraHTTPHeaders}` and `Authorization: Bearer <token>` (keeps the token out of URLs and errors). A non-2xx from Browserless is `nil, err`; `status` and `url` come from `X-Response-Code` / `X-Response-URL`, `headers` holds only `content-type`. Redirects and subresources loaded inside Browserless are outside Moonfeed's control.
+- `ctx.extract(html, base_url)`: readeck/go-readability; `content` sanitized with the bluemonday UGC policy, `text` trimmed, `title`/`byline` nil when empty; `nil, "no readable content found"` without an article.
+- `ctx.html.select(html, css)`: cascadia compile (invalid selector is `nil, err`) and goquery; at most 1000 elements, each `{text, html (inner), attrs}`.
+- No per-run call limit; the run deadline bounds them.
 
 **LLM phase** (`ctx.llm`):
 
@@ -283,7 +291,7 @@ Errors use `{ "error": { "code": "validation", "message": "...", "field": "url" 
 
 ### 13.3 Settings
 
-Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token means unchanged and an empty string means cleared. The settings service keeps an atomic snapshot.
+Masks show only the last 4 characters (`••••abcd`; secrets of 8 characters or fewer show only `••••`). In `PUT`, an omitted or `null` key/token means unchanged and an empty string means cleared. The settings service keeps an atomic snapshot.
 
 | Group | Key | Default | Validation |
 | --- | --- | --- | --- |
@@ -297,7 +305,7 @@ Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token 
 | | `fetch_timeout_sec` | 30 | 1–300 |
 | | `max_body_bytes` | 5 MiB | 64 KiB–50 MiB |
 | Cache | `max_entry_bytes` / `max_entries` / `max_total_bytes` | 1 MiB / 10,000 / 100 MiB | positive |
-| Browserless (fetch phase) | `endpoint` / `token` | empty | URL / — |
+| Browserless (fetch phase) | `endpoint` / `token` | empty | http(s) URL without query or fragment / no control characters |
 | LLM (LLM phase) | `base_url` / `api_key` / `model` | empty | URL / — / — |
 | | `llm_timeout_sec` | 120 | 5–600 |
 | | `default_max_tokens` / `max_tokens_cap` | 1024 / 8192 | 1–65536, default ≤ cap |
@@ -349,7 +357,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Store | cascades, cache quota, mark and sweep, finalize after the script was deleted leaves no rows, restart recovery | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
 | Scenarios | every core.feature scenario, including scheduling, publication and cache sweep | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
-| Host functions (later phases) | fetch, Browserless, LLM, daily quota | fake `http.RoundTripper` |
+| Host functions | fetch, Browserless, encoding (`webfetch`); extract, select (`sandbox`); LLM, daily quota (M3) | fake `http.RoundTripper`; IP-literal targets, no DNS |
 | Frontend | lint, `tsc`, login, script list, script page and trial UI, subscriptions, settings, preferences | Vitest + happy-dom |
 
 ### 15.2 End-to-end tests (`devenv --profile e2e shell -- e2e`)

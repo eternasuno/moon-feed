@@ -65,6 +65,8 @@ export const makeSettings = (): Settings => ({
   cache_max_entry_bytes: 1024 * 1024,
   cache_max_entries: 10_000,
   cache_max_total_bytes: 100 * 1024 * 1024,
+  browserless_endpoint: '',
+  browserless_token: '',
 });
 
 export const deferred = <T>() => {

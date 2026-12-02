@@ -17,7 +17,32 @@ Each element has `id` (subscription ID), `url` (subscription URL), `title`, `lin
 
 Cache writes happen during a scheduled run. A successful run removes entries it did not use. Failed runs keep their writes and remove nothing. Saving new code retains the cache. Deleting the script removes it. A trial for an existing script can read its cache and memoize eligible misses for that trial only. Trials never write or mark entries or update the published feed.
 
-Direct fetching, HTML extraction and selection, and LLM calls are not available yet.
+LLM calls are not available yet.
+
+## Web pages
+
+These functions return `nil, err` (a string) for ordinary failures such as network errors, blocked addresses, timeouts, oversized responses or unparseable input; check the second value. Wrong argument types or invalid options raise an error.
+
+- `ctx.fetch(url, opts?)` requests an absolute `http` or `https` URL and returns `{status, headers, body, url}`. `status` is an integer; non-2xx responses are returned normally. `headers` maps lowercase names to values, with repeated headers joined by `, `. `url` is the final URL after at most 5 redirects. Textual bodies (`text/*`, JSON, XML, JavaScript) are converted to UTF-8 from the declared or detected encoding, such as Shift_JIS, EUC-JP or GBK; other bodies are returned as raw bytes. Options: `method` (`"GET"`, `"POST"` or `"HEAD"`; default `"GET"`), `headers` (string keys and values; the configured User-Agent is sent unless you set one), `body` (string), `timeout` (positive seconds; default the fetch timeout setting, always bounded by the run deadline), and `browser` (boolean). Private, loopback and link-local addresses are rejected, including after redirects. The response size limit setting applies.
+- With `browser = true` the page is rendered by the configured Browserless service, so JavaScript-built content is available. Only `GET` without a body is supported; `headers` are sent by the browser. `body` is the rendered HTML, `status` and `url` are the target page's, and `headers` contains only `content-type`. Without a configured service it returns `nil, "browserless not configured"`. Browser rendering is slower; use it only for pages that need it.
+- `ctx.extract(html, base_url)` finds the main article with Readability, without making requests, and returns `{title, byline, content, text}`. `content` is sanitized HTML with links and images resolved against `base_url`; `text` is plain text. `title` and `byline` are `nil` when not found. It returns `nil, "no readable content found"` for pages without an article.
+- `ctx.html.select(html, selector)` returns an array of the elements matching a CSS selector, in document order and at most 1000. Each element has `text` (its text content), `html` (its inner HTML) and `attrs` (a table of attribute names to values). An invalid selector returns `nil, err`.
+
+Cache fetched pages with `ctx.cache` so each item is fetched once instead of on every run:
+
+```lua
+local function full_text(link)
+  return ctx.cache(ctx.hash("article", link), function()
+    local page, err = ctx.fetch(link)
+    if not page then ctx.log("fetch failed", link, err) return nil end
+    if page.status ~= 200 then return nil end
+    local article = ctx.extract(page.body, page.url)
+    return article and article.content
+  end)
+end
+```
+
+A `nil` result is not cached, so a failed fetch is retried in the next run.
 
 ## Return value
 

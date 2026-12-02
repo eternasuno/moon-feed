@@ -86,6 +86,14 @@ export type Settings = {
   cache_max_entry_bytes: number;
   cache_max_entries: number;
   cache_max_total_bytes: number;
+  browserless_endpoint: string;
+  /** Masked; empty when no token is set. */
+  browserless_token: string;
+};
+
+/** A null token keeps the stored one; an empty string clears it. */
+export type SettingsUpdate = Omit<Settings, 'browserless_token'> & {
+  browserless_token: string | null;
 };
 
 export type ErrorResponse = {

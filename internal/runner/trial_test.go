@@ -59,6 +59,36 @@ func TestTrialPreviewsDraftWithoutChangingStoredState(t *testing.T) {
 	}
 }
 
+type webFunc func(context.Context, model.FetchRequest) (model.FetchResponse, error)
+
+func (f webFunc) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
+	return f(ctx, req)
+}
+
+func TestTrialFetchesPagesAndRedactsSecrets(t *testing.T) {
+	r, _, claim := fixture(t)
+	cfg := r.Settings.Get()
+	cfg.BrowserlessToken = "tok-secret"
+	if err := r.Settings.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	r.Web = webFunc(func(_ context.Context, req model.FetchRequest) (model.FetchResponse, error) {
+		return model.FetchResponse{Status: 200, URL: req.URL, Body: "page body"}, nil
+	})
+	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: `
+		local page = ctx.fetch("https://example.test/page")
+		ctx.log(page.body, "tok-secret")
+		error("failed with tok-secret", 0)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.OK || res.Error != "failed with [redacted]" || len(res.Logs) != 1 || res.Logs[0] != "page body [redacted]" {
+		t.Fatalf("trial result = %+v", res)
+	}
+}
+
 func TestTrialRendersDescriptionThatShrinksDuringSanitization(t *testing.T) {
 	r, _, claim := fixture(t)
 	cfg := r.Settings.Get()

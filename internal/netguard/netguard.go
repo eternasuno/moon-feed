@@ -2,6 +2,7 @@
 package netguard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -44,6 +45,35 @@ func IsForbidden(ip netip.Addr) bool {
 	return false
 }
 
+// CheckHost resolves host and rejects it when any of its addresses is forbidden.
+// It protects requests that a third party makes on Moonfeed's behalf.
+func CheckHost(ctx context.Context, host string) error {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return checkAddr(ip)
+	}
+
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return fmt.Errorf("resolve %s: %w", host, err)
+	}
+
+	for _, ip := range ips {
+		if err := checkAddr(ip); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func checkAddr(ip netip.Addr) error {
+	if IsForbidden(ip) {
+		return fmt.Errorf("%w: %s", ErrForbiddenAddress, ip)
+	}
+
+	return nil
+}
+
 // NewClient constructs a direct HTTP client with the egress and redirect policies.
 func NewClient(allowPrivate bool) *http.Client {
 	dialer := newDialer(allowPrivate)
@@ -72,11 +102,7 @@ func checkDialAddress(_ string, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("parse dial address: %w", err)
 	}
 
-	if IsForbidden(endpoint.Addr()) {
-		return fmt.Errorf("%w: %s", ErrForbiddenAddress, endpoint.Addr())
-	}
-
-	return nil
+	return checkAddr(endpoint.Addr())
 }
 
 func checkRedirect(req *http.Request, via []*http.Request) error {

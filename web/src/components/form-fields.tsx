@@ -53,9 +53,10 @@ const describedBy = (props: FieldBase, id: string) => {
 export const TextField = (
   props: FieldBase & {
     value: string;
-    type?: 'text' | 'url';
+    type?: 'text' | 'url' | 'password';
     required?: boolean;
     placeholder?: string;
+    autocomplete?: string;
   }
 ) => {
   const id = createUniqueId();
@@ -70,6 +71,7 @@ export const TextField = (
         defaultValue={props.value}
         required={props.required}
         placeholder={props.placeholder}
+        autocomplete={props.autocomplete}
         aria-invalid={props.error ? 'true' : undefined}
         aria-describedby={describedBy(props, id)}
       />

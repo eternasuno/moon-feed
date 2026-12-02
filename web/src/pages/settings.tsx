@@ -1,7 +1,11 @@
 import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, Show } from 'solid-js';
 import { updateSettings } from '../api/client';
-import type { Settings } from '../api/types';
+import type { Settings, SettingsUpdate } from '../api/types';
+import {
+  BrowserlessSection,
+  readBrowserlessToken,
+} from '../components/browserless-settings';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import {
   fieldError,
@@ -40,7 +44,7 @@ const LoadedSettings = () => {
 
 const mib = 1024 * 1024;
 
-const readSettings = (data: FormData): Settings => ({
+const readSettings = (data: FormData): SettingsUpdate => ({
   concurrency: Number(data.get('concurrency')),
   min_interval_min: Number(data.get('min_interval_min')),
   default_interval_min: Number(data.get('default_interval_min')),
@@ -54,6 +58,8 @@ const readSettings = (data: FormData): Settings => ({
   cache_max_entry_bytes: Number(data.get('cache_max_entry_bytes')),
   cache_max_entries: Number(data.get('cache_max_entries')),
   cache_max_total_bytes: Number(data.get('cache_max_total_bytes')),
+  browserless_endpoint: String(data.get('browserless_endpoint')).trim(),
+  browserless_token: readBrowserlessToken(data),
 });
 
 const useSettingsSave = () => {
@@ -120,6 +126,7 @@ const SettingsForm = (props: { initial: Settings }) => {
               <GlobalSection settings={values} error={form.error()} />
               <FetchSection settings={values} error={form.error()} />
               <CacheSection settings={values} error={form.error()} />
+              <BrowserlessSection settings={values} error={form.error()} />
             </>
           )}
         </Show>
@@ -138,7 +145,9 @@ const SettingsForm = (props: { initial: Settings }) => {
 
 type SectionProps = { settings: Settings; error: unknown };
 
-type NumericSetting = Exclude<keyof Settings, 'user_agent'>;
+type NumericSetting = {
+  [Key in keyof Settings]: Settings[Key] extends number ? Key : never;
+}[keyof Settings];
 
 const SettingNumber = (
   props: SectionProps & {

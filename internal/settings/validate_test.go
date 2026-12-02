@@ -63,6 +63,13 @@ func TestValidate(t *testing.T) {
 		{"user agent with tab", func(v *settings.Settings) { v.UserAgent = "Moonfeed\t1.0" }, ""},
 		{"nonempty user agent", func(v *settings.Settings) { v.UserAgent = " custom " }, ""},
 		{"first violation", func(v *settings.Settings) { *v = settings.Settings{} }, "concurrency"},
+		{"browserless endpoint http", func(v *settings.Settings) { v.BrowserlessEndpoint = "http://chrome:3000" }, ""},
+		{"browserless endpoint https path", func(v *settings.Settings) { v.BrowserlessEndpoint = "https://b.example/v2" }, ""},
+		{"browserless endpoint relative", func(v *settings.Settings) { v.BrowserlessEndpoint = "chrome:3000" }, "browserless_endpoint"},
+		{"browserless endpoint ftp", func(v *settings.Settings) { v.BrowserlessEndpoint = "ftp://b.example" }, "browserless_endpoint"},
+		{"browserless endpoint query", func(v *settings.Settings) { v.BrowserlessEndpoint = "https://b.example?token=x" }, "browserless_endpoint"},
+		{"browserless token", func(v *settings.Settings) { v.BrowserlessToken = "abc-123" }, ""},
+		{"browserless token with newline", func(v *settings.Settings) { v.BrowserlessToken = "abc\n123" }, "browserless_token"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

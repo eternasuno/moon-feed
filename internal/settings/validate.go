@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -55,7 +56,25 @@ func (s Settings) Validate() error {
 		return &ValidationError{"cache_max_total_bytes", "must be positive"}
 	}
 
+	return s.validateBrowserless()
+}
+
+func (s Settings) validateBrowserless() error {
+	switch {
+	case s.BrowserlessEndpoint != "" && !isServiceURL(s.BrowserlessEndpoint):
+		return &ValidationError{"browserless_endpoint", "must be an http or https URL without query or fragment"}
+	case strings.ContainsFunc(s.BrowserlessToken, invalidHeaderChar):
+		return &ValidationError{"browserless_token", "must not contain control characters other than tab"}
+	}
+
 	return nil
+}
+
+func isServiceURL(raw string) bool {
+	u, err := url.Parse(raw)
+
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" &&
+		u.RawQuery == "" && u.Fragment == ""
 }
 
 func invalidHeaderChar(r rune) bool {

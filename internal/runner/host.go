@@ -8,12 +8,14 @@ import (
 	"sync/atomic"
 
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/settings"
 	"golang.org/x/sync/errgroup"
 )
 
 type scriptHost struct {
 	runner                       *Runner
 	claim                        Claim
+	secrets                      settings.Settings
 	maxInputBytes, maxEntryBytes int
 	touched                      map[string]struct{}
 	memo                         map[string][]byte
@@ -86,6 +88,10 @@ func textBytes(fields ...*string) int64 {
 	return size
 }
 
+func (h *scriptHost) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
+	return h.runner.Web.Fetch(ctx, req)
+}
+
 func (h *scriptHost) CacheGet(ctx context.Context, key string) ([]byte, bool, error) {
 	if data, found := h.memo[key]; found {
 		return data, true, nil
@@ -135,7 +141,7 @@ func (h *scriptHost) recordDBError(ctx context.Context, err error) {
 }
 
 func (h *scriptHost) Log(line string) {
-	h.logs = append(h.logs, line)
+	h.logs = append(h.logs, h.secrets.Redact(line))
 }
 
 func (h *scriptHost) Now() int64 {

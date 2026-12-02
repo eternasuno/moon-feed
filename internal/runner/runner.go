@@ -21,6 +21,11 @@ type Fetcher interface {
 	Fetch(ctx context.Context, sub model.Subscription) (model.Feed, error)
 }
 
+// WebFetcher performs ctx.fetch requests.
+type WebFetcher interface {
+	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
+}
+
 // Claim is the configuration snapshot for a single scheduled run.
 type Claim struct {
 	ScriptID, RunID, Code string
@@ -34,6 +39,7 @@ type Runner struct {
 	NewID    ids.NewID
 	Settings *settings.Service
 	Fetcher  Fetcher
+	Web      WebFetcher
 	Cache    *cache.Store
 	Gate     *Gate
 	AppURL   string
@@ -68,6 +74,7 @@ type execution struct {
 
 func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (result execution) {
 	cfg := r.Settings.Get()
+	host.secrets = cfg
 	host.maxInputBytes = cfg.MaxInputBytes
 	host.maxEntryBytes = cfg.CacheMaxEntryBytes
 	limit := time.Duration(cfg.RunDeadlineSec) * time.Second
@@ -93,7 +100,7 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (re
 	limits.MaxOutputBytes = cfg.MaxOutputBytes
 	run := sandbox.Run(timedCtx, code, host, limits)
 	if run.Err != nil {
-		return execution{err: run.Err}
+		return execution{err: errors.New(cfg.Redact(run.Err.Error()))}
 	}
 
 	return r.render(host.claim.ScriptID, run.Value, cfg.MaxOutputBytes)

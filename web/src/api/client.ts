@@ -1,4 +1,4 @@
-import type { Settings } from './types';
+import type { Settings, SettingsUpdate } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -114,7 +114,10 @@ export const getSession = (signal?: AbortSignal) =>
 export const getSettings = (signal?: AbortSignal) =>
   request<Settings>('/api/settings', { signal });
 
-export const updateSettings = (settings: Settings, signal?: AbortSignal) =>
+export const updateSettings = (
+  settings: SettingsUpdate,
+  signal?: AbortSignal
+) =>
   request<Settings>('/api/settings', {
     method: 'PUT',
     body: JSON.stringify(settings),

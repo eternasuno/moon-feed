@@ -222,7 +222,7 @@ func TestTrialWireContract(t *testing.T) {
 func TestSettingsAndScriptDocs(t *testing.T) {
 	f := newRouteFixture(t, nil)
 	prefs := f.request(t, "GET", "/api/settings", "", http.StatusOK)
-	assertJSON(t, prefs, `{"concurrency":2,"min_interval_min":15,"default_interval_min":60,"default_max_items":20,"run_deadline_sec":600,"max_input_bytes":33554432,"max_output_bytes":8388608,"user_agent":"Moonfeed/test","fetch_timeout_sec":30,"max_body_bytes":5242880,"cache_max_entry_bytes":1048576,"cache_max_entries":10000,"cache_max_total_bytes":104857600}`)
+	assertJSON(t, prefs, defaultSettingsJSON)
 	changed := strings.Replace(prefs.Body.String(), `"concurrency":2`, `"concurrency":3`, 1)
 	updated := f.request(t, "PUT", "/api/settings", changed, http.StatusOK)
 	assertJSON(t, updated, changed)
@@ -233,5 +233,25 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 	docs := f.request(t, "GET", "/api/script-docs", "", http.StatusOK)
 	if docs.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || !strings.Contains(docs.Body.String(), "ctx.hash(feed.id, item.id)") {
 		t.Fatalf("unexpected script docs response: %v", docs.Header())
+	}
+}
+
+const defaultSettingsJSON = `{"concurrency":2,"min_interval_min":15,"default_interval_min":60,"default_max_items":20,"run_deadline_sec":600,"max_input_bytes":33554432,"max_output_bytes":8388608,"user_agent":"Moonfeed/test","fetch_timeout_sec":30,"max_body_bytes":5242880,"cache_max_entry_bytes":1048576,"cache_max_entries":10000,"cache_max_total_bytes":104857600,"browserless_endpoint":"","browserless_token":""}`
+
+func TestSettingsMaskAndKeepBrowserlessToken(t *testing.T) {
+	f := newRouteFixture(t, nil)
+	withToken := func(token string) string {
+		return strings.Replace(defaultSettingsJSON, `"browserless_token":""`, `"browserless_token":`+token, 1)
+	}
+	masked := withToken(`"••••abcd"`)
+	steps := []struct{ name, body, want string }{
+		{"set", withToken(`"secret-token-abcd"`), masked},
+		{"null keeps", withToken(`null`), masked},
+		{"omitted keeps", strings.Replace(defaultSettingsJSON, `,"browserless_token":""`, "", 1), masked},
+		{"empty clears", defaultSettingsJSON, defaultSettingsJSON},
+	}
+	for _, step := range steps {
+		assertJSON(t, f.request(t, "PUT", "/api/settings", step.body, http.StatusOK), step.want)
+		assertJSON(t, f.request(t, "GET", "/api/settings", "", http.StatusOK), step.want)
 	}
 }

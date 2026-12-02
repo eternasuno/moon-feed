@@ -41,14 +41,18 @@ func environment(r *lua.Runtime) *lua.Table {
 }
 
 func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
-	ctx := r.NewTable()
+	ctx, html := r.NewTable(), r.NewTable()
 	lua.SolemnlyDeclareCompliance(safeFlags,
 		r.SetEnvGoFunc(ctx, "feeds", run.luaFeeds, 0, false),
 		r.SetEnvGoFunc(ctx, "cache", run.luaCache, 2, false),
 		r.SetEnvGoFunc(ctx, "hash", luaHash, 0, true),
 		r.SetEnvGoFunc(ctx, "now", run.luaNow, 0, false),
 		r.SetEnvGoFunc(ctx, "log", run.luaLog, 0, true),
+		r.SetEnvGoFunc(ctx, "fetch", run.luaFetch, 2, false),
+		r.SetEnvGoFunc(ctx, "extract", luaExtract, 2, false),
+		r.SetEnvGoFunc(html, "select", luaSelect, 2, false),
 	)
+	r.SetEnv(ctx, "html", lua.TableValue(html))
 
 	return ctx
 }

@@ -1,7 +1,7 @@
 // Package settings holds the global settings model and its service.
 package settings
 
-// Settings holds the scheduling, fetching, and cache configuration.
+// Settings holds the scheduling, fetching, cache and Browserless configuration.
 type Settings struct {
 	Concurrency        int    `json:"concurrency"`
 	MinIntervalMin     int    `json:"min_interval_min"`
@@ -16,4 +16,7 @@ type Settings struct {
 	CacheMaxEntryBytes int    `json:"cache_max_entry_bytes"`
 	CacheMaxEntries    int    `json:"cache_max_entries"`
 	CacheMaxTotalBytes int    `json:"cache_max_total_bytes"`
+
+	BrowserlessEndpoint string `json:"browserless_endpoint"`
+	BrowserlessToken    string `json:"browserless_token"`
 }

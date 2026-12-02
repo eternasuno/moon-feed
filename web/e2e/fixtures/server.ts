@@ -33,6 +33,22 @@ const atom = `<?xml version="1.0"?>
   </entry>
 </feed>`;
 
+// 月の記事 encoded as Shift_JIS; the page declares its charset only in a meta tag.
+const sjisTitle = Buffer.from('8c8e82cc8b4c8e96', 'hex');
+const paragraph =
+  'The moon rises over the quiet harbour and the fishermen return with their nets. ' +
+  'Every evening the light changes slowly across the water, painting the boats silver.';
+const article = Buffer.concat([
+  Buffer.from('<html><head><meta charset="shift_jis"><title>'),
+  sjisTitle,
+  Buffer.from('</title></head><body><article><h1>'),
+  sjisTitle,
+  Buffer.from(
+    `</h1><p>${paragraph.repeat(3)}</p><p>${paragraph.repeat(3)}</p>`
+  ),
+  Buffer.from('</article></body></html>'),
+]);
+
 const server = createServer((request, response) => {
   switch (request.url) {
     case '/rss.xml':
@@ -42,6 +58,10 @@ const server = createServer((request, response) => {
     case '/atom.xml':
       response.writeHead(200, { 'Content-Type': 'application/atom+xml' });
       response.end(atom);
+      break;
+    case '/article.html':
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(article);
       break;
     case '/unavailable.xml':
       response.writeHead(503).end();

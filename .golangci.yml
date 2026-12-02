@@ -95,6 +95,7 @@ linters:
           list-mode: lax
           files:
             - "**/internal/upstream/*.go"
+            - "**/internal/webfetch/*.go"
             - "**/internal/sandbox/*.go"
             - "**/internal/rss/*.go"
             - "**/internal/catalog/*.go"

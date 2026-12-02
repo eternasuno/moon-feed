@@ -25,12 +25,17 @@ type fakeHost struct {
 	logs      []string
 	now       int64
 	panicNow  bool
+	fetch     func(context.Context, model.FetchRequest) (model.FetchResponse, error)
 }
 
 func (h *fakeHost) Feeds(context.Context) ([]model.Feed, error) {
 	h.feedCalls++
 
 	return h.feeds, h.feedErr
+}
+
+func (h *fakeHost) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
+	return h.fetch(ctx, req)
 }
 
 func (h *fakeHost) CacheGet(_ context.Context, key string) ([]byte, bool, error) {

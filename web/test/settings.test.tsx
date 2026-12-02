@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { ApiError, getSettings, updateSettings } from '../src/api/client';
-import type { Settings } from '../src/api/types';
+import type { Settings, SettingsUpdate } from '../src/api/types';
 import { deferred, makeSettings } from './fixtures';
 import { renderApp } from './render';
 
@@ -77,11 +77,62 @@ test('saves all settings and displays the server response', async () => {
   );
 });
 
-const submittedSettings: Settings = {
+const submittedSettings: SettingsUpdate = {
   ...makeSettings(),
   concurrency: 3,
   user_agent: 'Moonfeed/custom',
+  browserless_token: null,
 };
+
+test('sets the Browserless endpoint and token', async () => {
+  vi.mocked(updateSettings).mockResolvedValue({
+    ...makeSettings(),
+    browserless_endpoint: 'https://chrome.example',
+    browserless_token: '••••3456',
+  });
+  const { user } = renderApp('/settings');
+  const endpoint = await screen.findByRole('textbox', { name: 'Endpoint' });
+  expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
+    'Not set.'
+  );
+  expect(
+    screen.queryByRole('checkbox', { name: 'Clear the saved token' })
+  ).not.toBeInTheDocument();
+
+  await user.type(endpoint, ' https://chrome.example ');
+  await user.type(screen.getByLabelText('Token'), 'token-123456');
+  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
+    ...makeSettings(),
+    browserless_endpoint: 'https://chrome.example',
+    browserless_token: 'token-123456',
+  });
+  expect(screen.getByLabelText('Token')).toHaveValue('');
+  expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
+    'Set (••••3456); leave empty to keep it.'
+  );
+});
+
+test('clears a saved Browserless token', async () => {
+  vi.mocked(getSettings).mockResolvedValue({
+    ...makeSettings(),
+    browserless_token: '••••3456',
+  });
+  vi.mocked(updateSettings).mockResolvedValue(makeSettings());
+  const { user } = renderApp('/settings');
+  await user.click(
+    await screen.findByRole('checkbox', { name: 'Clear the saved token' })
+  );
+  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
+    ...makeSettings(),
+    browserless_token: '',
+  });
+});
 
 test('clears the field validation error after input', async () => {
   vi.mocked(updateSettings).mockRejectedValue(

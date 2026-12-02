@@ -59,6 +59,16 @@ func TestCheckDialAddress(t *testing.T) {
 	}
 }
 
+func TestCheckHostLiteral(t *testing.T) {
+	if err := CheckHost(t.Context(), "2606:4700::1"); err != nil {
+		t.Errorf("public literal error = %v, want nil", err)
+	}
+
+	if err := CheckHost(t.Context(), "10.0.0.1"); !errors.Is(err, ErrForbiddenAddress) {
+		t.Errorf("private literal error = %v, want ErrForbiddenAddress", err)
+	}
+}
+
 func TestNewDialer(t *testing.T) {
 	control := newDialer(false).Control
 	if control == nil {
