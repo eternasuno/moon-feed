@@ -26,6 +26,17 @@ type WebFetcher interface {
 	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
 }
 
+// LanguageModel answers ctx.llm prompts and reports the tokens used.
+type LanguageModel interface {
+	Chat(ctx context.Context, req model.LLMRequest) (reply string, tokens int64, err error)
+}
+
+// TokenUsage tracks the shared daily token quota. Its errors are database errors.
+type TokenUsage interface {
+	Exceeded(ctx context.Context) (bool, error)
+	Add(ctx context.Context, tokens int64) error
+}
+
 // Claim is the configuration snapshot for a single scheduled run.
 type Claim struct {
 	ScriptID, RunID, Code string
@@ -40,6 +51,8 @@ type Runner struct {
 	Settings *settings.Service
 	Fetcher  Fetcher
 	Web      WebFetcher
+	LLM      LanguageModel
+	Usage    TokenUsage
 	Cache    *cache.Store
 	Gate     *Gate
 	AppURL   string

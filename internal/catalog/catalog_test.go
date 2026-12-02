@@ -117,8 +117,19 @@ func TestStats(t *testing.T) {
 	exec(t, svc, `UPDATE scripts SET last_status = 'failed', last_finished_at = ?,
 		next_run_at = NULL, last_started_at = ? WHERE id = ?`, now, now, retrying)
 	exec(t, svc, `UPDATE scripts SET next_run_at = NULL WHERE name = 'NULL schedule without a start'`)
+	today := clock.Now().UTC()
+	exec(t, svc, `INSERT INTO llm_usage (id, day, tokens) VALUES ('u1', ?, 120), ('u2', ?, 999)`,
+		today.Format(time.DateOnly), today.AddDate(0, 0, -1).Format(time.DateOnly))
+	cfg := svc.Settings.Get()
+	cfg.LLMDailyTokenLimit = 5000
+	if err := svc.Settings.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
 
-	want := catalog.Stats{Scripts: catalog.ScriptCounts{Total: 5, Succeeded: 1, Failed: 1}, Subscriptions: 2, Running: 2}
+	want := catalog.Stats{
+		Scripts: catalog.ScriptCounts{Total: 5, Succeeded: 1, Failed: 1}, Subscriptions: 2, Running: 2,
+		LLM: catalog.LLMUsage{TokensToday: 120, DailyLimit: 5000},
+	}
 	if got := stats(svc.Stats(t.Context())); got != want {
 		t.Errorf("stats = %+v, want %+v", got, want)
 	}

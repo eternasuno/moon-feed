@@ -26,8 +26,8 @@ func TestRedact(t *testing.T) {
 		t.Errorf("Redact without secrets = %q, want unchanged", got)
 	}
 
-	v.BrowserlessToken = "tok-1"
-	if got := v.Redact("a tok-1 b tok-1"); got != "a [redacted] b [redacted]" {
-		t.Errorf("Redact() = %q, want both occurrences redacted", got)
+	v.BrowserlessToken, v.LLMAPIKey = "tok-1", "key-2"
+	if got := v.Redact("a tok-1 b tok-1 c key-2"); got != "a [redacted] b [redacted] c [redacted]" {
+		t.Errorf("Redact() = %q, want every secret occurrence redacted", got)
 	}
 }

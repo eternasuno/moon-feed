@@ -96,6 +96,7 @@ linters:
           files:
             - "**/internal/upstream/*.go"
             - "**/internal/webfetch/*.go"
+            - "**/internal/llm/*.go"
             - "**/internal/sandbox/*.go"
             - "**/internal/rss/*.go"
             - "**/internal/catalog/*.go"

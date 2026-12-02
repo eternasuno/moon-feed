@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
 import { list, stats } from '../src/api/scripts';
-import { makeScript, now } from './fixtures';
+import { makeScript, makeStats, now } from './fixtures';
 import { renderApp } from './render';
 
 const failed = makeScript({
@@ -26,6 +26,7 @@ test('shows run counts and toggles the failed script filter', async () => {
     scripts: { total: 3, succeeded: 1, failed: 1 },
     subscriptions: 2,
     running: 1,
+    llm: { tokens_today: 0, daily_limit: 0 },
   });
   const { user } = renderApp('/');
   const statsPanel = within(
@@ -84,4 +85,15 @@ test('copies a script output URL and provides a new script link', async () => {
   expect(
     await screen.findByRole('heading', { name: 'New script' })
   ).toBeVisible();
+});
+
+test.each([
+  [{ tokens_today: 1234, daily_limit: 5000 }, '1,234 / 5,000'],
+  [{ tokens_today: 0, daily_limit: 0 }, '0 / unlimited'],
+])('shows LLM token usage %o', async (llm, text) => {
+  vi.mocked(stats).mockResolvedValue({ ...makeStats(), llm });
+  renderApp('/');
+  const label = await screen.findByText('LLM tokens today');
+
+  expect(label.parentElement).toHaveTextContent(text);
 });

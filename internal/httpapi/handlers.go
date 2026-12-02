@@ -13,16 +13,28 @@ import (
 type settingsView struct {
 	settings.Settings
 	BrowserlessToken string `json:"browserless_token"`
+	LLMAPIKey        string `json:"llm_api_key"`
 }
 
 // settingsInput keeps a secret when it is omitted or null; an empty string clears it.
 type settingsInput struct {
 	settings.Settings
 	BrowserlessToken *string `json:"browserless_token"`
+	LLMAPIKey        *string `json:"llm_api_key"`
 }
 
 func maskSettings(v settings.Settings) settingsView {
-	return settingsView{Settings: v, BrowserlessToken: settings.Mask(v.BrowserlessToken)}
+	return settingsView{
+		Settings: v, BrowserlessToken: settings.Mask(v.BrowserlessToken), LLMAPIKey: settings.Mask(v.LLMAPIKey),
+	}
+}
+
+func keepSecret(input *string, current string) string {
+	if input == nil {
+		return current
+	}
+
+	return *input
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
@@ -37,11 +49,9 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v := input.Settings
-	v.BrowserlessToken = s.Settings.Get().BrowserlessToken
-	if input.BrowserlessToken != nil {
-		v.BrowserlessToken = *input.BrowserlessToken
-	}
+	v, current := input.Settings, s.Settings.Get()
+	v.BrowserlessToken = keepSecret(input.BrowserlessToken, current.BrowserlessToken)
+	v.LLMAPIKey = keepSecret(input.LLMAPIKey, current.LLMAPIKey)
 
 	if err := s.Settings.Save(r.Context(), v); err != nil {
 		var validation *settings.ValidationError

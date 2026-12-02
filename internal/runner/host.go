@@ -92,6 +92,29 @@ func (h *scriptHost) Fetch(ctx context.Context, req model.FetchRequest) (model.F
 	return h.runner.Web.Fetch(ctx, req)
 }
 
+// LLM enforces the daily quota and records reported usage even when the reply is unusable.
+func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {
+	exceeded, err := h.runner.Usage.Exceeded(ctx)
+	if err != nil {
+		h.recordDBError(ctx, err)
+
+		return "", err
+	}
+
+	if exceeded {
+		return "", errors.New("daily token limit exceeded")
+	}
+
+	reply, tokens, err := h.runner.LLM.Chat(ctx, req)
+	if addErr := h.runner.Usage.Add(context.WithoutCancel(ctx), tokens); addErr != nil {
+		h.recordDBError(ctx, addErr)
+
+		return "", addErr
+	}
+
+	return reply, err
+}
+
 func (h *scriptHost) CacheGet(ctx context.Context, key string) ([]byte, bool, error) {
 	if data, found := h.memo[key]; found {
 		return data, true, nil

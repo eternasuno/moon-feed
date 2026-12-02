@@ -26,6 +26,7 @@ type fakeHost struct {
 	now       int64
 	panicNow  bool
 	fetch     func(context.Context, model.FetchRequest) (model.FetchResponse, error)
+	llm       func(context.Context, model.LLMRequest) (string, error)
 }
 
 func (h *fakeHost) Feeds(context.Context) ([]model.Feed, error) {
@@ -36,6 +37,10 @@ func (h *fakeHost) Feeds(context.Context) ([]model.Feed, error) {
 
 func (h *fakeHost) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
 	return h.fetch(ctx, req)
+}
+
+func (h *fakeHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {
+	return h.llm(ctx, req)
 }
 
 func (h *fakeHost) CacheGet(_ context.Context, key string) ([]byte, bool, error) {

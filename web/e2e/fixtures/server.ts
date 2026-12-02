@@ -1,4 +1,8 @@
-import { createServer } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import { fixturePort, fixtureURL, host } from '../env.ts';
 
 const rss = `<?xml version="1.0"?>
@@ -49,6 +53,32 @@ const article = Buffer.concat([
   Buffer.from('</article></body></html>'),
 ]);
 
+// A minimal OpenAI-compatible chat endpoint; each answer reports 15 tokens.
+const chat = (request: IncomingMessage, response: ServerResponse) => {
+  let body = '';
+  request.on('data', (chunk) => {
+    body += chunk;
+  });
+  request.on('end', () => {
+    if (request.headers.authorization !== 'Bearer e2e-key') {
+      response.writeHead(401).end();
+      return;
+    }
+
+    const json = JSON.parse(body).response_format?.type === 'json_object';
+    const content = json
+      ? '```json\n{"label": "positive"}\n```'
+      : 'fixture reply';
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        choices: [{ message: { role: 'assistant', content } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      })
+    );
+  });
+};
+
 const server = createServer((request, response) => {
   switch (request.url) {
     case '/rss.xml':
@@ -62,6 +92,9 @@ const server = createServer((request, response) => {
     case '/article.html':
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(article);
+      break;
+    case '/llm/chat/completions':
+      chat(request, response);
       break;
     case '/unavailable.xml':
       response.writeHead(503).end();

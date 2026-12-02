@@ -1,7 +1,7 @@
 // Package settings holds the global settings model and its service.
 package settings
 
-// Settings holds the scheduling, fetching, cache and Browserless configuration.
+// Settings holds the scheduling, fetching, cache, Browserless and LLM configuration.
 type Settings struct {
 	Concurrency        int    `json:"concurrency"`
 	MinIntervalMin     int    `json:"min_interval_min"`
@@ -19,4 +19,12 @@ type Settings struct {
 
 	BrowserlessEndpoint string `json:"browserless_endpoint"`
 	BrowserlessToken    string `json:"browserless_token"`
+
+	LLMBaseURL          string `json:"llm_base_url"`
+	LLMAPIKey           string `json:"llm_api_key"`
+	LLMModel            string `json:"llm_model"`
+	LLMTimeoutSec       int    `json:"llm_timeout_sec"`
+	LLMDefaultMaxTokens int    `json:"llm_default_max_tokens"`
+	LLMMaxTokensCap     int    `json:"llm_max_tokens_cap"`
+	LLMDailyTokenLimit  int64  `json:"llm_daily_token_limit"`
 }

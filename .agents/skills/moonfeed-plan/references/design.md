@@ -136,7 +136,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Run the chunk once; its first return value is the result. A missing return or a non-table is an invalid return value.
 - Saving a script only compiles it (no execution).
 - Resource limit errors are rewritten as "CPU step limit exceeded / memory limit exceeded / run deadline exceeded".
-- The runner passes errors and logs through `Settings.Redact` (configured secrets become `[redacted]`); errors are capped at 4 KiB.
+- The runner passes errors and logs through `Settings.Redact` (the Browserless token and LLM API key become `[redacted]`); errors are capped at 4 KiB.
 
 ### 7.3 Limits
 
@@ -158,7 +158,7 @@ type Host interface {
     Log(line string)
     Now() int64
     Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) // implemented by webfetch
-    // LLM phase: LLM
+    LLM(ctx context.Context, req model.LLMRequest) (string, error) // quota via llm.Usage, call via llm.Client
 }
 ```
 
@@ -247,11 +247,14 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 - `ctx.html.select(html, css)`: cascadia compile (invalid selector is `nil, err`) and goquery; at most 1000 elements, each `{text, html (inner), attrs}`.
 - No per-run call limit; the run deadline bounds them.
 
-**LLM phase** (`ctx.llm`):
+**LLM phase** (`ctx.llm`, package `llm`):
 
-- `nil, "llm not configured"` without base URL, key or model.
-- `POST {base}/chat/completions`; `messages = [system?, user]`; `max_tokens` from opts or the default, capped; `json = true` adds `response_format: {"type":"json_object"}` and parses the reply into a table after stripping code fences.
-- Daily quota: before the call, if `llm_usage.tokens` for today's UTC date ≥ `daily_token_limit` (0 = unlimited) return `nil, "daily token limit exceeded"`. After the call, add the reported `prompt_tokens + completion_tokens` with an upsert. Calls in flight are not counted against the check, so a day may overshoot. Usage is written in its own short transaction right after each call, in real and trial runs alike, regardless of whether the run later fails or publishes.
+- Options `system`, `model`, `max_tokens` (positive integer), `json`; unknown options or wrong types raise.
+- `nil, "llm not configured"` without base URL, key, or a model (from opts or settings).
+- `POST {base}/chat/completions` with a plain client and `Authorization: Bearer <key>`; `messages = [system?, user]`; `max_tokens` = opts value capped at `llm_max_tokens_cap`, else `llm_default_max_tokens`; timeout `llm_timeout_sec` within the run deadline; reply capped at 8 MiB. Non-2xx is `nil, "llm returned HTTP <code>[: <error.message>]"`.
+- `json = true` adds `response_format: {"type":"json_object"}`; the sandbox strips a code fence and decodes with the `luavalue` JSON codec (`nil, "invalid JSON reply: ..."` on failure).
+- Daily quota (`llm.Usage`, wired through the runner host so database errors stay fatal): before the call, if `llm_daily_token_limit > 0` and today's UTC tokens ≥ limit, return `nil, "daily token limit exceeded"`. After every answered call, add the reported `prompt_tokens + completion_tokens` with an upsert in its own short transaction on a non-cancelable context, in real and trial runs alike, even when the reply is unusable or the run later fails. Calls in flight are not counted against the check, so a day may overshoot.
+- `GET /api/stats` reports `llm: {tokens_today, daily_limit}`.
 
 **netguard**: `net.Dialer.Control` checks the dialed IP (covering redirects and DNS rebinding); rejects loopback, RFC 1918, `fc00::/7`, link-local, `100.64.0.0/10`, `0.0.0.0/8`, unspecified, multicast, broadcast, documentation ranges and IPv4-mapped forms; `Transport.Proxy = nil`; `ALLOW_PRIVATE_NETWORK=true` disables the deny list. Used by subscription fetches, the create-subscription check and `ctx.fetch`; the LLM and Browserless endpoints use a plain client.
 
@@ -306,10 +309,10 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | | `max_body_bytes` | 5 MiB | 64 KiB–50 MiB |
 | Cache | `max_entry_bytes` / `max_entries` / `max_total_bytes` | 1 MiB / 10,000 / 100 MiB | positive |
 | Browserless (fetch phase) | `endpoint` / `token` | empty | http(s) URL without query or fragment / no control characters |
-| LLM (LLM phase) | `base_url` / `api_key` / `model` | empty | URL / — / — |
+| LLM (LLM phase) | `llm_base_url` / `llm_api_key` / `llm_model` | empty | http(s) URL / no control characters / — |
 | | `llm_timeout_sec` | 120 | 5–600 |
-| | `default_max_tokens` / `max_tokens_cap` | 1024 / 8192 | 1–65536, default ≤ cap |
-| | `daily_token_limit` | 0 (unlimited) | ≥ 0 |
+| | `llm_default_max_tokens` / `llm_max_tokens_cap` | 1024 / 8192 | 1–65536, default ≤ cap |
+| | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
 
 ## 14. Frontend (web/)
 

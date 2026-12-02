@@ -18,6 +18,7 @@ func TestLoadInsertsDefaults(t *testing.T) {
 		RunDeadlineSec: 600, MaxInputBytes: 32 << 20, MaxOutputBytes: 8 << 20,
 		UserAgent: "Moonfeed/1.2.3", FetchTimeoutSec: 30, MaxBodyBytes: 5 << 20,
 		CacheMaxEntryBytes: 1 << 20, CacheMaxEntries: 10_000, CacheMaxTotalBytes: 100 << 20,
+		LLMTimeoutSec: 120, LLMDefaultMaxTokens: 1024, LLMMaxTokensCap: 8192,
 	}
 	assertSettings(t, svc.Get(), want)
 	assertStoredSettings(t, readSettingsRows(t, db), want)

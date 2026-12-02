@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/clock"
@@ -34,6 +35,13 @@ type Stats struct {
 	Scripts       ScriptCounts `json:"scripts"`
 	Subscriptions int          `json:"subscriptions"`
 	Running       int          `json:"running"`
+	LLM           LLMUsage     `json:"llm"`
+}
+
+// LLMUsage is today's token usage (UTC) and the daily limit; a zero limit means unlimited.
+type LLMUsage struct {
+	TokensToday int64 `json:"tokens_today"`
+	DailyLimit  int64 `json:"daily_limit"`
 }
 
 type ScriptCounts struct {
@@ -49,12 +57,15 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 		COUNT(*) FILTER (WHERE last_status = 'succeeded'),
 		COUNT(*) FILTER (WHERE last_status = 'failed' AND next_run_at IS NOT NULL),
 		(SELECT COUNT(*) FROM subscriptions),
-		COUNT(*) FILTER (WHERE next_run_at IS NULL AND last_started_at IS NOT NULL)
-		FROM scripts`).Scan(&stats.Scripts.Total, &stats.Scripts.Succeeded,
-		&stats.Scripts.Failed, &stats.Subscriptions, &stats.Running)
+		COUNT(*) FILTER (WHERE next_run_at IS NULL AND last_started_at IS NOT NULL),
+		COALESCE((SELECT tokens FROM llm_usage WHERE day = ?), 0)
+		FROM scripts`, s.Clock.Now().UTC().Format(time.DateOnly)).Scan(&stats.Scripts.Total, &stats.Scripts.Succeeded,
+		&stats.Scripts.Failed, &stats.Subscriptions, &stats.Running, &stats.LLM.TokensToday)
 	if err != nil {
 		return Stats{}, fmt.Errorf("read catalog stats: %w", err)
 	}
+
+	stats.LLM.DailyLimit = s.Settings.Get().LLMDailyTokenLimit
 
 	return stats, nil
 }

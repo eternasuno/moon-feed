@@ -167,7 +167,7 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 	assertJSON(t, saved, summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id, "", http.StatusOK), summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", "/api/scripts", "", http.StatusOK), `[`+summary+`}]`)
-	assertJSON(t, f.request(t, "GET", "/api/stats", "", http.StatusOK), `{"scripts":{"total":1,"succeeded":0,"failed":0},"subscriptions":0,"running":0}`)
+	assertJSON(t, f.request(t, "GET", "/api/stats", "", http.StatusOK), `{"scripts":{"total":1,"succeeded":0,"failed":0},"subscriptions":0,"running":0,"llm":{"tokens_today":0,"daily_limit":0}}`)
 
 	assertRSS(t, f, id, path)
 	f.request(t, "DELETE", "/api/scripts/"+id, "", http.StatusNoContent)
@@ -236,22 +236,27 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 	}
 }
 
-const defaultSettingsJSON = `{"concurrency":2,"min_interval_min":15,"default_interval_min":60,"default_max_items":20,"run_deadline_sec":600,"max_input_bytes":33554432,"max_output_bytes":8388608,"user_agent":"Moonfeed/test","fetch_timeout_sec":30,"max_body_bytes":5242880,"cache_max_entry_bytes":1048576,"cache_max_entries":10000,"cache_max_total_bytes":104857600,"browserless_endpoint":"","browserless_token":""}`
+const defaultSettingsJSON = `{"concurrency":2,"min_interval_min":15,"default_interval_min":60,"default_max_items":20,"run_deadline_sec":600,"max_input_bytes":33554432,"max_output_bytes":8388608,"user_agent":"Moonfeed/test","fetch_timeout_sec":30,"max_body_bytes":5242880,"cache_max_entry_bytes":1048576,"cache_max_entries":10000,"cache_max_total_bytes":104857600,"browserless_endpoint":"","browserless_token":"","llm_base_url":"","llm_api_key":"","llm_model":"","llm_timeout_sec":120,"llm_default_max_tokens":1024,"llm_max_tokens_cap":8192,"llm_daily_token_limit":0}`
 
-func TestSettingsMaskAndKeepBrowserlessToken(t *testing.T) {
-	f := newRouteFixture(t, nil)
-	withToken := func(token string) string {
-		return strings.Replace(defaultSettingsJSON, `"browserless_token":""`, `"browserless_token":`+token, 1)
-	}
-	masked := withToken(`"••••abcd"`)
-	steps := []struct{ name, body, want string }{
-		{"set", withToken(`"secret-token-abcd"`), masked},
-		{"null keeps", withToken(`null`), masked},
-		{"omitted keeps", strings.Replace(defaultSettingsJSON, `,"browserless_token":""`, "", 1), masked},
-		{"empty clears", defaultSettingsJSON, defaultSettingsJSON},
-	}
-	for _, step := range steps {
-		assertJSON(t, f.request(t, "PUT", "/api/settings", step.body, http.StatusOK), step.want)
-		assertJSON(t, f.request(t, "GET", "/api/settings", "", http.StatusOK), step.want)
+func TestSettingsMaskAndKeepSecrets(t *testing.T) {
+	for _, field := range []string{"browserless_token", "llm_api_key"} {
+		t.Run(field, func(t *testing.T) {
+			f := newRouteFixture(t, nil)
+			empty := `"` + field + `":""`
+			withSecret := func(secret string) string {
+				return strings.Replace(defaultSettingsJSON, empty, `"`+field+`":`+secret, 1)
+			}
+			masked := withSecret(`"••••abcd"`)
+			steps := []struct{ body, want string }{
+				{withSecret(`"secret-token-abcd"`), masked},
+				{withSecret(`null`), masked},
+				{strings.Replace(defaultSettingsJSON, ","+empty, "", 1), masked},
+				{defaultSettingsJSON, defaultSettingsJSON},
+			}
+			for _, step := range steps {
+				assertJSON(t, f.request(t, "PUT", "/api/settings", step.body, http.StatusOK), step.want)
+				assertJSON(t, f.request(t, "GET", "/api/settings", "", http.StatusOK), step.want)
+			}
+		})
 	}
 }

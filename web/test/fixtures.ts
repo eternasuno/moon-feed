@@ -49,6 +49,7 @@ export const makeStats = (): Stats => ({
   scripts: { total: 0, succeeded: 0, failed: 0 },
   subscriptions: 0,
   running: 0,
+  llm: { tokens_today: 0, daily_limit: 0 },
 });
 
 export const makeSettings = (): Settings => ({
@@ -67,6 +68,13 @@ export const makeSettings = (): Settings => ({
   cache_max_total_bytes: 100 * 1024 * 1024,
   browserless_endpoint: '',
   browserless_token: '',
+  llm_base_url: '',
+  llm_api_key: '',
+  llm_model: '',
+  llm_timeout_sec: 120,
+  llm_default_max_tokens: 1024,
+  llm_max_tokens_cap: 8192,
+  llm_daily_token_limit: 0,
 });
 
 export const deferred = <T>() => {

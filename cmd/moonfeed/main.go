@@ -20,6 +20,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/config"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
 	"github.com/eternasuno/moon-feed/internal/ids"
+	"github.com/eternasuno/moon-feed/internal/llm"
 	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
@@ -89,9 +90,9 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 
 	direct := netguard.NewClient(cfg.AllowPrivate)
 	fetcher := &upstream.Fetcher{Client: direct, Settings: prefs}
-	pages := &webfetch.Client{
-		Direct: direct, Browserless: &http.Client{}, Settings: prefs, AllowPrivate: cfg.AllowPrivate,
-	}
+	plain := &http.Client{}
+	pages := &webfetch.Client{Direct: direct, Browserless: plain, Settings: prefs, AllowPrivate: cfg.AllowPrivate}
+	usage := &llm.Usage{DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs}
 	catalog := &catalog.Service{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Compiler: scriptCompiler{}, Checker: fetcher,
 	}
@@ -99,6 +100,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	gate := runner.NewGate(prefs.Get().Concurrency)
 	runs := &runner.Runner{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Fetcher: fetcher, Web: pages, Cache: caches,
+		LLM: &llm.Client{HTTP: plain, Settings: prefs}, Usage: usage,
 		Gate: gate, AppURL: cfg.AppURL.String(),
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate}

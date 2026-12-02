@@ -33,6 +33,13 @@ type FetchResponse struct {
 	URL     string
 }
 
+// LLMRequest is a validated ctx.llm call. Empty Model and zero MaxTokens use the settings defaults.
+type LLMRequest struct {
+	Prompt, System, Model string
+	MaxTokens             int
+	JSON                  bool
+}
+
 // Item has a fingerprint ID and an optional publication time in UTC Unix milliseconds.
 type Item struct {
 	ID                                string

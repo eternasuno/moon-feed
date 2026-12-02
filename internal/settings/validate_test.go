@@ -70,6 +70,21 @@ func TestValidate(t *testing.T) {
 		{"browserless endpoint query", func(v *settings.Settings) { v.BrowserlessEndpoint = "https://b.example?token=x" }, "browserless_endpoint"},
 		{"browserless token", func(v *settings.Settings) { v.BrowserlessToken = "abc-123" }, ""},
 		{"browserless token with newline", func(v *settings.Settings) { v.BrowserlessToken = "abc\n123" }, "browserless_token"},
+		{"llm base url", func(v *settings.Settings) { v.LLMBaseURL = "https://api.example/v1" }, ""},
+		{"llm base url relative", func(v *settings.Settings) { v.LLMBaseURL = "api/v1" }, "llm_base_url"},
+		{"llm api key with newline", func(v *settings.Settings) { v.LLMAPIKey = "k\n" }, "llm_api_key"},
+		{"llm_timeout_sec below minimum", func(v *settings.Settings) { v.LLMTimeoutSec = 4 }, "llm_timeout_sec"},
+		{"llm_timeout_sec minimum", func(v *settings.Settings) { v.LLMTimeoutSec = 5 }, ""},
+		{"llm_timeout_sec maximum", func(v *settings.Settings) { v.LLMTimeoutSec = 600 }, ""},
+		{"llm_timeout_sec above maximum", func(v *settings.Settings) { v.LLMTimeoutSec = 601 }, "llm_timeout_sec"},
+		{"llm cap below minimum", func(v *settings.Settings) { v.LLMMaxTokensCap, v.LLMDefaultMaxTokens = 0, 0 }, "llm_max_tokens_cap"},
+		{"llm cap maximum", func(v *settings.Settings) { v.LLMMaxTokensCap = 65536 }, ""},
+		{"llm cap above maximum", func(v *settings.Settings) { v.LLMMaxTokensCap = 65537 }, "llm_max_tokens_cap"},
+		{"llm default equals cap", func(v *settings.Settings) { v.LLMDefaultMaxTokens = 8192 }, ""},
+		{"llm default above cap", func(v *settings.Settings) { v.LLMDefaultMaxTokens = 8193 }, "llm_default_max_tokens"},
+		{"llm default below minimum", func(v *settings.Settings) { v.LLMDefaultMaxTokens = 0 }, "llm_default_max_tokens"},
+		{"llm daily limit unlimited", func(v *settings.Settings) { v.LLMDailyTokenLimit = 0 }, ""},
+		{"llm daily limit negative", func(v *settings.Settings) { v.LLMDailyTokenLimit = -1 }, "llm_daily_token_limit"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

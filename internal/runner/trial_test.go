@@ -3,10 +3,12 @@ package runner_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/eternasuno/moon-feed/internal/apperr"
+	"github.com/eternasuno/moon-feed/internal/llm"
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/runner"
 )
@@ -86,6 +88,46 @@ func TestTrialFetchesPagesAndRedactsSecrets(t *testing.T) {
 
 	if res.OK || res.Error != "failed with [redacted]" || len(res.Logs) != 1 || res.Logs[0] != "page body [redacted]" {
 		t.Fatalf("trial result = %+v", res)
+	}
+}
+
+type chatFunc func(context.Context, model.LLMRequest) (string, int64, error)
+
+func (f chatFunc) Chat(ctx context.Context, req model.LLMRequest) (string, int64, error) {
+	return f(ctx, req)
+}
+
+func TestTrialEnforcesAndRecordsDailyTokens(t *testing.T) {
+	r, _, claim := fixture(t)
+	cfg := r.Settings.Get()
+	cfg.LLMDailyTokenLimit = 45
+	if err := r.Settings.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	usage := &llm.Usage{DB: r.DB, Clock: r.Clock, NewID: r.NewID, Settings: r.Settings}
+	r.Usage = usage
+	r.LLM = chatFunc(func(_ context.Context, req model.LLMRequest) (string, int64, error) {
+		if req.Prompt == "broken" {
+			return "", 5, errors.New("llm returned no choices")
+		}
+
+		return "reply", 20, nil
+	})
+	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: `
+		for _, prompt in ipairs({"a", "broken", "b", "c"}) do ctx.log(ctx.llm(prompt)) end
+		return {title="t", link="", description="", items={}}`})
+	if err != nil || !res.OK {
+		t.Fatalf("trial = %+v, error = %v", res, err)
+	}
+
+	want := []string{"reply", "nil llm returned no choices", "reply", "nil daily token limit exceeded"}
+	if !reflect.DeepEqual(res.Logs, want) {
+		t.Errorf("logs = %q, want %q", res.Logs, want)
+	}
+
+	if tokens, err := usage.Today(t.Context()); err != nil || tokens != 45 {
+		t.Errorf("recorded tokens = %d, %v; want 45", tokens, err)
 	}
 }
 

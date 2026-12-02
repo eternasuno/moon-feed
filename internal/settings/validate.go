@@ -56,7 +56,11 @@ func (s Settings) Validate() error {
 		return &ValidationError{"cache_max_total_bytes", "must be positive"}
 	}
 
-	return s.validateBrowserless()
+	if err := s.validateBrowserless(); err != nil {
+		return err
+	}
+
+	return s.validateLLM()
 }
 
 func (s Settings) validateBrowserless() error {
@@ -65,6 +69,25 @@ func (s Settings) validateBrowserless() error {
 		return &ValidationError{"browserless_endpoint", "must be an http or https URL without query or fragment"}
 	case strings.ContainsFunc(s.BrowserlessToken, invalidHeaderChar):
 		return &ValidationError{"browserless_token", "must not contain control characters other than tab"}
+	}
+
+	return nil
+}
+
+func (s Settings) validateLLM() error {
+	switch {
+	case s.LLMBaseURL != "" && !isServiceURL(s.LLMBaseURL):
+		return &ValidationError{"llm_base_url", "must be an http or https URL without query or fragment"}
+	case strings.ContainsFunc(s.LLMAPIKey, invalidHeaderChar):
+		return &ValidationError{"llm_api_key", "must not contain control characters other than tab"}
+	case s.LLMTimeoutSec < 5 || s.LLMTimeoutSec > 600:
+		return &ValidationError{"llm_timeout_sec", "must be between 5 and 600 seconds"}
+	case s.LLMMaxTokensCap < 1 || s.LLMMaxTokensCap > 65536:
+		return &ValidationError{"llm_max_tokens_cap", "must be between 1 and 65536"}
+	case s.LLMDefaultMaxTokens < 1 || s.LLMDefaultMaxTokens > s.LLMMaxTokensCap:
+		return &ValidationError{"llm_default_max_tokens", "must be between 1 and the token cap"}
+	case s.LLMDailyTokenLimit < 0:
+		return &ValidationError{"llm_daily_token_limit", "must not be negative"}
 	}
 
 	return nil

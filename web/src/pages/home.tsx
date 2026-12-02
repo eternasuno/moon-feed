@@ -61,11 +61,11 @@ const HomeStats = (props: {
   failedOnly: boolean;
   onToggle: () => void;
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   return (
     <section
-      class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
+      class="grid gap-3 sm:grid-cols-3 xl:grid-cols-6"
       aria-label={t('home.stats')}
     >
       <Stat label={t('home.total')} count={props.counts.scripts.total} />
@@ -89,11 +89,20 @@ const HomeStats = (props: {
       </button>
       <Stat label={t('nav.subscriptions')} count={props.counts.subscriptions} />
       <Stat label={t('home.running')} count={props.counts.running} />
+      <Stat
+        label={t('home.llmTokens')}
+        count={t('home.llmUsage', {
+          used: props.counts.llm.tokens_today.toLocaleString(locale()),
+          limit: props.counts.llm.daily_limit
+            ? props.counts.llm.daily_limit.toLocaleString(locale())
+            : t('home.unlimited'),
+        })}
+      />
     </section>
   );
 };
 
-const Stat = (props: { label: string; count: number }) => (
+const Stat = (props: { label: string; count: number | string }) => (
   <dl class="stat min-w-0 gap-1 rounded-box border border-base-300 bg-base-100">
     <dt class="stat-title whitespace-normal">{props.label}</dt>
     <dd class="stat-value text-2xl">{props.count}</dd>

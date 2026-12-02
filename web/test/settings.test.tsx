@@ -82,6 +82,7 @@ const submittedSettings: SettingsUpdate = {
   concurrency: 3,
   user_agent: 'Moonfeed/custom',
   browserless_token: null,
+  llm_api_key: null,
 };
 
 test('sets the Browserless endpoint and token', async () => {
@@ -108,6 +109,7 @@ test('sets the Browserless endpoint and token', async () => {
     ...makeSettings(),
     browserless_endpoint: 'https://chrome.example',
     browserless_token: 'token-123456',
+    llm_api_key: null,
   });
   expect(screen.getByLabelText('Token')).toHaveValue('');
   expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
@@ -131,6 +133,7 @@ test('clears a saved Browserless token', async () => {
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
     ...makeSettings(),
     browserless_token: '',
+    llm_api_key: null,
   });
 });
 
@@ -187,7 +190,7 @@ test('disables the save button and fields while saving', async () => {
       ...screen.getAllByRole('spinbutton'),
       screen.getByRole('textbox', { name: 'User agent' }),
     ];
-    expect(fields).toHaveLength(13);
+    expect(fields).toHaveLength(17);
     for (const field of fields) {
       expect(field).toBeDisabled();
     }
@@ -215,4 +218,34 @@ test('settings shows a load failure and recovers on retry', async () => {
   ).toHaveValue('Moonfeed/test');
   expect(screen.queryByText('Could not load')).not.toBeInTheDocument();
   expect(getSettings).toHaveBeenCalledTimes(2);
+});
+
+test('saves LLM settings and keeps or clears the API key', async () => {
+  vi.mocked(getSettings).mockResolvedValue({
+    ...makeSettings(),
+    llm_api_key: '••••wxyz',
+  });
+  vi.mocked(updateSettings).mockResolvedValue(makeSettings());
+  const { user } = renderApp('/settings');
+  const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
+  expect(screen.getByLabelText('API key')).toHaveAccessibleDescription(
+    'Set (••••wxyz); leave empty to keep it.'
+  );
+
+  await user.type(baseURL, 'https://llm.example/v1');
+  await user.type(screen.getByRole('textbox', { name: 'Default model' }), 'm1');
+  const limit = screen.getByRole('spinbutton', { name: 'Daily token limit' });
+  await user.clear(limit);
+  await user.type(limit, '50000');
+  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
+    ...makeSettings(),
+    browserless_token: null,
+    llm_base_url: 'https://llm.example/v1',
+    llm_api_key: null,
+    llm_model: 'm1',
+    llm_daily_token_limit: 50000,
+  });
 });

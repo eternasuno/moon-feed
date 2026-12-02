@@ -44,6 +44,8 @@ export type Stats = {
   scripts: { total: number; succeeded: number; failed: number };
   subscriptions: number;
   running: number;
+  /** Today's tokens (UTC); a zero limit means unlimited. */
+  llm: { tokens_today: number; daily_limit: number };
 };
 
 export type TrialRequest = {
@@ -89,11 +91,24 @@ export type Settings = {
   browserless_endpoint: string;
   /** Masked; empty when no token is set. */
   browserless_token: string;
+  llm_base_url: string;
+  /** Masked; empty when no key is set. */
+  llm_api_key: string;
+  llm_model: string;
+  llm_timeout_sec: number;
+  llm_default_max_tokens: number;
+  llm_max_tokens_cap: number;
+  /** Zero means unlimited. */
+  llm_daily_token_limit: number;
 };
 
-/** A null token keeps the stored one; an empty string clears it. */
-export type SettingsUpdate = Omit<Settings, 'browserless_token'> & {
+/** A null secret keeps the stored one; an empty string clears it. */
+export type SettingsUpdate = Omit<
+  Settings,
+  'browserless_token' | 'llm_api_key'
+> & {
   browserless_token: string | null;
+  llm_api_key: string | null;
 };
 
 export type ErrorResponse = {

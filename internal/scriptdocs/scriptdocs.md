@@ -17,8 +17,6 @@ Each element has `id` (subscription ID), `url` (subscription URL), `title`, `lin
 
 Cache writes happen during a scheduled run. A successful run removes entries it did not use. Failed runs keep their writes and remove nothing. Saving new code retains the cache. Deleting the script removes it. A trial for an existing script can read its cache and memoize eligible misses for that trial only. Trials never write or mark entries or update the published feed.
 
-LLM calls are not available yet.
-
 ## Web pages
 
 These functions return `nil, err` (a string) for ordinary failures such as network errors, blocked addresses, timeouts, oversized responses or unparseable input; check the second value. Wrong argument types or invalid options raise an error.
@@ -43,6 +41,21 @@ end
 ```
 
 A `nil` result is not cached, so a failed fetch is retried in the next run.
+
+## Language model
+
+`ctx.llm(prompt, opts?)` sends `prompt` as the user message to the configured OpenAI-compatible chat API and returns the reply text. Options: `system` (string system message), `model` (string; default the configured model), `max_tokens` (positive integer; default the configured value, capped by the configured cap) and `json` (boolean). With `json = true` the API is asked for a JSON object and the reply is parsed into a Lua table (a surrounding Markdown code fence is removed first); JSON `null` becomes `nil`. Ordinary failures return `nil, err`: `"llm not configured"`, `"daily token limit exceeded"`, HTTP or network errors, timeouts, and replies that are not valid JSON when `json = true`. Wrong argument types or unknown options raise an error.
+
+All scripts and trial runs share one daily token limit that resets at 00:00 UTC. Every call that the API answers counts its reported prompt and completion tokens, even in trial runs and failed runs. Calls already in flight finish, so a day can slightly exceed the limit. Wrap calls in `ctx.cache` so each item is processed once:
+
+```lua
+local summary = ctx.cache(ctx.hash("summary", item.id), function()
+  local text, err = ctx.llm("Summarize in two sentences:\n" .. (item.content or item.description or ""),
+    {system = "You write concise English summaries.", max_tokens = 200})
+  if not text then ctx.log("llm failed", err) end
+  return text
+end)
+```
 
 ## Return value
 

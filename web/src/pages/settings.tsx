@@ -2,10 +2,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, Show } from 'solid-js';
 import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
-import {
-  BrowserlessSection,
-  readBrowserlessToken,
-} from '../components/browserless-settings';
+import { BrowserlessSection } from '../components/browserless-settings';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import {
   fieldError,
@@ -14,7 +11,10 @@ import {
   TextField,
 } from '../components/form-fields';
 import { Icon } from '../components/icons';
+import { LLMSection } from '../components/llm-settings';
 import { PageHeader, Section } from '../components/page-header';
+import { readSecret } from '../components/secret-field';
+import { type SectionProps, SettingNumber } from '../components/setting-number';
 import { useToast } from '../components/toast';
 import { formatBytes } from '../format';
 import { useI18n } from '../i18n';
@@ -59,7 +59,14 @@ const readSettings = (data: FormData): SettingsUpdate => ({
   cache_max_entries: Number(data.get('cache_max_entries')),
   cache_max_total_bytes: Number(data.get('cache_max_total_bytes')),
   browserless_endpoint: String(data.get('browserless_endpoint')).trim(),
-  browserless_token: readBrowserlessToken(data),
+  browserless_token: readSecret(data, 'browserless_token'),
+  llm_base_url: String(data.get('llm_base_url')).trim(),
+  llm_api_key: readSecret(data, 'llm_api_key'),
+  llm_model: String(data.get('llm_model')).trim(),
+  llm_timeout_sec: Number(data.get('llm_timeout_sec')),
+  llm_default_max_tokens: Number(data.get('llm_default_max_tokens')),
+  llm_max_tokens_cap: Number(data.get('llm_max_tokens_cap')),
+  llm_daily_token_limit: Number(data.get('llm_daily_token_limit')),
 });
 
 const useSettingsSave = () => {
@@ -127,6 +134,7 @@ const SettingsForm = (props: { initial: Settings }) => {
               <FetchSection settings={values} error={form.error()} />
               <CacheSection settings={values} error={form.error()} />
               <BrowserlessSection settings={values} error={form.error()} />
+              <LLMSection settings={values} error={form.error()} />
             </>
           )}
         </Show>
@@ -140,36 +148,6 @@ const SettingsForm = (props: { initial: Settings }) => {
         </button>
       </div>
     </form>
-  );
-};
-
-type SectionProps = { settings: Settings; error: unknown };
-
-type NumericSetting = {
-  [Key in keyof Settings]: Settings[Key] extends number ? Key : never;
-}[keyof Settings];
-
-const SettingNumber = (
-  props: SectionProps & {
-    name: NumericSetting;
-    unit: 'minutes' | 'seconds' | 'items' | 'bytes' | 'workers' | 'entries';
-    min: number;
-    max?: number;
-  }
-) => {
-  const { t } = useI18n();
-
-  return (
-    <NumberField
-      name={props.name}
-      label={t(`settings.${props.name}`)}
-      unit={t(`settings.unit.${props.unit}`)}
-      value={props.settings[props.name]}
-      min={props.min}
-      max={props.max}
-      required
-      error={fieldError(props.error, props.name)}
-    />
   );
 };
 

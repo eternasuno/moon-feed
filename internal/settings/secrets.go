@@ -19,9 +19,11 @@ func Mask(secret string) string {
 
 // Redact replaces every configured secret in text before it is shown or stored.
 func (s Settings) Redact(text string) string {
-	if s.BrowserlessToken == "" {
-		return text
+	for _, secret := range [...]string{s.BrowserlessToken, s.LLMAPIKey} {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, redacted)
+		}
 	}
 
-	return strings.ReplaceAll(text, s.BrowserlessToken, redacted)
+	return text
 }
