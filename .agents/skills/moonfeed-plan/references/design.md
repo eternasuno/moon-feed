@@ -108,6 +108,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 | `cache_entries` | `script_id` → scripts ON DELETE CASCADE, `key`, `value` (JSON), `size`, `last_run_id`, `created_at` | UNIQUE(`script_id`, `key`) |
 | `settings` | `key` UNIQUE, `value` (JSON) | One row per setting key |
 | `llm_usage` | `day` UNIQUE (`YYYY-MM-DD` UTC), `tokens` | LLM phase |
+| `runs` | `script_id` → scripts ON DELETE CASCADE, `started_at`, `finished_at`, `status`, `error`, `logs` (JSON), `item_count` (nullable) | M4 run history: the newest 50 scheduled runs per script; `id` is the claim's run id. Migration 002 |
 
 `last_status` is `succeeded` or `failed`; null before the first run. Configuration changes during a run are not detected: the run commits its own result and the next run uses the new configuration.
 
@@ -193,7 +194,7 @@ One function serves real runs and trial runs; mode decides publication.
 4. **Finalize** (real mode), one write transaction on a context independent of the run deadline:
    - Success: update the `scripts` row (`last_status = succeeded`, `last_success_at`, clear `last_error`, `last_logs`), upsert `outputs` with `INSERT ... SELECT ... FROM scripts WHERE id = ?`, `cache.MarkAndSweep`, then the common finish.
    - Failure (fetch, Lua, limits, validation, rendering): update `last_status = failed`, `last_error`, `last_logs`, then the common finish. Output and cache entries stay.
-   - Common finish: `last_finished_at = now`, `next_run_at = now + interval` (the interval read at this moment).
+   - Common finish: `last_finished_at = now`, `next_run_at = now + interval` (the interval read at this moment), then `runner.RecordRun`: insert the run (`INSERT ... SELECT ... FROM scripts`, so nothing for a deleted script; `item_count` only on success) and delete the script's runs beyond the newest 50 (ordered by `started_at, id`).
    - If the script was deleted during the run, every statement matches no row and the transaction writes nothing; no check is needed. A database error here is fatal (section 1).
 5. Shutdown cancels runs without finalizing them; startup recovery marks them failed.
 
@@ -224,7 +225,7 @@ Trial mode returns `{ok, error, logs, feed, xml, elapsed_ms}`. It never saves th
 - Creating a script sets `next_run_at = now`, so it runs at the next poll. Changing the interval of an idle script sets `next_run_at = max(now, last_finished_at + new interval)` (or `now` if it never finished); a running script picks up the new interval when it finishes.
 - One polling loop: every 5 minutes (a code constant, driven by `Clock`) it selects scripts with `next_run_at <= now` and starts each. A run may start up to one poll late; schedules are not exact.
 - Starting a due script: acquire a slot in the global gate (a semaphore of size `concurrency`, default 2, shared with trial runs; a changed size applies after restart), then one write transaction claims it with `UPDATE scripts SET next_run_at = NULL, last_started_at = now WHERE id = ? AND next_run_at <= now` and reads the code and selected subscriptions. If the update matches no row (deleted or edited meanwhile), release the slot and skip. Execution runs outside the transaction.
-- Restart recovery on startup: every script with `next_run_at IS NULL` was interrupted; write `last_status = failed`, `last_error = "interrupted by restart"`, and the common finish with `now` (section 9).
+- Restart recovery on startup, in one transaction: every script with `next_run_at IS NULL` (and a start) was interrupted; write `last_status = failed`, `last_error = "interrupted by restart"`, `last_logs = []`, the common finish with `now` (section 9), and a failed run record with a new id from `last_started_at` to `now`.
 - Graceful shutdown: stop starting runs, cancel the parent context, wait at most 10 seconds.
 
 ## 12. Injected functions
@@ -276,6 +277,7 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `GET/PATCH/DELETE /api/subscriptions/{id}` | Detail (with `used_by`); edit name, URL, `max_items` (URL change re-checks with one fetch); delete |
 | `GET /api/stats` | Home page counts: scripts total / succeeded / failed, subscriptions, running; today's LLM tokens and limit from M3 |
 | `GET /api/scripts`, `POST /api/scripts` | List (status, last run, last error, output URL); create |
+| `GET /api/scripts/{id}/runs`, `GET /api/scripts/{id}/runs/{run_id}` | Run history newest first (no logs; 404 for an unknown script); one run with `logs` |
 | `GET/PATCH/DELETE /api/scripts/{id}` | Detail with `last_logs`; edit name, code (compiled first; syntax errors return their line), interval, `subscription_ids`; delete |
 | `POST /api/trial {script_id?, code, subscription_ids}` | Trial run; `script_id` selects whose cache is read (none for an unsaved script) |
 | `GET/PUT /api/settings` | Settings (key and token masked) |
@@ -379,7 +381,7 @@ Every milestone ends with `devenv shell -- check` and `devenv shell -- tests` pa
 - **M1 Core business**: delete the previous implementation; config, clock, ids, store, netguard, fingerprint, settings, upstream, luavalue, sandbox (`ctx.feeds`, `ctx.cache`, `ctx.hash`, `ctx.now`, `ctx.log`), rss, catalog, cache, runner, scheduler, httpapi, script docs; frontend login, script list, script page, subscriptions, settings, zh/en; the e2e profile, Playwright setup and fixture server. Acceptance: every core.feature scenario in `internal/scenario` and the end-to-end journeys.
 - **M2 Fetch**: `ctx.fetch` (encoding, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings, redaction.
 - **M3 LLM**: LLM settings, `ctx.llm` (with json), daily token quota.
-- **M4 Finish**: run history and log page, deployment docs (reverse proxy, `GOMEMLIMIT`, permissions).
+- **M4 Finish**: run history (`runs` table, newest 50 scheduled runs per script, trial runs excluded) shown on the script page with per-run logs loaded on expand; deployment docs in the README (reverse proxy, `GOMEMLIMIT`, permissions, backups, restarts).
 
 ## 17. Risks
 

@@ -40,6 +40,7 @@ type TokenUsage interface {
 // Claim is the configuration snapshot for a single scheduled run.
 type Claim struct {
 	ScriptID, RunID, Code string
+	StartedAt             int64
 	Subscriptions         []model.Subscription
 }
 

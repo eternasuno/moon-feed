@@ -3,6 +3,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync"
 	"time"
@@ -22,18 +23,60 @@ type Scheduler struct {
 	Gate   *runner.Gate
 }
 
-// Recover finishes runs interrupted by a previous shutdown.
+const interruptedReason = "interrupted by restart"
+
+// Recover finishes runs interrupted by a previous shutdown and records them as failed.
 func (s *Scheduler) Recover(ctx context.Context) error {
-	now := s.Clock.Now().UnixMilli()
-	_, err := s.DB.Write.ExecContext(ctx, `UPDATE scripts SET last_status = ?, last_error = ?,
-		last_finished_at = ?, next_run_at = ? + interval_min * ?
-		WHERE next_run_at IS NULL AND last_started_at IS NOT NULL`,
-		"failed", "interrupted by restart", now, now, time.Minute.Milliseconds())
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		now := s.Clock.Now().UnixMilli()
+		interrupted, err := interruptedRuns(ctx, tx)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `UPDATE scripts SET last_status = ?, last_error = ?, last_logs = '[]',
+			last_finished_at = ?, next_run_at = ? + interval_min * ?
+			WHERE next_run_at IS NULL AND last_started_at IS NOT NULL`,
+			"failed", interruptedReason, now, now, time.Minute.Milliseconds())
+		if err != nil {
+			return err
+		}
+
+		for _, run := range interrupted {
+			run.ID, run.FinishedAt = s.Runner.NewID(), now
+			if err := runner.RecordRun(ctx, tx, run); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("recover interrupted scripts: %w", err)
 	}
 
 	return nil
+}
+
+func interruptedRuns(ctx context.Context, tx *sql.Tx) ([]runner.RunRecord, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, last_started_at FROM scripts
+		WHERE next_run_at IS NULL AND last_started_at IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var runs []runner.RunRecord
+	for rows.Next() {
+		run := runner.RunRecord{Status: "failed", Error: interruptedReason, Logs: "[]"}
+		if err := rows.Scan(&run.ScriptID, &run.StartedAt); err != nil {
+			return nil, err
+		}
+
+		runs = append(runs, run)
+	}
+
+	return runs, rows.Err()
 }
 
 // Run polls immediately, then every five minutes until shutdown or a database failure.

@@ -7,6 +7,7 @@ import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import { fieldError } from '../components/form-fields';
 import { highlightScriptError } from '../components/script/code-mirror';
 import { DeleteScript } from '../components/script/delete-script';
+import { RunHistory } from '../components/script/run-history';
 import { ScriptDocs } from '../components/script/script-docs';
 import { ScriptHeader } from '../components/script/script-header';
 import { ScriptSettings } from '../components/script/script-settings';
@@ -148,6 +149,9 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
         />
         <ScriptDocs />
       </div>
+      <Show when={workspace.saved()}>
+        {(script) => <RunHistory scriptId={script().id} />}
+      </Show>
     </div>
   );
 };

@@ -1,5 +1,7 @@
 import { request } from './client';
 import type {
+  RunDetail,
+  RunSummary,
   ScriptDetail,
   ScriptInput,
   ScriptPatch,
@@ -48,3 +50,11 @@ export const trial = (input: TrialRequest, signal?: AbortSignal) =>
 
 export const getScriptDocs = (signal?: AbortSignal) =>
   request<string>('/api/script-docs', { signal });
+
+export const listRuns = (id: string, signal?: AbortSignal) =>
+  request<Array<RunSummary>>(`${scriptPath(id)}/runs`, { signal });
+
+export const getRun = (id: string, runId: string, signal?: AbortSignal) =>
+  request<RunDetail>(`${scriptPath(id)}/runs/${encodeURIComponent(runId)}`, {
+    signal,
+  });

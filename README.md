@@ -1,6 +1,6 @@
 # Moonfeed
 
-Moonfeed is a self-hosted, single-user RSS post-processing service. Subscribe to upstream feeds, transform items with sandboxed Lua scripts, and publish the resulting RSS at `/feeds/<id>.xml`.
+Moonfeed is a self-hosted, single-user RSS post-processing service. Save upstream RSS/Atom feeds as subscriptions, write Lua scripts that read the selected subscriptions, fetch pages, extract articles or call an LLM, and publish each script's result as RSS at `/rss/<script-id>.xml`. Scripts run on an interval in a resource-limited sandbox; the editor documents every `ctx` function and can trial-run a draft without publishing.
 
 ## Run with Docker
 
@@ -11,6 +11,7 @@ docker run -d --name moonfeed -p 8080:8080 \
   -v moonfeed-data:/data \
   -e APP_PASSWORD -e SESSION_SECRET \
   -e APP_URL=http://localhost:8080 \
+  -e GOMEMLIMIT=256MiB --memory 384m \
   ghcr.io/eternasuno/moon-feed:latest
 ```
 
@@ -25,7 +26,81 @@ Open <http://localhost:8080> and sign in with `APP_PASSWORD`.
 | `SESSION_SECRET` | Required | Session signing key. Exactly 64 hexadecimal characters encoding 32 bytes. |
 | `PORT` | `8080` | HTTP listen port from 1 to 65535. |
 | `DATA_DIR` | `/data` in Docker, `.data` otherwise | Directory for the SQLite database. |
-| `ALLOW_PRIVATE_NETWORK` | `false` | Allow fetching feeds from private network addresses. |
+| `ALLOW_PRIVATE_NETWORK` | `false` | Allow subscriptions and `ctx.fetch` to reach private, loopback and link-local addresses. |
+| `GOMEMLIMIT` | unset | Go runtime soft memory limit; recommended, see below. |
+
+Everything else (concurrency, intervals, limits, cache sizes, Browserless and the LLM) is edited on the settings page and stored in the database.
+
+## Deployment
+
+### Memory
+
+Moonfeed idles at a few dozen MB. Script runs are bounded individually (VM memory, CPU steps, input, output and response sizes), but several concurrent runs with large pages can still add up. Set `GOMEMLIMIT` (for example `256MiB`) as a process-wide backstop and give the container a hard limit somewhat above it (for example `--memory 384m`). Lower the concurrency setting before raising the limits.
+
+### Reverse proxy
+
+Run Moonfeed behind a TLS-terminating reverse proxy and set `APP_URL` to the public origin, for example `https://feeds.example.com`. The origin matters:
+
+- Output URLs shown in the UI and the `atom:link` in each feed are built from it.
+- State-changing API requests must carry an `Origin` header equal to it, so the proxy must pass `Origin` through unchanged.
+- Session cookies are marked `Secure` when it uses `https`.
+
+Trial runs answer only when the script finishes, which can take up to the run deadline (10 minutes by default). Set the proxy's upstream read timeout at least that high, or trial runs of slow scripts fail at the proxy.
+
+Caddy:
+
+```caddyfile
+feeds.example.com {
+	reverse_proxy 127.0.0.1:8080 {
+		transport http {
+			read_timeout 11m
+		}
+	}
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name feeds.example.com;
+    # ssl_certificate ...;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_read_timeout 660s;
+    }
+}
+```
+
+`GET /healthz` returns `ok` without authentication for health checks.
+
+### Access control
+
+The web UI and `/api` require the admin password. Output feeds under `/rss/` are intentionally public so feed readers can fetch them; anyone who knows a script id can read its output. If outputs must stay private, serve Moonfeed only on a private network or VPN, or restrict `/rss/` at the proxy (for example with an IP allowlist or HTTP Basic auth that your feed reader supports).
+
+### Data and permissions
+
+All state lives in one SQLite database (with WAL files) in `DATA_DIR`. Moonfeed creates the directory with mode `0700` and the database files with mode `0600`, and runs with umask `077`. The container image runs as the unprivileged user `65532`; when bind-mounting a host directory instead of a named volume, create it owned by that user:
+
+```sh
+install -d -m 0700 -o 65532 -g 65532 /srv/moonfeed
+docker run ... -v /srv/moonfeed:/data ...
+```
+
+The database stores the Browserless token and the LLM API key in plain text; the UI and logs only show masks. Protect the data directory and its backups accordingly.
+
+Moonfeed locks the data directory, so a second process on the same directory refuses to start. To back up, stop the container and copy the directory, or use `sqlite3 moonfeed.db ".backup backup.db"` while it runs.
+
+### Failures and restarts
+
+Moonfeed fails fast on database errors: it logs the error and exits with a non-zero status. Run it under a restart policy (`--restart unless-stopped`, a systemd `Restart=on-failure` unit, or your orchestrator's equivalent). On startup, runs interrupted by a crash or shutdown are recorded as failed with "interrupted by restart" and scheduled again. On `SIGTERM` it stops starting runs and waits up to 10 seconds for HTTP requests and runs to stop; runs still in progress are recovered on the next start.
+
+### Outbound requests
+
+Subscription fetches and `ctx.fetch` refuse private, loopback, link-local and other non-public addresses, including after redirects and DNS changes. Set `ALLOW_PRIVATE_NETWORK=true` only when you trust every script and need to reach internal hosts. The Browserless endpoint and LLM base URL configured in settings are trusted and may be private; Moonfeed only checks the target URL it submits to Browserless, not the redirects or subresources the browser loads.
 
 ## Development
 

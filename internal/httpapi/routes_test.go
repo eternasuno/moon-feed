@@ -117,6 +117,7 @@ func TestAPIRoutesRequireSession(t *testing.T) {
 		{"GET", "/api/subscriptions/sub"}, {"PATCH", "/api/subscriptions/sub"}, {"DELETE", "/api/subscriptions/sub"},
 		{"GET", "/api/scripts"}, {"POST", "/api/scripts"},
 		{"GET", "/api/scripts/script"}, {"PATCH", "/api/scripts/script"}, {"DELETE", "/api/scripts/script"},
+		{"GET", "/api/scripts/script/runs"}, {"GET", "/api/scripts/script/runs/run"},
 		{"POST", "/api/trial"}, {"GET", "/api/settings"}, {"PUT", "/api/settings"},
 		{"GET", "/api/script-docs"}, {"GET", "/api/unknown"},
 	} {
@@ -168,6 +169,19 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id, "", http.StatusOK), summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", "/api/scripts", "", http.StatusOK), `[`+summary+`}]`)
 	assertJSON(t, f.request(t, "GET", "/api/stats", "", http.StatusOK), `{"scripts":{"total":1,"succeeded":0,"failed":0},"subscriptions":0,"running":0,"llm":{"tokens_today":0,"daily_limit":0}}`)
+
+	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id+"/runs", "", http.StatusOK), `[]`)
+	_, err := f.db.Write.ExecContext(t.Context(), `INSERT INTO runs (id, script_id, started_at, finished_at, status, error, logs, item_count)
+		VALUES ('run-1', ?, 1, 2, 'succeeded', '', '["line"]', 4)`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runJSON := `{"id":"run-1","started_at":1,"finished_at":2,"status":"succeeded","error":"","item_count":4`
+	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id+"/runs", "", http.StatusOK), `[`+runJSON+`}]`)
+	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id+"/runs/run-1", "", http.StatusOK), runJSON+`,"logs":["line"]}`)
+	f.request(t, "GET", "/api/scripts/"+id+"/runs/missing", "", http.StatusNotFound)
+	f.request(t, "GET", "/api/scripts/missing/runs", "", http.StatusNotFound)
 
 	assertRSS(t, f, id, path)
 	f.request(t, "DELETE", "/api/scripts/"+id, "", http.StatusNoContent)

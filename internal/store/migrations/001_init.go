@@ -78,6 +78,7 @@ CREATE TABLE llm_usage (
 func All() []*goose.Migration {
 	return []*goose.Migration{
 		goose.NewGoMigration(1, &goose.GoFunc{RunTx: initUp}, nil),
+		goose.NewGoMigration(2, &goose.GoFunc{RunTx: runsUp}, nil),
 	}
 }
 

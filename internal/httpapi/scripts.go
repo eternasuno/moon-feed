@@ -103,3 +103,25 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, stats)
 }
+
+func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
+	runs, err := s.Scripts.ListRuns(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeError(w, r, err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, runs)
+}
+
+func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
+	run, err := s.Scripts.GetRun(r.Context(), r.PathValue("id"), r.PathValue("run_id"))
+	if err != nil {
+		s.writeError(w, r, err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, run)
+}

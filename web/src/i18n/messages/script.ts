@@ -26,6 +26,11 @@ export const zh = {
   'script.xml': '原始 XML',
   'script.trialLogs': '试运行日志',
   'script.lastLogs': '最近一次正式运行日志',
+  'script.history': '运行历史',
+  'script.noRuns': '还没有正式运行记录。',
+  'script.runDuration': '耗时 {seconds} 秒',
+  'script.runItems': '{count} 个条目',
+  'script.runLogs': '本次运行日志',
   'script.noLogs': '没有日志',
 };
 
@@ -57,5 +62,10 @@ export const en = {
   'script.xml': 'Raw XML',
   'script.trialLogs': 'Trial logs',
   'script.lastLogs': 'Latest real-run logs',
+  'script.history': 'Run history',
+  'script.noRuns': 'No scheduled runs yet.',
+  'script.runDuration': 'took {seconds} s',
+  'script.runItems': '{count} items',
+  'script.runLogs': 'Run logs',
   'script.noLogs': 'No logs',
 } satisfies Record<keyof typeof zh, string>;

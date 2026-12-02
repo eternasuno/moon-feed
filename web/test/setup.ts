@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.mocked(scripts.getScriptDocs).mockResolvedValue('# Lua API');
   vi.mocked(scripts.list).mockResolvedValue([]);
   vi.mocked(scripts.stats).mockResolvedValue(makeStats());
+  vi.mocked(scripts.listRuns).mockResolvedValue([]);
   vi.mocked(subscriptions.list).mockResolvedValue([]);
   vi.mocked(getSession).mockResolvedValue({ authenticated: true });
   vi.mocked(getSettings).mockResolvedValue(makeSettings());

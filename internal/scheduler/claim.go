@@ -35,7 +35,7 @@ func (s *Scheduler) claim(ctx context.Context, id string) (*runner.Claim, error)
 	var claimed *runner.Claim
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		now := s.Clock.Now().UnixMilli()
-		claim := runner.Claim{ScriptID: id}
+		claim := runner.Claim{ScriptID: id, StartedAt: now}
 		err := tx.QueryRowContext(ctx, `UPDATE scripts SET next_run_at = NULL, last_started_at = ?
 			WHERE id = ? AND next_run_at <= ? RETURNING code`, now, id, now).Scan(&claim.Code)
 		if errors.Is(err, sql.ErrNoRows) {

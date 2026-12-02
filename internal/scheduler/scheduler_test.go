@@ -117,6 +117,16 @@ func TestRecoverFinishesOnlyInterruptedRuns(t *testing.T) {
 	if !got.finished.Valid || got.finished.Int64 != now.UnixMilli() || !got.next.Valid || got.next.Int64 != now.Add(30*time.Minute).UnixMilli() || got.status.String != "failed" || got.reason != "interrupted by restart" {
 		t.Fatalf("recovered state = %+v", got)
 	}
+
+	var scriptID, status, reason, logs string
+	var started, finished int64
+	var items sql.NullInt64
+	err := s.DB.Read.QueryRowContext(t.Context(), `SELECT script_id, started_at, finished_at, status, error, logs, item_count
+		FROM runs`).Scan(&scriptID, &started, &finished, &status, &reason, &logs, &items)
+	if err != nil || scriptID != interrupted || started != due || finished != now.UnixMilli() ||
+		status != "failed" || reason != "interrupted by restart" || logs != "[]" || items.Valid {
+		t.Fatalf("recorded run = %s %d %d %s %q %s %v, error %v", scriptID, started, finished, status, reason, logs, items, err)
+	}
 }
 
 func start(t *testing.T, s *scheduler.Scheduler) (context.CancelFunc, <-chan error) {

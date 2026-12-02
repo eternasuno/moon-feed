@@ -180,7 +180,7 @@ The existing implementation follows the previous model and is deleted and rewrit
 1. **Core business**. Admin login, subscriptions, scripts with selection and interval, scheduler, live fetching, Lua sandbox (`ctx.feeds`, `ctx.log`, `ctx.now`, `ctx.hash`, `ctx.cache`), validation, rendering and output, script saving, trial runs, CodeMirror editor, injected function docs with a copy button, zh/en UI, status display. Acceptance: every core.feature scenario.
 2. **Fetch**. `ctx.fetch` (encoding conversion, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings.
 3. **LLM**. LLM settings, `ctx.llm` (including `json`), token usage tracking and the daily token limit.
-4. **Finish**. Run history and log page, deployment docs.
+4. **Finish**. Run history (the newest 50 scheduled runs per script with status, times, item count, error and logs, on the script page; trial runs are not recorded), deployment docs.
 
 ## 11. Deferred / to consider later
 
@@ -189,8 +189,7 @@ The existing implementation follows the previous model and is deleted and rewrit
 | Coalescing concurrent fetches of the same URL | Several scripts share a subscription and upstreams rate-limit |
 | Conditional requests (ETag / Last-Modified) | Full fetches cost too much bandwidth |
 | Output authentication (token in URL or Basic auth) | Output URLs must be public |
-| Run history and log page | Finish milestone |
-| Time-based statistics on the home page (runs in the last 24 h, success rate) | After run history exists |
+| Time-based statistics on the home page (runs in the last 24 h, success rate) | Run history exists (M4); add when wanted |
 | `ctx.json`, `ctx.re`, `ctx.text`, `ctx.url`, `ctx.time`, `markdown(html)` | Specific scripts need them |
 | Upstream author, categories, enclosures in the input | Scripts need them; enclosures would allow podcast output |
 | Script version history, "Generate script with LLM" | Comparing or rolling back scripts; editor assistance |

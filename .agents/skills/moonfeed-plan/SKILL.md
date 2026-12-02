@@ -24,4 +24,4 @@ On conflict, core.feature wins, then the specification, then the design. Read on
 3. Run `devenv shell -- lua-test` for the Lua prototype, and `devenv shell -- check` plus `devenv shell -- tests` for existing code; once the e2e profile exists, also `devenv --profile e2e shell -- e2e`. After implementing a milestone, check the core.feature scenarios and state which boundaries remain unverified.
 4. Keep languages and dependencies on the latest stable versions; do not pin old versions.
 
-Milestone 0 (Go 1.27, golua v0.4.1, golangci-lint as a Go tool) is done. M1 (core business), M2 (fetch) and M3 (LLM) are implemented; M4 (finish) is next.
+Milestone 0 (Go 1.27, golua v0.4.1, golangci-lint as a Go tool) is done. M1 (core business), M2 (fetch), M3 (LLM) and M4 (finish) are implemented; remaining ideas are in the specification's deferred table.

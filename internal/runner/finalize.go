@@ -30,14 +30,31 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result executio
 
 		_, err := tx.ExecContext(ctx, `UPDATE scripts SET last_finished_at = ?, next_run_at = ? + interval_min * ? WHERE id = ?`,
 			finished, finished, time.Minute.Milliseconds(), id)
+		if err != nil {
+			return err
+		}
 
-		return err
+		return RecordRun(ctx, tx, runRecord(host.claim, result, finished, string(logs)))
 	})
 	if err != nil {
 		return fmt.Errorf("finalize script %s: %w", id, err)
 	}
 
 	return nil
+}
+
+func runRecord(claim Claim, result execution, finished int64, logs string) RunRecord {
+	run := RunRecord{
+		ID: claim.RunID, ScriptID: claim.ScriptID, Status: "succeeded", Logs: logs,
+		StartedAt: claim.StartedAt, FinishedAt: finished,
+	}
+	if result.err != nil {
+		run.Status, run.Error = "failed", errorMessage(result.err)
+	} else {
+		run.ItemCount = new(len(result.feed.Items))
+	}
+
+	return run
 }
 
 func (r *Runner) publish(ctx context.Context, tx *sql.Tx, host *scriptHost, result execution, finished int64, logs string) error {

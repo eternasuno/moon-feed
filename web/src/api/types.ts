@@ -48,6 +48,18 @@ export type Stats = {
   llm: { tokens_today: number; daily_limit: number };
 };
 
+export type RunSummary = {
+  id: string;
+  started_at: number;
+  finished_at: number;
+  status: 'succeeded' | 'failed';
+  error: string;
+  /** Null for failed runs. */
+  item_count: number | null;
+};
+
+export type RunDetail = RunSummary & { logs: Array<string> };
+
 export type TrialRequest = {
   script_id?: string;
   code: string;
