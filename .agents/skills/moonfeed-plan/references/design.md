@@ -1,40 +1,36 @@
-# Moonfeed Detailed Design (v0.4)
+# Moonfeed Detailed Design (v1.0)
 
-Dec 1, 2026 · Refines [core.feature](core.feature) (core business rules) and [feed-moon.md](feed-moon.md) (specification)
+Dec 2, 2026 · Refines [core.feature](core.feature) (core business rules) and [feed-moon.md](feed-moon.md) (specification). Replaces the per-feed job design; the previous implementation is deleted and rewritten.
 
 This document only says how things are built. Business rules come from core.feature first, then the specification; on conflict, fix the rules first, then this document.
 
 ## 1. Scope and constraints
 
-- The core phase (milestones 0–1) implements core.feature. Later phases are marked where they appear.
 - Single instance, single process. Concurrency relies on in-process synchronization and SQLite's single writer. On startup the process takes a `flock` on `DATA_DIR/moonfeed.lock` so a second instance cannot start by mistake.
 - Output: one statically linked Go binary (`CGO_ENABLED=0`) plus the SQLite files in `DATA_DIR`.
 - Code follows `.golangci.yml` (functions at most 40 lines, cognitive complexity at most 10) and `web/biome.json` (functions at most 40 lines, files at most 300 lines): split packages by responsibility and keep functions short.
 - All languages and dependencies use the latest stable versions. `go.mod` has no `toolchain` line; run `go get -u ./...` and `pnpm up --latest` before each milestone.
 - Business validation lives in code; the database only enforces integrity (primary keys, NOT NULL, foreign keys, uniqueness).
+- **Keep it simple, fail fast.** The design guarantees that stored data is never wrong and that normal operation keeps working; it does not add code paths for rare corner cases. Database errors are not handled or retried: background work (scheduler, run finalization) logs the error and exits the process non-zero, HTTP handlers return 500. An operator fixes the cause and restarts; startup recovery (section 11) brings run state back.
 
 ## 2. Version baseline (checked 2026-12-01)
 
 | Item | Version | Notes |
 | --- | --- | --- |
-| Go | 1.27 | devenv uses `pkgs.go_1_27` (devenv-nixpkgs rolling has 1.27.3); `go.mod` says `go 1.27` |
-| golangci-lint | v2 latest (2.15.0) | Go tool declared in `go.mod`, run with `go tool golangci-lint`; CI needs only Go |
-| github.com/arnodel/golua | v0.4.1 | Lua 5.5; the prototype passes on Go 1.27.4 (with `-race`), API compatible with v0.1.2 |
-| modernc.org/sqlite | v1.64.0 | Pure Go |
+| Go | 1.27 | devenv uses `pkgs.go_1_27`; `go.mod` says `go 1.27` |
+| golangci-lint | v2 latest | Go tool declared in `go.mod`, run with `go tool golangci-lint` |
+| github.com/arnodel/golua | v0.4.1 | Lua 5.5 |
+| modernc.org/sqlite | latest | Pure Go |
+| github.com/pressly/goose/v3 | latest | Go migrations |
 | github.com/google/uuid | latest | UUID v7 via `NewV7` |
-| github.com/mmcdole/gofeed | v1.5.0 | |
-| codeberg.org/readeck/go-readability/v2 | v2.1.3 | Fetch phase; the go-shiori version is archived |
-| github.com/PuerkitoBio/goquery | v1.14.0 | Fetch phase |
-| github.com/microcosm-cc/bluemonday | v1.0.27 | Already the latest |
-| golang.org/x/net | v0.63.0 | `html/charset`, fetch phase |
-| solid-js, @solidjs/web | 2.0.4 | |
-| @solidjs/router | 2.0.1 | |
-| @solidjs/vite-plugin | 3.0.1 | The old `vite-plugin-solid` only supports Solid 1 |
-| vite | 8.4.0 | |
-| typescript | 7.0.2 | |
-| codemirror, @codemirror/legacy-modes | 6.0.2, 6.5.5 | Lua highlighting |
-
-| tailwindcss, daisyui | 4.x, 5.x latest | Styling through `@tailwindcss/vite`; prefer daisyUI component classes over custom CSS |
+| github.com/mmcdole/gofeed | latest | RSS and Atom parsing |
+| github.com/microcosm-cc/bluemonday | latest | HTML sanitizing |
+| codeberg.org/readeck/go-readability/v2, github.com/PuerkitoBio/goquery, golang.org/x/net | latest | Fetch phase |
+| solid-js, @solidjs/web, @solidjs/router, @solidjs/vite-plugin | 2.x / 3.x latest | |
+| vite, typescript, vitest, happy-dom, @testing-library/dom | latest | |
+| codemirror, @codemirror/legacy-modes | latest | Lua highlighting |
+| tailwindcss, daisyui | 4.x, 5.x latest | Through `@tailwindcss/vite` |
+| @playwright/test | equal to nixpkgs `playwright-driver` | End-to-end layer (section 16) |
 
 ## 3. Package layout
 
@@ -43,534 +39,345 @@ cmd/moonfeed/          main: config, lock, open DB, wiring, start, graceful shut
 internal/config/       environment parsing and validation
 internal/clock/        Clock interface (Real / Fake): Now, After
 internal/ids/          NewID function (uuid.NewV7 by default), replaceable in tests
-internal/store/        open SQLite, permissions, migrations, transaction helpers
-internal/netguard/     egress policy: private-range-rejecting Dialer, redirect checks, http.Client factory
-internal/source/       read a feed's source by kind into an ordered item list (core: rss_url)
-internal/feed/         dedup keys, tracked-item computation and the dispatch transaction
-internal/scheduler/    fetch scheduling loop
-internal/item/         item model, return value validation, HTML sanitizing
-internal/sandbox/      golua runtime: allowlisted environment, limits, Lua value conversion, result classification
-internal/hostapi/      injected functions: core log, feed; fetch phase fetch, extract, html.select; LLM phase llm
-internal/worker/       claiming, running, committing results, startup recovery
-internal/trial/        trial runs: ad hoc source read, run the draft
-internal/settings/     settings model, defaults, atomic snapshot, redaction
-internal/rss/          RSS rendering
-internal/httpapi/      REST API, login, static assets, feed routes
-internal/e2e/          end-to-end tests for core.feature scenarios (_test.go only)
-internal/luaprobe/     golua regression tests (kept and extended)
-web/                   SolidJS app; web/embed.go
+internal/apperr/       error codes shared by services and httpapi
+internal/store/        open SQLite, permissions, migrations, transaction helpers; store/migrations
+internal/netguard/     egress policy: private-range-rejecting dialer, redirect checks, http.Client factory
+internal/fingerprint/  length-prefixed SHA-256 framing shared by fingerprints and ctx.hash
+internal/model/        Feed and Item input types shared by upstream, sandbox and runner
+internal/scriptdocs/   embedded Markdown for LLM-facing script docs
+internal/settings/     settings model, defaults, validation, atomic snapshot, redaction
+internal/upstream/     fetch one subscription, parse RSS/Atom, first N, fingerprints, dedupe
+internal/luavalue/     Lua <-> Go value conversion and the cache JSON codec
+internal/sandbox/      golua runtime: allowlisted environment, limits, ctx table, entry chunk, error classification
+internal/rss/          return value validation, HTML sanitizing, RSS 2.0 rendering
+internal/catalog/      subscriptions and scripts: CRUD, selections, syntax check on save
+internal/cache/        per-script cache repository: lookup, insert with quota, mark and sweep
+internal/llm/          LLM phase: OpenAI-compatible client and the daily token quota
+internal/runner/       one execution: snapshot, host wiring, sandbox, validation, render, commit; real and trial modes
+internal/scheduler/    due scripts, claim, global concurrency gate, restart recovery
+internal/httpapi/      REST API, login, static assets, RSS route
+internal/scenario/     in-process acceptance tests for core.feature (_test.go only; fast layer)
+internal/luaprobe/     golua regression tests
+web/                   SolidJS app; web/embed.go; web/test (Vitest); web/e2e (Playwright)
 ```
 
 Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the layers (lower layers never import higher ones, siblings never import each other):
 
-1. foundation: `apperr`, `clock`, `config`, `ids`, `item`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
-2. `sandbox`, `settings`
-3. `source`
-4. `feed`, `rss`, `worker`
-5. `scheduler`, `trial`
+1. foundation: `apperr`, `clock`, `config`, `ids`, `fingerprint`, `model`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
+2. `settings`, `luavalue`
+3. `upstream`, `sandbox`, `rss`, `catalog`, `cache`, `llm`
+4. `runner`
+5. `scheduler`
 6. `httpapi`, wired by `cmd/moonfeed`
 
-A consumer that needs a peer's or a higher layer's behavior declares the narrow interface itself (`trial.SourceReader`, `trial.Executor`) and `cmd/moonfeed` injects the implementation; `httpapi` reaches workers and the scheduler only through callbacks and never holds the database handle. `sandbox` does not depend on `store`; it only knows the `Host` interface, so real runs and trial runs share one executor. In `web/src`, `api/` holds the request modules and wire types and imports no Solid or UI code (Biome `noRestrictedImports`).
+A consumer that needs a peer's behavior declares the narrow interface itself and `cmd/moonfeed` injects the implementation: for example `sandbox.Host` (implemented by `runner`), `catalog.Compiler` (syntax check, implemented by `sandbox`) and `catalog.FeedChecker` (one fetch on create or URL change, implemented by `upstream`). Types crossing layers live in `model` or `luavalue`. `sandbox` does not depend on `store`; it only knows the `Host` interface, so real runs and trial runs share one executor. In `web/src`, `api/` holds the request modules and wire types and imports no Solid or UI code.
 
 ## 4. Configuration (environment)
 
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `APP_PASSWORD` | yes | Admin password; the service refuses to start without it |
-| `APP_URL` | yes | Public origin: feed URLs, `Origin` checks, cookie `Secure` |
+| `APP_URL` | yes | Public origin: output URLs, `Origin` checks, cookie `Secure` |
 | `PORT` | no | Default 8080 |
 | `DATA_DIR` | no | Default `.data`; created with mode 0700 |
 | `SESSION_SECRET` | yes | 32-byte hex, session signing |
-| `ALLOW_PRIVATE_NETWORK` | no | `true` disables private-range blocking (development and tests) |
+| `ALLOW_PRIVATE_NETWORK` | no | `true` disables private-range blocking (development and end-to-end tests) |
 
-Matches the variables already in `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 256MiB) as a process-wide memory backstop.
+Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 256MiB) as a process-wide memory backstop.
 
 ## 5. Database schema
 
 ### 5.1 Conventions
 
-- Every table is `STRICT` and has a UUID v7 `TEXT` primary key from the injected `NewID`. The database only enforces integrity: primary keys, NOT NULL, foreign keys, uniqueness. No `CHECK` constraints; business validation is in code.
-- Timestamps are stored explicitly as `INTEGER` UTC Unix milliseconds in `*_at` columns and are never parsed from ids.
+- Every table is `STRICT` and has a UUID v7 `TEXT` primary key `id` from the injected `NewID`. No `CHECK` constraints.
+- Timestamps are `INTEGER` UTC Unix milliseconds in `*_at` columns.
 - Data read and written as a whole and never queried is stored as JSON `TEXT`.
-- State tables hold the current situation and may change; record tables hold results and are written mostly by insert.
-- Every physical connection sets its pragmas through the modernc DSN: `_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)`. `journal_mode=WAL` is set when the database is opened. Before migrating, verify that `PRAGMA foreign_keys` returns 1. The write pool has exactly one connection; reads use a separate pool.
-- Permissions: `umask(0077)` at startup; the database file is created empty with mode 0600 before opening; existing files wider than 0600 are fixed with a warning.
-- Forward-only migrations use Goose Go migrations: one numbered file per migration in `internal/store/migrations/` with a raw SQL constant, listed in order by `migrations.All()` and passed explicitly to the Goose provider; each runs in a transaction. Backups are manual.
+- Every connection sets `foreign_keys(1)`, `busy_timeout(5000)`, `synchronous(NORMAL)` through the modernc DSN; `journal_mode=WAL` on open; verify `PRAGMA foreign_keys` returns 1 before migrating. The write pool has exactly one connection; reads use a separate pool.
+- Permissions: `umask(0077)` at startup; the database file is created with mode 0600 before opening.
+- Forward-only Goose Go migrations: one numbered file per migration in `internal/store/migrations/` (raw SQL constant + `RunTx`), listed in order by `migrations.All()`. The rewrite starts again from migration 1.
 
 ### 5.2 Tables
 
-| Table | Kind | Purpose |
+| Table | Columns (besides `id`) | Notes |
 | --- | --- | --- |
-| `feeds` | state | A feed: user configuration |
-| `feed_sources` | state | Where the feed's items come from; exactly one per feed |
-| `feed_processors` | state | The feed's `process` script; absent row = no script |
-| `feed_state` | state | Fetch schedule and latest fetch result |
-| `tracked_items` | state | The tracked items of the latest successful fetch |
-| `jobs` | state | Unfinished jobs |
-| `output_items` | record | Processing results = items of the output RSS |
-| `settings` | state | Global settings (one row) |
+| `subscriptions` | `name`, `url`, `max_items`, `created_at`, `updated_at` | Configuration only |
+| `scripts` | `name`, `code`, `interval_min`, `next_run_at` (nullable), `last_started_at` (nullable), `last_finished_at` (nullable), `last_status` (nullable), `last_error`, `last_logs`, `last_success_at` (nullable), `created_at`, `updated_at` | Configuration plus latest run state; `next_run_at` is null exactly while the script runs |
+| `script_subscriptions` | `script_id` → scripts ON DELETE CASCADE, `subscription_id` → subscriptions ON DELETE CASCADE, `created_at` | UNIQUE(`script_id`, `subscription_id`) |
+| `outputs` | `script_id` UNIQUE → scripts ON DELETE CASCADE, `xml`, `etag`, `built_at` | Rendered RSS of the latest successful run; absent row = 404 |
+| `cache_entries` | `script_id` → scripts ON DELETE CASCADE, `key`, `value` (JSON), `size`, `last_run_id`, `created_at` | UNIQUE(`script_id`, `key`) |
+| `settings` | `key` UNIQUE, `value` (JSON) | One row per setting key |
+| `llm_usage` | `day` UNIQUE (`YYYY-MM-DD` UTC), `tokens` | LLM phase |
 
-```sql
-CREATE TABLE feeds (
-  id            TEXT    PRIMARY KEY,
-  name          TEXT    NOT NULL,
-  channel_json  TEXT    NOT NULL,
-  options_json  TEXT    NOT NULL,
-  created_at    INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL
-) STRICT;
+`last_status` is `succeeded` or `failed`; null before the first run. Configuration changes during a run are not detected: the run commits its own result and the next run uses the new configuration.
 
-CREATE TABLE feed_sources (
-  id          TEXT    PRIMARY KEY,
-  feed_id     TEXT    NOT NULL UNIQUE REFERENCES feeds(id) ON DELETE CASCADE,
-  kind        TEXT    NOT NULL,
-  value       TEXT    NOT NULL,
-  updated_at  INTEGER NOT NULL
-) STRICT;
+## 6. Upstream (internal/upstream)
 
-CREATE TABLE feed_processors (
-  id          TEXT    PRIMARY KEY,
-  feed_id     TEXT    NOT NULL UNIQUE REFERENCES feeds(id) ON DELETE CASCADE,
-  code        TEXT    NOT NULL,
-  updated_at  INTEGER NOT NULL
-) STRICT;
+- `Fetch(ctx, sub) (Feed, error)`: plain GET through the netguard client with the settings User-Agent; deadline `min(fetch timeout, run deadline)`; body capped at `max_body_bytes` (exceeding fails, no truncation); non-2xx fails.
+- Parse with gofeed; only `rss` and `atom` feed types succeed (JSON Feed and unknown bodies fail). A valid feed with no items succeeds.
+- Items: take the first `max_items` in document order, map fields, compute fingerprints, keep the first occurrence of each fingerprint.
+- Field mapping uses gofeed's universal fields: `Description` (RSS `<description>`, Atom `<summary>`), `Content` (RSS `<content:encoded>`, Atom `<content>`), `Link`, `Title`, `PublishedParsed` else `UpdatedParsed`. gofeed cannot tell a missing element from an empty one, so both become nil (in the input and in the fingerprint).
+- Errors name the subscription: `subscription "<name>": <reason>`.
 
-CREATE TABLE feed_state (
-  id               TEXT    PRIMARY KEY,
-  feed_id          TEXT    NOT NULL UNIQUE REFERENCES feeds(id) ON DELETE CASCADE,
-  next_fetch_at    INTEGER NOT NULL,
-  last_fetch_at    INTEGER,
-  last_success_at  INTEGER,
-  last_error       TEXT
-) STRICT;
-CREATE INDEX feed_state_due ON feed_state(next_fetch_at);
+**Framing (internal/fingerprint)**: for each value write `0x00` for nil, or `0x01`, an 8-byte big-endian length and the UTF-8 bytes; SHA-256 over the concatenation; lowercase hex. The fingerprint frames `title, description, content, link`. `ctx.hash` frames its arguments in order. Test vectors live in `fingerprint` tests.
 
-CREATE TABLE tracked_items (
-  id         TEXT    PRIMARY KEY,
-  feed_id    TEXT    NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
-  dedup_key  TEXT    NOT NULL,
-  position   INTEGER NOT NULL,
-  UNIQUE (feed_id, dedup_key)
-) STRICT;
-CREATE INDEX tracked_items_order ON tracked_items(feed_id, position);
+## 7. Sandbox (internal/sandbox)
 
-CREATE TABLE jobs (
-  id               TEXT    PRIMARY KEY,
-  tracked_item_id  TEXT    NOT NULL UNIQUE REFERENCES tracked_items(id) ON DELETE CASCADE,
-  input_json       TEXT    NOT NULL,
-  claimed_at       INTEGER,
-  created_at       INTEGER NOT NULL
-) STRICT;
-CREATE INDEX jobs_unclaimed ON jobs(id) WHERE claimed_at IS NULL;
+### 7.1 Runtime
 
-CREATE TABLE output_items (
-  id               TEXT    PRIMARY KEY,
-  tracked_item_id  TEXT    NOT NULL UNIQUE REFERENCES tracked_items(id) ON DELETE CASCADE,
-  status           TEXT    NOT NULL,
-  item_json        TEXT    NOT NULL,
-  error            TEXT,
-  created_at       INTEGER NOT NULL,
-  updated_at       INTEGER NOT NULL
-) STRICT;
+- A golua Runtime cannot be shared across goroutines; every execution creates a new one.
+- The global environment contains only `ctx`, `string`, `table`, `math`, `utf8` and the base allowlist: `assert`, `error`, `ipairs`, `pairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawlen`, `rawget`, `rawset`.
+- Not exposed: `pcall`/`xpcall`, `setmetatable`/`getmetatable`, `print`, `collectgarbage`, `coroutine`, `_G`, `load`, `string.dump`.
+- golua v0.4.1 panics when compilation fails after parsing under a memory limit, so compile outside the limited context (source capped at 256 KiB), then run inside it. Every execution recovers panics as failures. `luaprobe` keeps a test that fails once upstream fixes the bug.
 
-CREATE TABLE settings (
-  id          TEXT    PRIMARY KEY,
-  value_json  TEXT    NOT NULL,
-  updated_at  INTEGER NOT NULL
-) STRICT;
-```
+### 7.2 Entry and result
 
-### 5.3 Columns
+- The chunk is named `script`, so errors read `script:12: ...`; the editor highlights the line.
+- Run the chunk once; its first return value is the result. A missing return or a non-table is an invalid return value.
+- Saving a script only compiles it (no execution).
+- Resource limit errors are rewritten as "CPU step limit exceeded / memory limit exceeded / run deadline exceeded".
+- Errors and logs pass through `settings.Redactor` and are capped at 4 KiB per error.
 
-**feeds**
-
-| Column | Meaning and use |
-| --- | --- |
-| `id` | Feed id; output URL `/feeds/{id}.xml` |
-| `name` | Name the user gives the feed; admin UI and `ctx.feed.name` |
-| `channel_json` | Channel info `{title, description, link, language, image}`; output RSS channel; changed only by the user |
-| `options_json` | Per-feed overrides `{fetch_interval_min?, max_items?}`; missing keys use global settings |
-| `created_at` / `updated_at` | Creation and last edit time |
-
-**feed_sources** (one row per feed, inserted in the create-feed transaction)
-
-| Column | Meaning and use |
-| --- | --- |
-| `feed_id` | Owning feed |
-| `kind` | Source kind; core phase only `rss_url`. A later script source adds the kind `script` |
-| `value` | `rss_url`: the upstream URL; `script`: the source script code. A kind needing several parameters parses `value` as JSON itself |
-| `updated_at` | Last change |
-
-All source reads go through `internal/source`, which interprets `kind`. Adding a source kind adds rows of a new kind; no table rebuild.
-
-**feed_processors**
-
-| Column | Meaning and use |
-| --- | --- |
-| `feed_id` | Owning feed; at most one row; no row means no process script (items are published unchanged) |
-| `code` | The `process(item, ctx)` script; read when a worker claims a job |
-| `updated_at` | Last save time |
-
-**feed_state** (one row per feed, inserted in the create-feed transaction)
-
-| Column | Meaning and use |
-| --- | --- |
-| `next_fetch_at` | Next fetch time; the scheduler picks due feeds by it; set to now on creation and on source changes |
-| `last_fetch_at` | Last fetch attempt, successful or not |
-| `last_success_at` | Last successful fetch; NULL means never |
-| `last_error` | Last fetch failure; cleared by a successful fetch; shown in the feed list |
-
-**tracked_items**
-
-| Column | Meaning and use |
-| --- | --- |
-| `feed_id` / `dedup_key` | Identity of a tracked item within a feed, using the content fingerprint in section 7.3 |
-| `position` | List position (from 0) in the latest successful fetch; RSS and the item page sort by it |
-
-An item that leaves the tracked items loses its row; if it comes back it gets a new row and a new id.
-
-**jobs**
-
-| Column | Meaning and use |
-| --- | --- |
-| `id` | Job id; committing a result deletes by this id, so a late old job never touches a newer job |
-| `tracked_item_id` | Tracked item; at most one job per item; cascades when the item stops being tracked |
-| `input_json` | Upstream item at job creation (all item fields including `pubDate`); input for the script and the content of a failed result; never changed |
-| `claimed_at` | Claim time; NULL means waiting; cleared on startup |
-| `created_at` | Creation time |
-
-**output_items**
-
-| Column | Meaning and use |
-| --- | --- |
-| `id` | Output item id = RSS `<guid isPermaLink="false">` |
-| `tracked_item_id` | Tracked item; at most one output per item; cascades when the item stops being tracked |
-| `status` | `processed`, `filtered` or `failed` |
-| `item_json` | `processed`: the validated, sanitized item returned by the script; `filtered` and `failed`: the job's upstream item (meaning given by `status`) |
-| `error` | Error of a `failed` result; prepended to the description when rendering |
-| `created_at` | Creation time; fallback for pubDate |
-| `updated_at` | Last write; changes when a repeated failure updates in place |
-
-**settings**: one row. `value_json` holds all global settings (section 15.3); code fills defaults and validates.
-
-### 5.4 Invariants
-
-| Invariant | Guaranteed by |
-| --- | --- |
-| Jobs and output items belong to the current tracked items | `tracked_item_id` foreign keys with `ON DELETE CASCADE` |
-| At most one job and one output item per tracked item | `UNIQUE (tracked_item_id)` |
-| A late old job never overwrites a newer one | commit deletes the job by id; zero rows means discard |
-| Output items can always be ordered | every output item has a tracked item with a position |
-| A job's input never changes | `input_json` is written only on insert |
-| Every feed has a source and fetch state | inserted in the create-feed transaction |
-
-### 5.5 Operations
-
-Assumptions: one service instance; per feed, a fetch is mutually exclusive from request to commit inside the process; every write runs in a write transaction and rolls back on any failure.
-
-- **Create feed**: check the form's source `(kind, value)` with one read; if it succeeds, insert `feeds`, `feed_sources` and `feed_state(next_fetch_at = now)` in one transaction.
-- **Change source**: in one transaction update `feed_sources`; if `(kind, value)` actually changed, set `next_fetch_at = now`.
-- **Save process script**: non-empty → upsert `feed_processors`; empty → delete the row. Jobs are not touched.
-- **Successful fetch** (one write transaction):
-  1. Read the feed's current `(kind, value)`; if missing or different from what the request started with, stop without changes.
-  2. Compute the effective N and interval from the feed's current options and global settings; in Go, take the first N distinct dedup keys in list order.
-  3. Delete tracked items outside the new set (cascading to jobs and output items).
-  4. For each item: `INSERT ... ON CONFLICT(feed_id, dedup_key) DO UPDATE SET position = excluded.position RETURNING id`; always use the returned id afterwards.
-  5. If the item has no job and either no output item or a `failed` one, insert a job with this fetch's upstream item. Existing jobs are not changed.
-  6. Update `feed_state` (clear `last_error`, compute `next_fetch_at` from the effective interval).
-- **Failed fetch** (one write transaction): compare `(kind, value)` the same way; only if unchanged, write `last_fetch_at`, `last_error` and `next_fetch_at`.
-- **Claim**: a worker first takes an execution slot, then runs `UPDATE jobs SET claimed_at = :now WHERE id = (SELECT id FROM jobs WHERE claimed_at IS NULL ORDER BY id LIMIT 1) RETURNING ...`, and in the same transaction reads `feed_processors.code`, `feeds.name`, `feeds.channel_json` and `feed_sources` (for `ctx.feed`). Ordering by id is roughly first-in first-out; no rule depends on strict order.
-- **Commit result** (one write transaction): `DELETE FROM jobs WHERE id = :job_id RETURNING tracked_item_id, input_json`. Zero rows → discard the result. Otherwise: an existing `failed` output plus a new failure → update only `item_json`, `error` and `updated_at`; anything else → delete the existing output item and insert a new one with a new id.
-- **Startup**: clear every `claimed_at`; in an init transaction read the existing settings row, inserting defaults with a new id only when the table is empty; then start the scheduler and workers, keeping the stored `next_fetch_at`.
-- **RSS**: in one read transaction, read `feeds` (no row → 404), then `SELECT ... FROM tracked_items AS t JOIN output_items AS o ON o.tracked_item_id = t.id WHERE t.feed_id = :feed_id AND o.status IN ('processed','failed') ORDER BY t.position`.
-- **Admin UI**: fetch error = `feed_state.last_error`; failed-item marker = any `failed` output item; an item with a job shows "processing"; an item without a job and with a `failed` output shows its error and "waiting for the next fetch".
-
-## 6. Item model and validation (internal/item)
-
-### 6.1 Upstream item to item
-
-gofeed mapping: `Title`, `Link`, `Description → description`, `Content → content`, `Authors[0].Name → author`, `Categories`, `PublishedParsed` (falling back to `UpdatedParsed`) → `pubDate`.
-
-`pubDate` is valid when it parses, is after 1990-01-01 and is not later than now + 48 hours; it is formatted as RFC 3339. Otherwise it is an empty string.
-
-Each run builds a fresh Lua table; missing string fields are `""` and `categories` is always a sequence.
-
-### 6.2 Return value validation
-
-| Rule | Result |
-| --- | --- |
-| Not a table (and not nil) | invalid: must return an item or nil |
-| Field other than `title`, `link`, `description`, `content`, `author`, `categories`, `pubDate` | invalid: unknown field |
-| String field not a string; `categories` not a string sequence | invalid: wrong field type |
-| Missing field | treated as empty |
-| `pubDate` neither RFC 3339 nor empty | invalid: invalid pubDate |
-| `title` and `description` both empty | invalid |
-| Invalid UTF-8 | invalid |
-| `link` neither empty nor an absolute http(s) URL | invalid |
-| Length: title 1000 chars, description 64 KiB, content 2 MiB, author 200, categories 50 entries of 100 chars | over the limit is invalid |
-| `content`, `description` | sanitized with bluemonday after validation |
-
-Unchanged output (empty script) and failed output use the same upstream item with the same sanitizing; they come from the host, not the script, so overlong fields are truncated instead of rejected.
-
-**Sanitizing policy**: based on `UGCPolicy`, plus `figure`, `figcaption`, `picture`, `source[srcset]`, `img[srcset|loading]`; `a` gets `rel="noopener noreferrer"`; only http(s) and `data:image/*` URLs; `style`, `class` and event attributes removed.
-
-## 7. Fetching and tracked items (internal/scheduler, internal/source, internal/feed)
-
-### 7.1 Scheduling
-
-- Loop: find due feeds; skip feeds already being fetched (in-process `inflight` set); at most 4 concurrent fetches. Then sleep until the nearest next fetch time, at most 30 seconds; creating a feed or changing its interval or source wakes the loop.
-- Next fetch: `now + interval + jitter`, `jitter ∈ [0, min(interval/10, 5min))`, for both success and failure.
-- New feed and changed source: next fetch = now. Changed interval: `max(now, last_fetch_at + new interval)`.
-
-### 7.2 One fetch
-
-1. `internal/source` reads the source by kind. `rss_url`: plain GET through the netguard client (no `If-None-Match` or `If-Modified-Since`); User-Agent, timeout and size limit come from the fetch settings; parse with gofeed.
-2. Non-200, network error, parse failure or zero items: failed fetch (section 5.5).
-3. Otherwise: the successful fetch transaction (section 5.5).
-
-### 7.3 Dedup key
-
-```
-lowercase hex(sha256(link + "\x00" + title + "\x00" + body))
-```
-
-Use the full upstream strings before `item.Truncate`, without normalization. `body` is `content`, or `description` when `content` is empty. GUID, pubDate, author and categories do not affect identity.
-
-## 8. Saving scripts
-
-`PUT /api/feeds/{id}/processor {code}`:
-
-1. Empty `code`: clear the script.
-2. Otherwise compile first (syntax errors return their location), then run the top-level chunk under small limits (CPU 1M, memory 8 MiB, 1 second) to confirm a global `process` function exists ("process is missing" otherwise). The top-level chunk has no `ctx`.
-3. Upsert. No job is touched and the worker is not woken.
-
-## 9. Workers (internal/worker)
-
-- A worker pool of 8 goroutines starts up front; an adjustable gate controls actual concurrency (default 2, applied immediately after a settings change). Idle workers sleep until woken, at most 30 seconds.
-- Run: `claim → sandbox.Run(ctx(deadline = start + 120s), code, item, host) → classify → commit` (section 5.5). An empty script skips Lua and commits the job's item as `processed`.
-- Classification: valid table → `processed`; `nil` → `filtered`; Lua error, resource limit or invalid return value → `failed` (content is the job's upstream item, plus the error).
-- `ctx.log` output is buffered (at most 200 lines / 64 KiB per run, then "log truncated") and written to the service log in real runs; trial runs return it in the response. Execution records arrive in the finish milestone.
-- A canceled parent context (shutdown) commits nothing; the job stays and runs again after restart.
-- Graceful shutdown: on SIGTERM stop claiming, cancel the parent context (host network calls return immediately), wait at most 10 seconds.
-
-## 10. Lua sandbox (internal/sandbox)
-
-### 10.1 Runtime
-
-- A golua Runtime cannot be shared across goroutines; every run creates a new one.
-- The global environment is a fresh table with only `string`, `table`, `math`, `utf8` and the base function allowlist: `assert`, `error`, `ipairs`, `pairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawlen`, `rawget`, `rawset`.
-- Not exposed: `pcall`/`xpcall`, `setmetatable`/`getmetatable`, `print`, `collectgarbage`, `coroutine`, `_G`, `string.dump`.
-- `luaprobe` gains cases for the new allowlist entries, the absence of `string.dump`, and Lua 5.5 behaviour (read-only for-loop variables, `global` declarations).
-- golua v0.4.1 bug: when compilation fails after parsing (for example assigning a read-only for-loop variable) it releases AST memory twice and panics if a memory limit is active. The sandbox therefore compiles outside the limited context (source size is capped at 256 KiB before compiling) and loads and runs the unit inside it. Every run also recovers panics and classifies them as `failed`. `luaprobe` keeps a test that fails once upstream fixes the bug.
-
-### 10.2 Limits (code constants)
+### 7.3 Limits
 
 | Limit | Value | Implementation |
 | --- | --- | --- |
-| CPU | 50,000,000 steps | `HardLimits.Cpu` |
-| VM memory | 64 MiB | `HardLimits.Memory`; large host-created strings call `RequireBytes` |
-| Total time | 120 seconds | `HardLimits.Millis` + `context.WithDeadline` |
-| fetch calls (fetch phase) | 10 (including browser) | counted in hostapi |
-| llm calls (LLM phase) | 1 | counted in hostapi |
-| Log | 200 lines / 64 KiB | truncated in hostapi |
+| CPU | 500,000,000 steps per execution | `HardLimits.Cpu` |
+| VM memory | 128 MiB | `HardLimits.Memory`; host-created strings and tables call `RequireBytes` |
+| Total time | settings `run_deadline_sec` | a context canceled by a timer from the injected `Clock` (fake time in tests), plus `HardLimits.Millis` |
+| Log | 1000 lines / 256 KiB per execution | truncated with a marker |
 
-golua checks its time limit only while executing VM instructions, so a blocked host function is not interrupted. Host network calls therefore always use the deadline `min(opts.timeout, setting timeout, deadline - now)`, covering DNS, connect, redirects and body reads.
+golua only checks time while executing instructions, so every host call uses `deadline - now` as its own deadline.
 
-### 10.3 Calling convention and errors
-
-- Compile → run the top-level chunk → read the global `process` → call `process(item, ctx)`, keeping only the first return value → validate (6.2).
-- The chunk is named `script`, so errors look like `script:12: ...`; the editor parses the line and highlights it.
-- Resource limit errors are rewritten as "CPU step limit exceeded / memory limit exceeded / time limit exceeded (120 s)".
-- Errors and logs go through `settings.Redactor` and are capped at 4 KiB.
-
-### 10.4 Host interface
+### 7.4 Host interface
 
 ```go
 type Host interface {
-    Feed() FeedInfo
-    // fetch phase
-    Fetch(ctx context.Context, req FetchRequest) (*FetchResponse, error)
-    // LLM phase
-    LLM(ctx context.Context, req LLMRequest) (string, error)
+    Feeds(ctx context.Context) ([]model.Feed, error) // first call fetches, later calls reuse
+    Cache(ctx context.Context, key string, compute func() (luavalue.Value, error)) (luavalue.Value, error)
+    Log(line string)
+    Now() int64
+    // fetch phase: Fetch, Extract, Select; LLM phase: LLM
 }
 ```
 
-## 11. Injected functions (internal/hostapi)
+`ctx.hash` is implemented inside `sandbox` with `fingerprint`; it needs no host.
+
+## 8. Values and cache
+
+### 8.1 Value codec (internal/luavalue)
+
+- Supported: nil (cache: not stored), boolean, integer, finite float, valid UTF-8 string, table.
+- A table is an array when its keys are exactly `1..n`; a map when all keys are strings; `{}` is an empty array. Anything else (mixed keys, holes, non-string non-integer keys, cycles, functions, userdata) is an error naming the path, for example `cache value .items[3]: sparse array`.
+- JSON encoding keeps integers and floats apart: integers as plain JSON integers; floats always contain `.` or an exponent (`1.0`, `1e300`). Decoding uses `json.Decoder.UseNumber`, so 64-bit integers round-trip exactly and floats stay floats.
+- Map keys must be valid UTF-8. Nesting depth is capped at 64; cycles are detected on the active path.
+- Encoding writes into a buffer capped at a byte budget (`max_entry_bytes` for cache values) and stops as soon as it is exceeded, so no value can blow up host memory.
+
+### 8.2 Cache (internal/cache)
+
+- `Lookup(ctx, scriptID, key) (json, found, error)`.
+- `Insert(ctx, scriptID, key, json, runID) (stored bool)`: one short write transaction checks `max_entries` and `max_total_bytes`; over a limit returns `stored=false`. The insert selects from `scripts` (`INSERT ... SELECT ... FROM scripts WHERE id = ?`), so after the script is deleted it inserts nothing instead of failing a foreign key.
+- `MarkAndSweep(tx, scriptID, runID, touchedKeys)`: inside the publishing transaction, set `last_run_id = runID` for touched keys (batched), then delete the script's entries whose `last_run_id != runID`.
+- Runner side: a miss calls `fn` and encodes its value (8.1). Unsupported values raise a Lua error. A value over `max_entry_bytes`, or one `Insert` rejects, is returned as the original Lua value and not stored. Otherwise the runner returns the decoded stored JSON, so hits and misses return identical values. The runner keeps the set of touched keys in memory; entries written by this run are inserted with its `runID` already.
+- Values returned to Lua are host allocations and count against the VM memory limit through `RequireBytes`; stored entries do not.
+- Trial mode: lookups read the store; values that encode within `max_entry_bytes` are memoized in a trial-local map, larger ones are returned without memoizing. Nothing is inserted or marked.
+
+## 9. Runner (internal/runner)
+
+One function serves real runs and trial runs; mode decides publication.
+
+1. **Input**: real runs receive the code and selected subscriptions (ordered by `created_at, id`) from the scheduler's claim (section 11). Trial mode reads the subscriptions named in the request in one read transaction.
+2. **Execute** under the run deadline with a `Host` whose `Feeds` lazily fetches all subscriptions concurrently (at most 4 at a time); the first failure cancels the rest and is returned as a Lua error. The decoded input is bounded by `max_input_bytes`.
+3. **Validate and render** with `rss` (section 10).
+4. **Finalize** (real mode), one write transaction on a context independent of the run deadline:
+   - Success: update the `scripts` row (`last_status = succeeded`, `last_success_at`, clear `last_error`, `last_logs`), upsert `outputs` with `INSERT ... SELECT ... FROM scripts WHERE id = ?`, `cache.MarkAndSweep`, then the common finish.
+   - Failure (fetch, Lua, limits, validation, rendering): update `last_status = failed`, `last_error`, `last_logs`, then the common finish. Output and cache entries stay.
+   - Common finish: `last_finished_at = now`, `next_run_at = now + interval` (the interval read at this moment).
+   - If the script was deleted during the run, every statement matches no row and the transaction writes nothing; no check is needed. A database error here is fatal (section 1).
+5. Shutdown cancels runs without finalizing them; startup recovery marks them failed.
+
+Trial mode returns `{ok, error, logs, feed, xml, elapsed_ms}`. It never saves the draft, run state, output or cache; LLM usage is still recorded (section 12).
+
+## 10. Validation and RSS (internal/rss)
+
+**Validation** of the result table:
+
+- Channel keys exactly `title`, `link`, `description`, `items`; item keys exactly `guid`, `title`, `link`, `description`, `pubDate`. Unknown keys, missing keys or wrong types fail.
+- Strings must be valid UTF-8. `guid` non-empty, unique, and free of XML-forbidden characters. `pubDate` an integer whose UTC year is within 1–9999 (pre-1970 dates are valid).
+- `items` must be an array per 8.1 (`{}` is empty).
+- Errors name the path: `items[3].pubDate: expected integer milliseconds`.
+
+**Rendering**:
+
+- RSS 2.0 with the `atom` namespace; `atom:link rel="self"` to the output URL; `lastBuildDate` = commit time.
+- Text fields have XML-forbidden characters removed and are escaped by `encoding/xml`. `description` is sanitized with a bluemonday UGC policy first.
+- `guid isPermaLink="false"`; `pubDate` RFC 1123Z.
+- The rendered document is capped at `max_output_bytes`; exceeding fails the run.
+- `etag` = hex SHA-256 of the XML.
+
+**Route** `GET /rss/{script_id}.xml`: no login; 404 when the script or its `outputs` row is missing; `ETag` with 304 support; `Cache-Control: max-age=300`; `Content-Type: application/rss+xml; charset=utf-8`.
+
+## 11. Scheduler (internal/scheduler)
+
+- The next run time is written only when a run finishes: `next_run_at = last_finished_at + interval`. While a script runs, `next_run_at` is null, so nothing is scheduled and nothing can pile up.
+- Creating a script sets `next_run_at = now`, so it runs at the next poll. Changing the interval of an idle script sets `next_run_at = max(now, last_finished_at + new interval)` (or `now` if it never finished); a running script picks up the new interval when it finishes.
+- One polling loop: every 5 minutes (a code constant, driven by `Clock`) it selects scripts with `next_run_at <= now` and starts each. A run may start up to one poll late; schedules are not exact.
+- Starting a due script: acquire a slot in the global gate (a semaphore of size `concurrency`, default 2, shared with trial runs; a changed size applies after restart), then one write transaction claims it with `UPDATE scripts SET next_run_at = NULL, last_started_at = now WHERE id = ? AND next_run_at <= now` and reads the code and selected subscriptions. If the update matches no row (deleted or edited meanwhile), release the slot and skip. Execution runs outside the transaction.
+- Restart recovery on startup: every script with `next_run_at IS NULL` was interrupted; write `last_status = failed`, `last_error = "interrupted by restart"`, and the common finish with `now` (section 9).
+- Graceful shutdown: stop starting runs, cancel the parent context, wait at most 10 seconds.
+
+## 12. Injected functions
 
 Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua error.
 
-### 11.1 Core: `ctx.log(...)`, `ctx.feed`
-
-`ctx.log` converts arguments with `tostring` and joins them with spaces. `ctx.feed` is a fresh `{name, url, title, link}` per run: `url` is the source value for `rss_url` (nil for future non-URL kinds); `title` and `link` come from the channel info. Changes have no effect.
-
-### 11.2 Fetch phase: `ctx.fetch(url, opts?)`
-
-| Item | Rule |
+| Function | Rule |
 | --- | --- |
-| `url` | Absolute http(s) URL, otherwise `nil, "invalid url"` |
-| `opts.method` | `GET` (default), `POST`, `HEAD` |
-| `opts.headers` | string to string; `Host`, `Content-Length`, `Connection`, `Transfer-Encoding` ignored; User-Agent from settings by default |
-| `opts.body` / `opts.timeout` | string / seconds (capped by the setting and the remaining time) |
-| Returns | `{status, headers, body, url}`; header names lowercased, multiple values joined with `", "` |
-| Non-2xx | returned normally |
-| Failure | network error, timeout, egress policy rejection, size limit exceeded (not truncated), call limit exceeded |
-| Redirects | at most 5, http(s) only, every hop checked by netguard |
-| Encoding | textual media types are converted to UTF-8 with `charset.NewReader` (BOM, `Content-Type`, `<meta>`); others unchanged |
+| `ctx.feeds()` | Returns a fresh Lua table each call built from the cached Go result; raises the fetch error on failure |
+| `ctx.cache(key, fn)` | `key` non-empty string ≤ 1 KiB; section 8 |
+| `ctx.hash(...)` | Arguments must be strings or nil |
+| `ctx.now()` | `Clock.Now()` in UTC milliseconds |
+| `ctx.log(...)` | `tostring` each argument, join with spaces |
 
-**Browserless** (`browser = true`): `nil, "browserless not configured"` when unset; GET only; the target IP is checked with netguard rules first; request `POST {endpoint}/content?token={token}` (confirm parameter names against the provider's docs); `status` prefers `X-Response-Code`; error messages strip the query string.
+**Fetch phase** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`): the previous rules stay: methods GET/POST/HEAD, at most 5 redirects each checked by netguard, textual bodies converted to UTF-8, non-2xx returned normally, Browserless via `POST {endpoint}/content` only when configured (the target URL must be http(s) and pass the netguard check when submitted; redirects and subresources loaded inside Browserless are outside Moonfeed's control); `extract` uses readeck/go-readability with sanitized `content`; `select` uses goquery with at most 1000 elements. No per-run call limit; the run deadline bounds them.
 
-### 11.3 netguard
+**LLM phase** (`ctx.llm`):
 
-- `net.Dialer.Control` checks the IP actually dialed, covering redirects and DNS rebinding.
-- Rejected: loopback, RFC 1918, `fc00::/7`, link-local, `100.64.0.0/10`, `0.0.0.0/8`, unspecified, multicast, broadcast, documentation ranges, and their IPv4-mapped IPv6 forms.
-- `Transport.Proxy = nil`. `ALLOW_PRIVATE_NETWORK=true` disables the deny list.
-- Used by upstream fetches, "Read from upstream", the create-feed check, trial sample reads and direct script fetches. The LLM and Browserless endpoints use a plain client.
+- `nil, "llm not configured"` without base URL, key or model.
+- `POST {base}/chat/completions`; `messages = [system?, user]`; `max_tokens` from opts or the default, capped; `json = true` adds `response_format: {"type":"json_object"}` and parses the reply into a table after stripping code fences.
+- Daily quota: before the call, if `llm_usage.tokens` for today's UTC date ≥ `daily_token_limit` (0 = unlimited) return `nil, "daily token limit exceeded"`. After the call, add the reported `prompt_tokens + completion_tokens` with an upsert. Calls in flight are not counted against the check, so a day may overshoot. Usage is written in its own short transaction right after each call, in real and trial runs alike, regardless of whether the run later fails or publishes.
 
-### 11.4 Fetch phase: `ctx.extract`, `ctx.html.select`
+**netguard**: `net.Dialer.Control` checks the dialed IP (covering redirects and DNS rebinding); rejects loopback, RFC 1918, `fc00::/7`, link-local, `100.64.0.0/10`, `0.0.0.0/8`, unspecified, multicast, broadcast, documentation ranges and IPv4-mapped forms; `Transport.Proxy = nil`; `ALLOW_PRIVATE_NETWORK=true` disables the deny list. Used by subscription fetches, the create-subscription check and `ctx.fetch`; the LLM and Browserless endpoints use a plain client.
 
-- `extract`: readeck/go-readability → `{title, content, text, byline}`; `content` goes through the sanitizing policy and relative links become absolute. `nil, "no readable content"` when nothing is found.
-- `html.select`: goquery; invalid selectors return `nil, err`; returns a sequence of `{text, html, attrs}` with outer HTML, at most 1000 elements.
+## 13. HTTP API (internal/httpapi)
 
-### 11.5 LLM phase: `ctx.llm(prompt, opts?)`
+### 13.1 Authentication and security
 
-- `nil, "llm not configured"` without base URL, key or model; at most one call per run.
-- `POST {base}/chat/completions`; `messages = [system?, user]`; `max_tokens` from opts or the default, capped; `json=true` adds `response_format: {"type":"json_object"}` and the response is parsed into a table after stripping code fences.
-- system + prompt at most 128 KiB; timeout `min(setting timeout, remaining time)`.
-- Usage tracking and daily limits are deferred.
-
-## 12. Trial runs (internal/trial)
-
-1. `POST /api/feeds/{id}/trial/samples`: read the feed's current source ad hoc through `internal/source`, return the first 3 items in list order. No database writes, no `feed_state` update. A failed read returns the error.
-2. `POST /api/feeds/{id}/trial/run {code, item}`: validate the `item` shape, run the draft once, return `{status, output, error, logs, usage}`; `output` goes through the same validation and sanitizing as real runs.
-3. The frontend loads samples, then runs them one by one, showing each result as it arrives.
-
-Trial runs have their own concurrency gate (1); a client disconnect cancels the context; the route's `WriteTimeout` is at least 130 seconds, other routes 30 seconds.
-
-## 13. Cleanup (finish milestone)
-
-Tracked items bound items, jobs and output items, so the core phase needs no cleanup. The finish milestone adds execution records (and their retention) together with the log page.
-
-## 14. RSS output (internal/rss)
-
-- Route `GET /feeds/{id}.xml`, no login, 404 when the feed does not exist. RSS 2.0 with the `content`, `dc` and `atom` namespaces.
-- Channel: `title`/`link`/`description`/`language`/`image` from the channel info, plus `atom:link rel="self"` and `lastBuildDate`.
-- Items: `processed` and `failed` output items in position order (query in 5.5). Each item renders:
-  - `title`, `link`
-  - `guid isPermaLink="false"`: output item id
-  - `pubDate` (RFC 1123Z): the item's `pubDate`, or the output item's `created_at` when empty
-  - `description`: the item's `description`, or the first 300 characters of the content's plain text when empty; failed items get the failure notice and latest error prepended
-  - `content:encoded` (CDATA), `dc:creator`, `category`
-- Response `ETag` is the sha256 of the rendered body, with 304 support; `Cache-Control: max-age=300`; `Content-Type: application/rss+xml; charset=utf-8`.
-
-## 15. HTTP API (internal/httpapi)
-
-### 15.1 Authentication and security
-
-- `POST /api/login {password}`: sha256 both sides, then `subtle.ConstantTimeCompare`. On success set a signed cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30 days).
-- Login failures are rate limited with a process-wide token bucket, 10 per minute.
+- `POST /api/login {password}`: sha256 both sides, `subtle.ConstantTimeCompare`; signed cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30 days). Login failures are rate limited (10 per minute).
 - CSRF: mutating requests must be `Content-Type: application/json`; an `Origin` header must equal `APP_URL`.
-- Everything under `/api/*` except `/api/login` needs a session; `/feeds/*`, `/healthz` and static assets do not.
-- Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; admin CSP `default-src 'self'; frame-src 'self'; img-src * data:`.
+- `/api/*` except `/api/login` needs a session; `/rss/*`, `/healthz` and static assets do not.
+- Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; admin CSP `default-src 'self'; frame-src 'self'; img-src * data:`.
 
-### 15.2 Routes
+### 13.2 Routes
 
 | Method and path | Purpose |
 | --- | --- |
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session |
-| `POST /api/upstream-info {kind, value}` | "Read from upstream": read the source and return channel info, no side effects |
-| `GET /api/feeds`, `POST /api/feeds` | List (fetch error, failed-item marker, processing count, feed URL); create (checks a successful read first) |
-| `GET/PATCH/DELETE /api/feeds/{id}` | Detail; edit name, source, channel info, interval, retention; delete |
-| `GET /api/feeds/{id}/items` | Tracked items with their output items and jobs, in position order |
-| `GET/PUT /api/feeds/{id}/processor` | Read or save the process script |
-| `POST /api/feeds/{id}/trial/samples`, `POST /api/feeds/{id}/trial/run` | Trial runs |
+| `GET /api/subscriptions`, `POST /api/subscriptions` | List (with `used_by` script names); create: fetch once, reject with the reason on failure, default `name` to the upstream title |
+| `GET/PATCH/DELETE /api/subscriptions/{id}` | Detail (with `used_by`); edit name, URL, `max_items` (URL change re-checks with one fetch); delete |
+| `GET /api/stats` | Home page counts: scripts total / succeeded / failed, subscriptions, running; today's LLM tokens and limit from M3 |
+| `GET /api/scripts`, `POST /api/scripts` | List (status, last run, last error, output URL); create |
+| `GET/PATCH/DELETE /api/scripts/{id}` | Detail with `last_logs`; edit name, code (compiled first; syntax errors return their line), interval, `subscription_ids`; delete |
+| `POST /api/trial {script_id?, code, subscription_ids}` | Trial run; `script_id` selects whose cache is read (none for an unsaved script) |
 | `GET/PUT /api/settings` | Settings (key and token masked) |
-| `GET /api/script-docs` | Injected function docs for LLMs (Markdown, embedded; core phase: item fields, three endings, `ctx.log`, `ctx.feed`, sandbox rules; later phases extend it) |
-| `GET /feeds/{id}.xml` | RSS |
+| `GET /api/script-docs` | Embedded Markdown for LLMs: script shape, `ctx` functions, input and return value, sandbox rules, an example |
+| `GET /rss/{id}.xml` | Output |
 | `GET /healthz` | Health check |
 | `GET /*` | SPA assets; unknown paths return `index.html` |
 
 Errors use `{ "error": { "code": "validation", "message": "...", "field": "url" } }`.
 
-### 15.3 Settings
+**Timeouts and limits**: request bodies are capped at 1 MiB (script code at 256 KiB); headers at 64 KiB. Handlers use the request context, so a client disconnect cancels the work.
 
-Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token means unchanged and an empty string means cleared. The settings service keeps an atomic snapshot, so modules see new values immediately after saving.
+- The trial route has no server write timeout; the run deadline bounds it, and closing the page cancels it.
+- Subscription create and URL edit are bounded by `fetch_timeout_sec`.
+- Other routes: 30 seconds.
+
+### 13.3 Settings
+
+Masks show only the last 4 characters. In `PUT`, an omitted or `null` key/token means unchanged and an empty string means cleared. The settings service keeps an atomic snapshot.
 
 | Group | Key | Default | Validation |
 | --- | --- | --- | --- |
-| Global | `worker_concurrency` | 2 | 1–8 |
-| | `min_fetch_interval_min` | 15 | ≥ 15 |
-| | `default_fetch_interval_min` | 60 | ≥ minimum interval |
-| | `default_retention` | 50 | 1–500 |
+| Global | `concurrency` | 2 | 1–8 |
+| | `min_interval_min` | 15 | ≥ 1 |
+| | `default_interval_min` | 60 | ≥ minimum |
+| | `default_max_items` | 20 | 1–500 |
+| | `run_deadline_sec` | 600 | 30–3600 |
+| | `max_input_bytes` / `max_output_bytes` | 32 MiB / 8 MiB | 1–256 MiB |
 | Fetching | `user_agent` | `Moonfeed/<version>` | non-empty |
-| | `timeout_sec` | 30 | 1–110 |
-| | `max_body_bytes` | 5 MiB | 64 KiB–20 MiB |
-| Browserless (fetch phase) | `endpoint` / `token` | empty (disabled) | URL / — |
+| | `fetch_timeout_sec` | 30 | 1–300 |
+| | `max_body_bytes` | 5 MiB | 64 KiB–50 MiB |
+| Cache | `max_entry_bytes` / `max_entries` / `max_total_bytes` | 1 MiB / 10,000 / 100 MiB | positive |
+| Browserless (fetch phase) | `endpoint` / `token` | empty | URL / — |
 | LLM (LLM phase) | `base_url` / `api_key` / `model` | empty | URL / — / — |
-| | `timeout_sec` | 60 | 5–110 |
-| | `default_max_tokens` / `max_tokens_cap` | 512 / 4096 | 1–32768, default ≤ cap |
+| | `llm_timeout_sec` | 120 | 5–600 |
+| | `default_max_tokens` / `max_tokens_cap` | 1024 / 8192 | 1–65536, default ≤ cap |
+| | `daily_token_limit` | 0 (unlimited) | ≥ 0 |
 
-## 16. Frontend (web/)
+## 14. Frontend (web/)
 
-### 16.1 Project
+### 14.1 Project
 
-- Vite 8 + `@solidjs/vite-plugin` + TypeScript 7 + `solid-js`/`@solidjs/web` 2 + `@solidjs/router` 2.
-- Tailwind CSS 4 + daisyUI 5; use daisyUI component classes and Tailwind utilities, with as little custom CSS as possible.
-- i18n: Chinese and English UI. Message catalogs are typed TypeScript objects (`zh` and `en` with the same keys); the language defaults to the browser language, can be switched in the UI and is remembered in localStorage. Server error messages stay English; the UI translates by `error.code` and falls back to the message.
-- In development Vite runs on port 5173 (matching `APP_URL`) and proxies `/api` and `/feeds` to 8080.
-- Builds to `web/dist`, embedded by `web/embed.go` (`//go:embed all:dist`). `web/dist/` is ignored by git; on a fresh clone run `pnpm --dir web build` before Go builds or tests, because `go:embed` needs it.
-- devenv adds a `build` script; `devenv up` starts Vite and the Go service (environment injected by secretspec).
+- Vite + `@solidjs/vite-plugin` + TypeScript + `solid-js`/`@solidjs/web` 2 + `@solidjs/router` 2; Tailwind CSS 4 + daisyUI 5 with minimal custom CSS.
+- zh/en message catalogs as typed objects with identical keys; browser language by default, switchable and remembered in localStorage. Server errors stay English; the UI translates by `error.code`.
+- Vite on 5173 proxies `/api` and `/rss` to 8080. Builds to `web/dist`, embedded by `web/embed.go`.
 
-### 16.2 Pages
+### 14.2 Pages
 
 | Route | Content |
 | --- | --- |
 | `/login` | Password login |
-| `/` | Feed list: health stats, search, "needs attention" filter; cards with name, fetch error, failed-item marker, processing count, copy feed URL; create |
-| `/feeds/new` | Form (source URL, "Read from upstream", channel info, interval, retention) |
-| `/feeds/:id`, `/feeds/:id/script`, `/feeds/:id/settings` | Header (health, output RSS URL, fetch times, last error) and route tabs **Items**, **Script**, **Settings** (the same form plus delete); the finish milestone adds **Logs** |
+| `/` | Stat cards, then the script list. Cards: scripts (total, last run succeeded, last run failed; the failed count filters the list), subscriptions, running now, and from M3 today's LLM tokens / daily limit. List: name, status badge, last run and last success time, last error, copy output URL; create |
+| `/scripts/new`, `/scripts/:id` | Script page (below) |
+| `/subscriptions` | Subscription list with `used_by`; add and edit in a modal (URL, name, N); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
 | `/settings` | Settings |
 
 The shell has a sidebar (a modal menu on small screens) with language, light/dark/system theme and logout; success feedback uses toasts.
 
-**Items**: an item with a job shows "processing"; otherwise its output status, and failed items show their latest error and "waiting for the next fetch".
+**Script page**: header with name, status, output URL and last error; a settings panel (name, interval, subscription multi-select, delete); CodeMirror (Lua highlighting, error line highlighting, draft autosaved to localStorage with an "unsaved draft" notice, Ctrl/⌘+S saves); the injected function docs from `GET /api/script-docs` with a **Copy** button; **Trial run** runs the editor's draft with the panel's current selection and shows the item list (title; link clickable only when it parses as an http(s) URL, otherwise plain text; pubDate; description previewed in `<iframe sandbox srcdoc>` without `allow-scripts` or `allow-same-origin`), the raw XML, logs and errors rendered as text; latest real run logs are shown under the editor.
 
-**Script page**: CodeMirror on the left (Lua highlighting, error line highlighting, draft autosaved to localStorage, "unsaved draft" notice, Ctrl/⌘+S saves); on the right the injected function docs (rendered from the embedded Markdown of `GET /api/script-docs`, with a **Copy** button that copies the raw Markdown for the user's LLM); below, a "Trial run" button and up to 3 side-by-side results (title, link, description, pubDate; content previewed in `<iframe sandbox srcdoc>`); a sticky "Save" bar at the bottom. Saving an empty script asks for confirmation.
-
-### 16.3 Requests
+### 14.3 Requests
 
 A thin `api.ts`: one error format, redirect to login on 401. Page data uses Solid 2's async primitives; no state management library.
 
-## 17. Testing
+## 15. Testing
 
-| Layer | Content | Method |
+Two layers. Put each behavior in the cheapest layer that proves it: rules, edge cases, races and error mapping stay in fast tests; an end-to-end test covers only a user journey across the SPA, HTTP API, runner and SQLite that fast tests cannot connect.
+
+### 15.1 Fast tests (`devenv shell -- tests`)
+
+Run during development and by CI on every push. Go runs `go test -race -timeout=30s ./...`; the frontend runs Vitest.
+
+- **Go isolation**: no disk, network, sockets, external services or real time. Inject `Clock`, `NewID`, the HTTP transport (fake `http.RoundTripper` serving upstream feeds and LLM replies) and in-memory SQLite; wait on fake ticks or channel signals.
+- **In-memory SQLite**: each test opens a uniquely named shared in-memory database (memdb VFS) used by both the read and write pools, and keeps one connection open for the test's lifetime. Restart recovery is tested by building a new service on the same live database.
+- **Time**: run deadlines and scheduler waits come from the fake `Clock`, never from `context.WithDeadline` on wall time.
+- **Concurrency**: where a test needs an ordering (for example a script deleted during a run), it uses channel barriers in fakes, not sleeps.
+- **Frontend isolation**: behaviour tests in `web/test/` render the whole app with happy-dom and Testing Library, with the `src/api/` modules mocked in `web/test/setup.ts`; no real browser.
+
+| Area | Content | Method |
 | --- | --- | --- |
-| Unit | dedup keys, tracked-item computation, pubDate validity, return value validation (core.feature examples), sanitizing policy, netguard IP table, RSS golden files | table-driven |
-| Store | successful fetch transaction (delete outside set, positions, dispatch rule, UPSERT keeps ids, rollback); source change race; no double claims; commit by job id (old job after re-entry); output write rules; startup recovery; feed delete cascade | in-memory SQLite |
-| Sandbox | allowlist and Lua 5.5 behaviour (extend `luaprobe`), resource limit classification, error line numbers | golua |
-| End-to-end | every core.feature scenario | `internal/e2e`: Fake Clock, mocked `NewID`, fake upstream, gofeed parses the output as a reader would |
-| Host functions (later phases) | fetch, Browserless, LLM | fake `http.RoundTripper` on the injected client (no sockets), with separate cases for rejection |
-| Frontend | `biome check`, `tsc`; behaviour tests that render the whole app at a URL and drive it like a user (login, feed list, create/edit/delete, items, script editor and trial, settings, preferences) | Vitest + happy-dom + Testing Library in `web/test/`, API modules mocked in `web/test/setup.ts`; no real browser binaries |
+| Unit | fingerprint framing vectors, upstream mapping and first-N dedupe, value codec round trips and rejections, return value validation, sanitizing, XML character handling, netguard IP table, RSS golden files | table-driven |
+| Store | cascades, cache quota, mark and sweep, finalize after the script was deleted leaves no rows, restart recovery | in-memory SQLite |
+| Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
+| Scenarios | every core.feature scenario, including scheduling, publication and cache sweep | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
+| Host functions (later phases) | fetch, Browserless, LLM, daily quota | fake `http.RoundTripper` |
+| Frontend | lint, `tsc`, login, script list, script page and trial UI, subscriptions, settings, preferences | Vitest + happy-dom |
 
-`devenv shell -- tests` has a 30-second timeout, so end-to-end tests use the Fake Clock and never wait for real time.
+### 15.2 End-to-end tests (`devenv --profile e2e shell -- e2e`)
 
-## 18. Milestones
+- Opt-in devenv profile: the default shell never downloads a browser and has no `e2e` command. The profile sets `PLAYWRIGHT_BROWSERS_PATH` to nixpkgs' `playwright-driver` browsers (headless Chromium only), `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` and `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true`. `@playwright/test` in `web/package.json` must equal `pkgs.playwright-driver.version`; bump it after `devenv update`.
+- The `e2e` script creates a temporary directory, builds `web/dist` and the binary into it (or uses a prebuilt `E2E_MOONFEED_BIN`), and runs `pnpm --dir web exec playwright test` with `E2E_MOONFEED_BIN` and `E2E_DATA_DIR`. Extra arguments go to Playwright.
+- Playwright starts the binary (temporary disk database, `ALLOW_PRIVATE_NETWORK=true`) and `web/e2e/fixtures/server.ts`, a local site serving RSS and Atom feeds; tests never reach the internet. Ports, password and the stored session live in `web/e2e/env.ts`; a `setup` project signs in through the API.
+- Tests share one server and database and run serially, so each spec creates its own subscriptions and scripts and asserts only on them. Playwright sets `locale: 'zh-CN'`; select elements by role and accessible name with the `zh-CN` copy, and name each test after the core.feature scenario it covers.
+- Journeys: sign in; add a subscription (success and an unreachable URL); create a script selecting two subscriptions, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a subscription used by a script and see the confirmation; the output URL of a script whose code always fails returns 404. Scheduled runs and publication are covered by the scenario tests, not end to end.
+- CI (when implemented): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
-Every milestone ends with `devenv shell -- check` and `devenv shell -- tests` passing.
+## 16. Milestones
 
-- **M0 Upgrade**: `devenv.nix` uses `go_1_27`; `go.mod` moves to `go 1.27` and golua v0.4.1; golangci-lint as a Go tool; extend `luaprobe`.
-- **M1 Core business**: config, clock, ids, store (schema 5.2), netguard, source (`rss_url`), feed, scheduler, item, sandbox, hostapi (log, feed), worker, trial, settings (global, fetching), rss, httpapi; `/api/script-docs` (core content); frontend login, feed list and form, items page, script page, zh/en i18n. Acceptance: every core.feature scenario.
+Every milestone ends with `devenv shell -- check` and `devenv shell -- tests` passing; from M1 on, also `devenv --profile e2e shell -- e2e`.
+
+- **M1 Core business**: delete the previous implementation; config, clock, ids, store, netguard, fingerprint, settings, upstream, luavalue, sandbox (`ctx.feeds`, `ctx.cache`, `ctx.hash`, `ctx.now`, `ctx.log`), rss, catalog, cache, runner, scheduler, httpapi, script docs; frontend login, script list, script page, subscriptions, settings, zh/en; the e2e profile, Playwright setup and fixture server. Acceptance: every core.feature scenario in `internal/scenario` and the end-to-end journeys.
 - **M2 Fetch**: `ctx.fetch` (encoding, egress policy, Browserless), `ctx.extract`, `ctx.html.select`, Browserless settings, redaction.
-- **M3 LLM**: LLM settings, `ctx.llm` (with json).
-- **M4 Finish**: execution records and log page, cleanup, deployment docs (reverse proxy, `GOMEMLIMIT`, permissions).
+- **M3 LLM**: LLM settings, `ctx.llm` (with json), daily token quota.
+- **M4 Finish**: run history and log page, deployment docs (reverse proxy, `GOMEMLIMIT`, permissions).
 
-## 19. Risks
+## 17. Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| golua is alpha and just moved to Lua 5.5 | `luaprobe` regression tests; `GOMEMLIMIT` backstop; strict allowlist; compile outside limits and recover panics (10.1) |
-| Large host allocations escape VM memory accounting | `RequireBytes` for bodies, global size limit |
-| Full fetches cost bandwidth and upstream load | 15-minute minimum interval; add conditional requests if needed |
-| Persistently failing items rerun on every successful fetch | no external cost in the core phase; reconsider a limit after the LLM phase |
-| Feeds listing oldest items first | the rules keep the oldest N; visible on the items page |
-| An item that leaves and re-enters the tracked items is reprocessed with a new GUID | accepted |
+| golua is alpha | `luaprobe` regression tests; `GOMEMLIMIT` backstop; strict allowlist; compile outside limits and recover panics |
+| Large host allocations escape VM memory accounting | `RequireBytes` for fetched bodies and built tables; input and output caps |
+| Several scripts fetching the same subscription | single user, low volume; coalescing is deferred |
+| Long trial runs hold an HTTP request open | single user; disconnect cancels; deadline bounds it |
+| Browserless loads redirects and subresources outside netguard | only the submitted target URL is checked; documented in the settings page |
+| A run that keeps failing keeps an old output online | the script list shows the failure prominently |
 | Some OpenAI-compatible services reject `response_format` | clear error; the script degrades |

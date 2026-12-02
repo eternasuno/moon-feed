@@ -13,27 +13,35 @@ Moonfeed: a self-hosted, single-user RSS post-processing service. Go + SQLite ba
 | Purpose | Command |
 | --- | --- |
 | Lint Go and frontend (golangci-lint, Biome, `tsc`) | `devenv shell -- check` |
-| All tests: Go (`-race`, 30 s timeout) and Vitest | `devenv shell -- tests` |
+| Fast tests: Go (`-race`, 30 s timeout) and Vitest | `devenv shell -- tests` |
+| End-to-end tests: Playwright against the built binary (opt-in profile; added in milestone 1) | `devenv --profile e2e shell -- e2e` |
 | Frontend tests only | `pnpm --dir web test` |
 | golua prototype tests | `devenv shell -- lua-test` |
 | Development: Go service (:8080) + Vite HMR (:5173) | `devenv up` |
 | Frontend lint autofix | `pnpm --dir web exec biome check --write` |
 
-Run `check` and `tests` before declaring a change done. Report failures with their output instead of weakening tests or lint config.
+Run `check` and `tests` before declaring a change done; once the e2e profile exists, also run `e2e` for changes that affect a user journey. Report failures with their output instead of weakening tests or lint config.
+
+## Testing layers
+
+Put each behavior in the cheapest layer that proves it (details in the `moonfeed-plan` design, section 15).
+
+- **Fast tests** (`tests`): rules, edge cases, races and error mapping. They must run anywhere (CI included) without the external environment; core.feature scenarios run in-process in `internal/scenario` with a fake clock and fake upstream transport.
+- **End-to-end tests** (`e2e`): Playwright in `web/e2e/` drives the real binary in headless Chromium from nixpkgs, with a temporary disk database and a local fixture server (`web/e2e/fixtures/server.ts`); never the internet. Only user journeys across the SPA, HTTP API, runner and SQLite that fast tests cannot connect. `@playwright/test` must equal the nixpkgs `playwright-driver` version.
 
 ## Layout
 
 - `cmd/moonfeed/`: entry point (composition root: config, store, services, HTTP server).
 - `internal/`: Go packages; `internal/luaprobe/` holds the golua regression tests.
-- `web/`: SolidJS app; `src/` must not import from `test/`, and `src/api/` (request modules and wire types) must not import Solid or UI code. `web/test/` holds Vitest + happy-dom behaviour tests that render the whole app via `test/render.tsx` with API modules mocked in `web/test/setup.ts`.
+- `web/`: SolidJS app; `src/` must not import from `test/` or `e2e/`, and `src/api/` (request modules and wire types) must not import Solid or UI code. `web/test/` holds Vitest + happy-dom behaviour tests that render the whole app via `test/render.tsx` with API modules mocked in `web/test/setup.ts`; `web/e2e/` holds the Playwright tests.
 - Module path: `github.com/eternasuno/moon-feed`.
 
 ## Go conventions
 
-- golangci-lint v2 is a Go tool declared in `go.mod` (`go tool golangci-lint`, run by `check`; CI needs only Go). Config `.golangci.yml`: functions ≤ 40 lines / 40 statements, non-test files ≤ 400 lines excluding comments and blank lines, cognitive complexity ≤ 10, `depguard` package layering (foundation → `sandbox`/`settings` → `source` → `feed`/`rss`/`worker` → `scheduler`/`trial` → `httpapi`; consumers declare the interfaces they need), `errorlint`, `gosec`, `bodyclose`, `sqlclosecheck`, `rowserrcheck`, `revive` rules. Test files are exempt from `errcheck`, `funlen`, `gocognit`, `gosec`.
+- golangci-lint v2 is a Go tool declared in `go.mod` (`go tool golangci-lint`, run by `check`; CI needs only Go). Config `.golangci.yml`: functions ≤ 40 lines / 40 statements, non-test files ≤ 400 lines excluding comments and blank lines, cognitive complexity ≤ 10, `depguard` package layering (the layers in the `moonfeed-plan` design, section 3; consumers declare the interfaces they need), `errorlint`, `gosec`, `bodyclose`, `sqlclosecheck`, `rowserrcheck`, `revive` rules. Test files are exempt from `errcheck`, `funlen`, `gocognit`, `gosec`.
 - Format with `gofmt`. Pass `context.Context` as the first argument.
 - Inject time and id generation (`Clock`, `NewID`) instead of calling `time.Now` or `uuid.NewV7` directly in business code, so tests stay deterministic.
-- Tests must run anywhere (CI included) without the external environment: no disk, network, sockets or external services, and no sleeping on real time. Inject side-effecting dependencies (clock, IDs, HTTP client transport, in-memory SQLite) and fake them; frontend tests mock the API request modules. The suite has a 30-second timeout.
+- Fast Go tests: no disk, network, sockets or external services, and no sleeping on real time. Inject side-effecting dependencies (clock, IDs, HTTP client transport, in-memory SQLite) and fake them; frontend tests mock the API request modules. The suite has a 30-second timeout.
 
 ## SQLite conventions
 
