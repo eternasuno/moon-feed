@@ -2,434 +2,248 @@ package scheduler_test
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"reflect"
-	"sync"
-	"sync/atomic"
+	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/clock"
-	"github.com/eternasuno/moon-feed/internal/feed"
 	"github.com/eternasuno/moon-feed/internal/ids"
-	"github.com/eternasuno/moon-feed/internal/item"
+	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/scheduler"
 	"github.com/eternasuno/moon-feed/internal/settings"
-	"github.com/eternasuno/moon-feed/internal/source"
 	"github.com/eternasuno/moon-feed/internal/store"
 )
 
-const fetchInterval = time.Hour
+const scriptCode = `local f=ctx.feeds(); return {title=f[1].id, link="", description="", items={}}`
 
-func TestFetchDueDispatchesAndReschedules(t *testing.T) {
-	reader := &fakeReader{read: success}
-	s, c, _ := newScheduler(t, reader)
-	var dispatched atomic.Int32
-	s.OnDispatch = func() { dispatched.Add(1) }
-	f := createFeed(t, s.Repo, "due")
-
-	fetchDue(t, s)
-	got := getFeed(t, s.Repo, f.ID)
-	if got.Processing != 1 || dispatched.Load() != 1 {
-		t.Fatalf("processing jobs = %d, dispatch calls = %d, want 1 each", got.Processing, dispatched.Load())
-	}
-
-	wantNext := c.Now().Add(fetchInterval).UnixMilli()
-	if got.State.NextFetchAt != wantNext {
-		t.Fatalf("next fetch = %d, want %d", got.State.NextFetchAt, wantNext)
-	}
-
-	fetchDue(t, s)
-	if got := reader.calls.Load(); got != 1 {
-		t.Fatalf("reads before interval = %d, want 1", got)
-	}
-
-	c.Advance(fetchInterval)
-	fetchDue(t, s)
-	if got := reader.calls.Load(); got != 2 {
-		t.Fatalf("reads at interval = %d, want 2", got)
-	}
-
-	if got := dispatched.Load(); got != 1 {
-		t.Fatalf("dispatch calls after refetch = %d, want 1", got)
-	}
-}
-
-func TestFetchDueLimitsConcurrentReads(t *testing.T) {
-	started := make(chan struct{}, 6)
-	release := make(chan struct{})
-	var active, peak atomic.Int32
-	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
-		current := active.Add(1)
-		defer active.Add(-1)
-		for previous := peak.Load(); current > previous; previous = peak.Load() {
-			if peak.CompareAndSwap(previous, current) {
-				break
-			}
-		}
-
-		started <- struct{}{}
-		return readAfterRelease(ctx, src, release)
-	}}
-	s, _, _ := newScheduler(t, reader)
-	for i := range 6 {
-		createFeed(t, s.Repo, fmt.Sprintf("feed-%d", i))
-	}
-
-	finished := startFetchDue(t, s)
-	for range 4 {
-		<-started
-	}
-
-	for range 2 {
-		release <- struct{}{}
-		<-started
-	}
-
-	close(release)
-	if err := <-finished; err != nil {
-		t.Fatal(err)
-	}
-
-	if got := peak.Load(); got != 4 {
-		t.Errorf("peak concurrent reads = %d, want 4", got)
-	}
-}
-
-func TestFetchDueRechecksQueuedFeedsAfterSlotOpens(t *testing.T) {
-	started := make(chan source.Source, 6)
-	release := make(chan struct{})
-	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
-		started <- src
-
-		return readAfterRelease(ctx, src, release)
-	}}
-	s, c, _ := newScheduler(t, reader)
-	feeds := make(map[source.Source]feed.Feed)
-	for i := range 6 {
-		f := createFeed(t, s.Repo, fmt.Sprintf("queued-%d", i))
-		feeds[f.Source] = f
-	}
-
-	finished := startFetchDue(t, s)
-	for range 4 {
-		delete(feeds, <-started)
-	}
-
-	var newSource source.Source
-	for src, f := range feeds {
-		if newSource.Value == "" {
-			newSource = src
-			newSource.Value += "-edited"
-			if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `UPDATE feed_sources SET value = ? WHERE feed_id = ?`, newSource.Value, f.ID); err != nil {
-				t.Error(err)
-			}
-		} else if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `UPDATE feed_state SET next_fetch_at = ? WHERE feed_id = ?`, c.Now().Add(fetchInterval).UnixMilli(), f.ID); err != nil {
-			t.Error(err)
-		}
-	}
-
-	close(release)
-	if err := <-finished; err != nil {
-		t.Fatal(err)
-	}
-
-	if got := reader.calls.Load(); got != 5 {
-		t.Fatalf("upstream calls = %d, want 5", got)
-	}
-
-	assertRead(t, started, newSource)
-}
-
-func TestSchedulerLoopWakesOnTimerAndNotify(t *testing.T) {
-	read := make(chan source.Source, 4)
-	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
-		read <- src
-		return success(ctx, src)
-	}}
-	s, c, _ := newScheduler(t, reader)
-	loopClock := &observedClock{Fake: c, waits: make(chan time.Duration, 4)}
-	s.Clock = loopClock
-	first := createFeed(t, s.Repo, "on-start")
-	ctx, cancel := context.WithCancel(t.Context())
-	s.Start(ctx)
-	t.Cleanup(func() {
-		cancel()
-		s.Wait()
-	})
-	assertRead(t, read, first.Source)
-	if wait := <-loopClock.waits; wait != 30*time.Second {
-		t.Fatalf("loop wait = %v, want 30s", wait)
-	}
-
-	second := createFeed(t, s.Repo, "on-timer")
-	c.Advance(30 * time.Second)
-	assertRead(t, read, second.Source)
-	<-loopClock.waits
-
-	third := createFeed(t, s.Repo, "on-notify")
-	s.Notify()
-	assertRead(t, read, third.Source)
-	cancel()
-	s.Wait()
-}
-
-func TestSchedulerLoopBacksOffPersistenceErrorsPerFeed(t *testing.T) {
-	read := make(chan source.Source, 4)
-	reader := &fakeReader{read: func(ctx context.Context, src source.Source) (source.Result, error) {
-		read <- src
-
-		return success(ctx, src)
-	}}
-	s, c, _ := newScheduler(t, reader)
-	loopClock := &observedClock{Fake: c, waits: make(chan time.Duration, 4)}
-	s.Clock = loopClock
-	first := createFeed(t, s.Repo, "write-fails")
-	if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `CREATE TRIGGER reject_fetch BEFORE UPDATE ON feed_state
-		BEGIN SELECT RAISE(ABORT, 'test write failure'); END`); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	s.Start(ctx)
-	t.Cleanup(func() {
-		cancel()
-		s.Wait()
-	})
-	assertRead(t, read, first.Source)
-	wait := <-loopClock.waits
-	if wait <= 0 || wait > 30*time.Second {
-		t.Fatalf("persistence retry wait = %v, want a positive bounded delay", wait)
-	}
-
-	if _, err := s.Repo.DB.Write.ExecContext(t.Context(), `DROP TRIGGER reject_fetch`); err != nil {
-		t.Fatal(err)
-	}
-
-	second := createFeed(t, s.Repo, "healthy")
-	s.Notify()
-	assertRead(t, read, second.Source)
-	<-loopClock.waits
-	if got := reader.calls.Load(); got != 2 {
-		t.Fatalf("upstream calls before retry = %d, want 2", got)
-	}
-
-	c.Advance(wait)
-	assertRead(t, read, first.Source)
-	<-loopClock.waits
-	if got := getFeed(t, s.Repo, first.ID).State.LastSuccessAt; got == nil {
-		t.Fatal("retry did not commit")
-	}
-}
-
-func TestFetchDueUsesPersistedGlobalDefaults(t *testing.T) {
-	reader := &fakeReader{}
-	s, c, prefs := newScheduler(t, reader)
-	initial := prefs.Get()
-	initial.Global.DefaultRetention = 1
-	if err := prefs.Save(t.Context(), initial); err != nil {
-		t.Fatal(err)
-	}
-
-	current := prefs.Get()
-	current.Global.DefaultRetention = 2
-	current.Global.DefaultFetchIntervalMin = 90
-	reader.read = func(ctx context.Context, _ source.Source) (source.Result, error) {
-		if err := prefs.Save(ctx, current); err != nil {
-			t.Error(err)
-		}
-
-		return source.Result{Entries: []source.Entry{source.NewEntry(item.Item{Title: "first"}), source.NewEntry(item.Item{Title: "second"})}}, nil
-	}
-	f := createFeed(t, s.Repo, "current-defaults")
-	fetchDue(t, s)
-	if got := len(trackedItems(t, s.Repo, f.ID)); got != 2 {
-		t.Errorf("retained items = %d, want 2", got)
-	}
-
-	want := c.Now().Add(90 * time.Minute).UnixMilli()
-	if got := getFeed(t, s.Repo, f.ID).State.NextFetchAt; got != want {
-		t.Errorf("next fetch = %d, want %d", got, want)
-	}
-}
-
-func TestFetchDueAppliesRetentionEditDuringRead(t *testing.T) {
-	reader := &fakeReader{read: success}
-	s, c, prefs := newScheduler(t, reader)
-	f := createFeed(t, s.Repo, "retention-edit")
-	fetchDue(t, s)
-	c.Advance(fetchInterval)
-	reader.read = func(ctx context.Context, _ source.Source) (source.Result, error) {
-		in := f.Input
-		in.Options.MaxItems = new(1)
-		if _, err := s.Repo.Update(ctx, f.ID, in, prefs.Get().Global); err != nil {
-			t.Error(err)
-		}
-
-		return source.Result{Entries: []source.Entry{source.NewEntry(item.Item{Title: "new"}), source.NewEntry(item.Item{Title: "excess"})}}, nil
-	}
-	fetchDue(t, s)
-	if items := trackedItems(t, s.Repo, f.ID); len(items) != 1 {
-		t.Errorf("tracked items after retention edit = %d, want 1", len(items))
-	}
-
-	if got, want := getFeed(t, s.Repo, f.ID).State.LastSuccessAt, c.Now().UnixMilli(); got == nil || *got != want {
-		t.Errorf("refetch did not record success at %d", want)
-	}
-}
-
-func TestFetchDueDiscardsResultAfterIntervalEdit(t *testing.T) {
-	for _, readErr := range []error{nil, errors.New("upstream unavailable")} {
-		name := "success"
-		if readErr != nil {
-			name = "failure"
-		}
-
-		t.Run(name, func(t *testing.T) {
-			reader := &fakeReader{read: success}
-			s, c, prefs := newScheduler(t, reader)
-			f := createFeed(t, s.Repo, "interval-edit")
-			fetchDue(t, s)
-			c.Advance(fetchInterval)
-			reader.read = func(ctx context.Context, src source.Source) (source.Result, error) {
-				in := f.Input
-				in.Options.FetchIntervalMin = new(120)
-				if _, err := s.Repo.Update(ctx, f.ID, in, prefs.Get().Global); err != nil {
-					t.Error(err)
-				}
-
-				return source.Result{Entries: []source.Entry{source.NewEntry(item.Item{Title: "stale"})}}, readErr
-			}
-			before := getFeed(t, s.Repo, f.ID).State
-			items := trackedItems(t, s.Repo, f.ID)
-			fetchDue(t, s)
-			before.NextFetchAt = c.Now().Add(fetchInterval).UnixMilli()
-			if got := getFeed(t, s.Repo, f.ID).State; !reflect.DeepEqual(got, before) {
-				t.Errorf("state after edit = %+v, want %+v", got, before)
-			}
-
-			if got := trackedItems(t, s.Repo, f.ID); !reflect.DeepEqual(got, items) {
-				t.Errorf("tracked items after edit = %+v, want %+v", got, items)
-			}
-		})
-	}
-}
-
-type fakeReader struct {
-	calls atomic.Int32
-	read  func(context.Context, source.Source) (source.Result, error)
-}
-
-func (r *fakeReader) Read(ctx context.Context, src source.Source) (source.Result, error) {
-	r.calls.Add(1)
-
-	return r.read(ctx, src)
-}
-
-func success(context.Context, source.Source) (source.Result, error) {
-	return source.Result{Entries: []source.Entry{source.NewEntry(item.Item{Title: "entry"})}}, nil
-}
-
-func readAfterRelease(ctx context.Context, src source.Source, release <-chan struct{}) (source.Result, error) {
-	select {
-	case <-ctx.Done():
-		return source.Result{}, ctx.Err()
-	case <-release:
-		return success(ctx, src)
-	}
-}
-
-type observedClock struct {
+type pollClock struct {
 	*clock.Fake
-	waits chan time.Duration
+	pollReady chan struct{}
 }
 
-func (c *observedClock) After(wait time.Duration) <-chan time.Time {
-	timer := c.Fake.After(wait)
-	c.waits <- wait
+func (c pollClock) After(d time.Duration) <-chan time.Time {
+	timer := c.Fake.After(d)
+	if d == 5*time.Minute {
+		c.pollReady <- struct{}{}
+	}
 
 	return timer
 }
 
-func newScheduler(t *testing.T, reader scheduler.SourceReader) (*scheduler.Scheduler, *clock.Fake, *settings.Service) {
+type fetchFunc func(context.Context, model.Subscription) (model.Feed, error)
+
+func (f fetchFunc) Fetch(ctx context.Context, sub model.Subscription) (model.Feed, error) {
+	return f(ctx, sub)
+}
+
+func setup(t *testing.T) (*scheduler.Scheduler, pollClock) {
 	t.Helper()
 	db, err := store.OpenMemory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = db.Close() })
 
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
+	fake := pollClock{Fake: clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)), pollReady: make(chan struct{}, 8)}
+	newID := ids.Sequence()
+	prefs, err := settings.Load(t.Context(), db, newID, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gate := runner.NewGate(1)
+	r := &runner.Runner{DB: db, Clock: fake.Fake, NewID: newID, Settings: prefs, Gate: gate}
+
+	return &scheduler.Scheduler{DB: db, Clock: fake, Runner: r, Gate: gate}, fake
+}
+
+func insertScript(t *testing.T, s *scheduler.Scheduler, next, started *int64) (id, subID string) {
+	t.Helper()
+	id, subID = s.Runner.NewID(), s.Runner.NewID()
+	now := s.Clock.Now().UnixMilli()
+	exec(t, s, `INSERT INTO scripts (id, name, code, interval_min, next_run_at, last_started_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, id, scriptCode, 30, next, started, now, now)
+	exec(t, s, `INSERT INTO subscriptions (id, name, url, max_items, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		subID, subID, "https://example.test/feed", 2, now, now)
+	exec(t, s, `INSERT INTO script_subscriptions (id, script_id, subscription_id, created_at) VALUES (?, ?, ?, ?)`,
+		s.Runner.NewID(), id, subID, now)
+
+	return id, subID
+}
+
+func exec(t *testing.T, s *scheduler.Scheduler, query string, args ...any) {
+	t.Helper()
+	if _, err := s.DB.Write.ExecContext(t.Context(), query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type scriptState struct {
+	next, started, finished sql.NullInt64
+	status                  sql.NullString
+	reason                  string
+}
+
+func readState(t *testing.T, s *scheduler.Scheduler, id string) scriptState {
+	t.Helper()
+	var state scriptState
+	err := s.DB.Read.QueryRowContext(t.Context(), `SELECT next_run_at, last_started_at, last_finished_at, last_status, last_error
+		FROM scripts WHERE id = ?`, id).Scan(&state.next, &state.started, &state.finished, &state.status, &state.reason)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return state
+}
+
+func TestRecoverFinishesOnlyInterruptedRuns(t *testing.T) {
+	s, fake := setup(t)
+	now := fake.Now()
+	due := now.Add(-time.Minute).UnixMilli()
+	never, _ := insertScript(t, s, &due, nil)
+	interrupted, _ := insertScript(t, s, nil, &due)
+	before := readState(t, s, never)
+	if err := s.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if after := readState(t, s, never); after != before {
+		t.Fatalf("untouched script: before=%+v after=%+v", before, after)
+	}
+
+	got := readState(t, s, interrupted)
+	if !got.finished.Valid || got.finished.Int64 != now.UnixMilli() || !got.next.Valid || got.next.Int64 != now.Add(30*time.Minute).UnixMilli() || got.status.String != "failed" || got.reason != "interrupted by restart" {
+		t.Fatalf("recovered state = %+v", got)
+	}
+}
+
+func start(t *testing.T, s *scheduler.Scheduler) (context.CancelFunc, <-chan error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+
+	return cancel, done
+}
+
+func TestSchedulerClaimsDueInOrderWithOneSlot(t *testing.T) {
+	s, fake := setup(t)
+	now := fake.Now()
+	second, secondSub := insertScript(t, s, new(now.UnixMilli()), nil)
+	first, firstSub := insertScript(t, s, new(now.Add(-time.Minute).UnixMilli()), nil)
+	alreadyRunning, _ := insertScript(t, s, nil, new(now.Add(-time.Minute).UnixMilli()))
+	before := readState(t, s, alreadyRunning)
+	entered, release := make(chan string), make(chan struct{})
+	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, sub model.Subscription) (model.Feed, error) {
+		select {
+		case entered <- sub.ID:
+		case <-ctx.Done():
+			return model.Feed{}, ctx.Err()
+		}
+
+		select {
+		case <-release:
+			return model.Feed{ID: sub.ID}, nil
+		case <-ctx.Done():
+			return model.Feed{}, ctx.Err()
 		}
 	})
-	c := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
-	newID := ids.Sequence()
-	prefs, err := settings.Load(t.Context(), db, c, newID, "test")
-	if err != nil {
+	cancel, done := start(t, s)
+	if got := <-entered; got != firstSub {
+		t.Fatalf("first started subscription = %s, want %s", got, firstSub)
+	}
+
+	if got := readState(t, s, first); got.next.Valid || !got.started.Valid {
+		t.Fatalf("first script not claimed: %+v", got)
+	}
+
+	if got := readState(t, s, second); !got.next.Valid || got.started.Valid {
+		t.Fatalf("second script claimed before gate released: %+v", got)
+	}
+
+	release <- struct{}{}
+	if got := <-entered; got != secondSub {
+		t.Fatalf("second started subscription = %s, want %s", got, secondSub)
+	}
+
+	if got := readState(t, s, first); got.status.String != "succeeded" || got.next.Int64 != now.Add(30*time.Minute).UnixMilli() {
+		t.Fatalf("first script not finished: %+v", got)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 
-	return &scheduler.Scheduler{
-		Repo:   &feed.Repo{DB: db, Clock: c, NewID: newID},
-		Reader: reader,
-		Clock:  c,
-	}, c, prefs
+	if got := readState(t, s, second); got.next.Valid || got.finished.Valid {
+		t.Fatalf("shutdown finalized second script: %+v", got)
+	}
+
+	if got := readState(t, s, alreadyRunning); got != before {
+		t.Fatalf("already running script changed: before=%+v after=%+v", before, got)
+	}
 }
 
-func createFeed(t *testing.T, repo *feed.Repo, name string) feed.Feed {
-	t.Helper()
-	f, err := repo.Create(t.Context(), feed.Input{
-		Name: name, Source: source.Source{Kind: source.KindRSSURL, Value: "https://example.com/" + name},
+func TestSchedulerPollsAgainOnClockTick(t *testing.T) {
+	s, fake := setup(t)
+	due := fake.Now().Add(time.Minute).UnixMilli()
+	_, subID := insertScript(t, s, &due, nil)
+	entered := make(chan string, 1)
+	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, sub model.Subscription) (model.Feed, error) {
+		entered <- sub.ID
+		<-ctx.Done()
+
+		return model.Feed{}, ctx.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
+	cancel, done := start(t, s)
+	<-fake.pollReady
+	select {
+	case got := <-entered:
+		t.Fatalf("future script started immediately: %s", got)
+	default:
 	}
 
-	return f
-}
-
-func getFeed(t *testing.T, repo *feed.Repo, id string) feed.Feed {
-	t.Helper()
-	f, err := repo.Get(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
+	fake.Advance(5 * time.Minute)
+	if got := <-entered; got != subID {
+		t.Fatalf("poll started subscription %s, want %s", got, subID)
 	}
 
-	return f
-}
-
-func trackedItems(t *testing.T, repo *feed.Repo, id string) []feed.TrackedItem {
-	t.Helper()
-	items, err := repo.Items(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return items
-}
-
-func fetchDue(t *testing.T, s *scheduler.Scheduler) {
-	t.Helper()
-	if err := s.FetchDue(t.Context()); err != nil {
+	cancel()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 }
 
-func startFetchDue(t *testing.T, s *scheduler.Scheduler) <-chan error {
-	t.Helper()
-	var done sync.WaitGroup
-	finished := make(chan error, 1)
-	done.Go(func() { finished <- s.FetchDue(t.Context()) })
-	t.Cleanup(done.Wait)
+func TestSchedulerReturnsRunDatabaseErrorWhileWaitingForGate(t *testing.T) {
+	s, fake := setup(t)
+	now := fake.Now()
+	_, firstSub := insertScript(t, s, new(now.Add(-time.Minute).UnixMilli()), nil)
+	second, _ := insertScript(t, s, new(now.UnixMilli()), nil)
+	exec(t, s, `CREATE TRIGGER fail_publish BEFORE INSERT ON outputs BEGIN SELECT RAISE(ABORT, 'publish failed'); END`)
+	entered, release := make(chan string, 1), make(chan struct{})
+	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, sub model.Subscription) (model.Feed, error) {
+		entered <- sub.ID
+		select {
+		case <-release:
+			return model.Feed{ID: sub.ID}, nil
+		case <-ctx.Done():
+			return model.Feed{}, ctx.Err()
+		}
+	})
+	_, done := start(t, s)
+	if got := <-entered; got != firstSub {
+		t.Fatalf("first started subscription = %s, want %s", got, firstSub)
+	}
 
-	return finished
-}
+	close(release)
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "publish failed") {
+		t.Fatalf("scheduler error = %v", err)
+	}
 
-func assertRead(t *testing.T, read <-chan source.Source, want source.Source) {
-	t.Helper()
-	if got := <-read; got != want {
-		t.Fatalf("read source = %+v, want %+v", got, want)
+	if got := readState(t, s, second); !got.next.Valid || got.started.Valid {
+		t.Fatalf("scheduler claimed second script after database failure: %+v", got)
 	}
 }

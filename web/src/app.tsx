@@ -8,14 +8,11 @@ import { onSettled } from 'solid-js';
 import { AuthenticatedLayout } from './components/shell';
 import { ToastProvider } from './components/toast';
 import { I18nProvider } from './i18n';
-import { FeedDetail } from './pages/feed-detail';
-import { FeedItemsPage } from './pages/feed-items';
-import { FeedList } from './pages/feed-list';
-import { FeedNew } from './pages/feed-new';
-import { FeedScriptPage } from './pages/feed-script';
-import { FeedSettingsPage } from './pages/feed-settings';
+import { HomePage } from './pages/home';
 import { Login } from './pages/login';
+import { ScriptPage } from './pages/script-page';
 import { SettingsPage } from './pages/settings';
+import { SubscriptionsPage } from './pages/subscriptions';
 import { ThemeProvider } from './theme';
 
 const HomeRedirect = () => {
@@ -31,17 +28,10 @@ const Router = createRouter({
     defineRoute({
       component: AuthenticatedLayout,
       children: defineRoutes([
-        defineRoute({ path: '/', component: FeedList }),
-        defineRoute({ path: '/feeds/new', component: FeedNew }),
-        defineRoute({
-          path: '/feeds/:id',
-          component: FeedDetail,
-          children: defineRoutes([
-            defineRoute({ path: '/', component: FeedItemsPage }),
-            defineRoute({ path: '/script', component: FeedScriptPage }),
-            defineRoute({ path: '/settings', component: FeedSettingsPage }),
-          ]),
-        }),
+        defineRoute({ path: '/', component: HomePage }),
+        defineRoute({ path: '/scripts/new', component: ScriptPage }),
+        defineRoute({ path: '/scripts/:id', component: ScriptPage }),
+        defineRoute({ path: '/subscriptions', component: SubscriptionsPage }),
         defineRoute({ path: '/settings', component: SettingsPage }),
       ]),
     }),

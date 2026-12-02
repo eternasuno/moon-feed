@@ -12,11 +12,17 @@ test('prefills settings and previews the response size', async () => {
   });
 
   const numberFields = [
-    ['Minimum fetch interval', 15],
-    ['Default fetch interval', 60],
-    ['Default items to retain', 50],
+    ['Minimum run interval', 15],
+    ['Default run interval', 60],
+    ['Default maximum items', 20],
     ['Concurrent workers', 2],
     ['Request timeout', 30],
+    ['Run deadline', 600],
+    ['Maximum input size', 33_554_432],
+    ['Maximum output size', 8_388_608],
+    ['Maximum cache entry size', 1_048_576],
+    ['Maximum cache entries', 10_000],
+    ['Maximum total cache size', 104_857_600],
   ] as const;
   for (const [name, value] of numberFields) {
     expect(screen.getByRole('spinbutton', { name })).toHaveValue(value);
@@ -26,19 +32,23 @@ test('prefills settings and previews the response size', async () => {
     'Moonfeed/test'
   );
   expect(size).toHaveValue(5242880);
-  expect(size).toHaveAccessibleDescription('64 KiB–20 MiB; currently 5 MiB.');
+  expect(size).toHaveAccessibleDescription(
+    'bytes 64 KiB–50 MiB. Currently 5 MiB.'
+  );
 
   await user.clear(size);
   await user.type(size, '65536');
 
   expect(size).toHaveValue(65536);
-  expect(size).toHaveAccessibleDescription('64 KiB–20 MiB; currently 64 KiB.');
+  expect(size).toHaveAccessibleDescription(
+    'bytes 64 KiB–50 MiB. Currently 64 KiB.'
+  );
 });
 
 test('saves all settings and displays the server response', async () => {
   const saved = makeSettings();
-  saved.global.worker_concurrency = 4;
-  saved.fetch.user_agent = 'Moonfeed/accepted';
+  saved.concurrency = 4;
+  saved.user_agent = 'Moonfeed/accepted';
   vi.mocked(updateSettings).mockResolvedValue(saved);
   const { user } = renderApp('/settings');
   const workers = await screen.findByRole('spinbutton', {
@@ -67,28 +77,15 @@ test('saves all settings and displays the server response', async () => {
   );
 });
 
-const submittedSettings = {
-  global: {
-    worker_concurrency: 3,
-    min_fetch_interval_min: 15,
-    default_fetch_interval_min: 60,
-    default_retention: 50,
-  },
-  fetch: {
-    user_agent: 'Moonfeed/custom',
-    timeout_sec: 30,
-    max_body_bytes: 5242880,
-  },
+const submittedSettings: Settings = {
+  ...makeSettings(),
+  concurrency: 3,
+  user_agent: 'Moonfeed/custom',
 };
 
 test('clears the field validation error after input', async () => {
   vi.mocked(updateSettings).mockRejectedValue(
-    new ApiError(
-      'validation',
-      'must be at least 15',
-      400,
-      'global.min_fetch_interval_min'
-    )
+    new ApiError('validation', 'must be at least 15', 400, 'min_interval_min')
   );
   const { user } = renderApp('/settings');
   await user.click(
@@ -97,11 +94,11 @@ test('clears the field validation error after input', async () => {
 
   const message = 'Check the information you entered. must be at least 15';
   const minimum = screen.getByRole('spinbutton', {
-    name: 'Minimum fetch interval',
+    name: 'Minimum run interval',
   });
   expect(await screen.findByText(message)).toBeVisible();
   expect(minimum).toHaveAttribute('aria-invalid', 'true');
-  expect(minimum).toHaveAccessibleDescription(message);
+  expect(minimum).toHaveAccessibleDescription(`min ${message}`);
 
   await user.type(screen.getByRole('textbox', { name: 'User agent' }), '2');
 
@@ -139,7 +136,7 @@ test('disables the save button and fields while saving', async () => {
       ...screen.getAllByRole('spinbutton'),
       screen.getByRole('textbox', { name: 'User agent' }),
     ];
-    expect(fields).toHaveLength(7);
+    expect(fields).toHaveLength(13);
     for (const field of fields) {
       expect(field).toBeDisabled();
     }

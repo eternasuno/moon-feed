@@ -30,6 +30,16 @@ linters:
   settings:
     depguard:
       rules:
+        migrations-private:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/store/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/internal/store/migrations$
+              desc: only store may import migrations
+
         foundation:
           list-mode: lax
           files:
@@ -37,14 +47,16 @@ linters:
             - "**/internal/clock/*.go"
             - "**/internal/config/*.go"
             - "**/internal/ids/*.go"
-            - "**/internal/item/*.go"
+            - "**/internal/fingerprint/*.go"
+            - "**/internal/model/*.go"
             - "**/internal/netguard/*.go"
             - "**/internal/scriptdocs/*.go"
             - "**/internal/store/migrations/*.go"
             - "!$test"
           deny:
-            - pkg: github.com/eternasuno/moon-feed/internal
-              desc: foundation packages import no other moonfeed package
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: foundation packages import no other Moonfeed package
+
         store:
           list-mode: lax
           files:
@@ -53,100 +65,137 @@ linters:
           allow:
             - github.com/eternasuno/moon-feed/internal/store/migrations$
           deny:
-            - pkg: github.com/eternasuno/moon-feed/internal
-              desc: store imports only its migrations
-        core:
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: store may import its migrations
+
+        settings:
           list-mode: lax
           files:
-            - "**/internal/sandbox/*.go"
             - "**/internal/settings/*.go"
             - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/store$
+            - github.com/eternasuno/moon-feed/internal/clock$
+            - github.com/eternasuno/moon-feed/internal/ids$
           deny:
-            - pkg: github.com/eternasuno/moon-feed/internal/source$
-              desc: sandbox and settings sit below the feed services
-            - pkg: github.com/eternasuno/moon-feed/internal/feed$
-              desc: sandbox and settings sit below the feed services
-            - pkg: github.com/eternasuno/moon-feed/internal/rss$
-              desc: sandbox and settings sit below the feed services
-            - pkg: github.com/eternasuno/moon-feed/internal/worker$
-              desc: sandbox and settings sit below the feed services
-            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
-              desc: sandbox and settings sit below the feed services
-            - pkg: github.com/eternasuno/moon-feed/internal/trial$
-              desc: sandbox and settings sit below the feed services
-            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
-              desc: sandbox and settings sit below the feed services
-        source:
-          list-mode: lax
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: settings may import store, clock, and ids
+
+        luavalue:
+          list-mode: strict
           files:
-            - "**/internal/source/*.go"
+            - "**/internal/luavalue/*.go"
             - "!$test"
-          deny:
-            - pkg: github.com/eternasuno/moon-feed/internal/feed$
-              desc: source only reads upstream feeds
-            - pkg: github.com/eternasuno/moon-feed/internal/rss$
-              desc: source only reads upstream feeds
-            - pkg: github.com/eternasuno/moon-feed/internal/worker$
-              desc: source only reads upstream feeds
-            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
-              desc: source only reads upstream feeds
-            - pkg: github.com/eternasuno/moon-feed/internal/trial$
-              desc: source only reads upstream feeds
-            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
-              desc: source only reads upstream feeds
+          allow:
+            - $gostd
+            - github.com/arnodel/golua$
+            - github.com/arnodel/golua/
+
         services:
           list-mode: lax
           files:
-            - "**/internal/feed/*.go"
+            - "**/internal/upstream/*.go"
+            - "**/internal/sandbox/*.go"
             - "**/internal/rss/*.go"
-            - "**/internal/worker/*.go"
+            - "**/internal/catalog/*.go"
+            - "**/internal/cache/*.go"
             - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/apperr$
+            - github.com/eternasuno/moon-feed/internal/clock$
+            - github.com/eternasuno/moon-feed/internal/config$
+            - github.com/eternasuno/moon-feed/internal/ids$
+            - github.com/eternasuno/moon-feed/internal/fingerprint$
+            - github.com/eternasuno/moon-feed/internal/model$
+            - github.com/eternasuno/moon-feed/internal/netguard$
+            - github.com/eternasuno/moon-feed/internal/scriptdocs$
+            - github.com/eternasuno/moon-feed/internal/store$
+            - github.com/eternasuno/moon-feed/internal/settings$
+            - github.com/eternasuno/moon-feed/internal/luavalue$
           deny:
-            - pkg: github.com/eternasuno/moon-feed/internal/feed$
-              desc: feed, rss and worker do not depend on each other or on callers
-            - pkg: github.com/eternasuno/moon-feed/internal/rss$
-              desc: feed, rss and worker do not depend on each other or on callers
-            - pkg: github.com/eternasuno/moon-feed/internal/worker$
-              desc: feed, rss and worker do not depend on each other or on callers
-            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
-              desc: feed, rss and worker do not depend on each other or on callers
-            - pkg: github.com/eternasuno/moon-feed/internal/trial$
-              desc: feed, rss and worker do not depend on each other or on callers
-            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
-              desc: feed, rss and worker do not depend on each other or on callers
-        orchestration:
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: services may import layers 1 and 2
+
+        runner:
+          list-mode: lax
+          files:
+            - "**/internal/runner/*.go"
+            - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/apperr$
+            - github.com/eternasuno/moon-feed/internal/clock$
+            - github.com/eternasuno/moon-feed/internal/config$
+            - github.com/eternasuno/moon-feed/internal/ids$
+            - github.com/eternasuno/moon-feed/internal/fingerprint$
+            - github.com/eternasuno/moon-feed/internal/model$
+            - github.com/eternasuno/moon-feed/internal/netguard$
+            - github.com/eternasuno/moon-feed/internal/scriptdocs$
+            - github.com/eternasuno/moon-feed/internal/store$
+            - github.com/eternasuno/moon-feed/internal/settings$
+            - github.com/eternasuno/moon-feed/internal/luavalue$
+            - github.com/eternasuno/moon-feed/internal/upstream$
+            - github.com/eternasuno/moon-feed/internal/sandbox$
+            - github.com/eternasuno/moon-feed/internal/rss$
+            - github.com/eternasuno/moon-feed/internal/catalog$
+            - github.com/eternasuno/moon-feed/internal/cache$
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: runner may import layers 1 through 3
+
+        scheduler:
           list-mode: lax
           files:
             - "**/internal/scheduler/*.go"
-            - "**/internal/trial/*.go"
             - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/apperr$
+            - github.com/eternasuno/moon-feed/internal/clock$
+            - github.com/eternasuno/moon-feed/internal/config$
+            - github.com/eternasuno/moon-feed/internal/ids$
+            - github.com/eternasuno/moon-feed/internal/fingerprint$
+            - github.com/eternasuno/moon-feed/internal/model$
+            - github.com/eternasuno/moon-feed/internal/netguard$
+            - github.com/eternasuno/moon-feed/internal/scriptdocs$
+            - github.com/eternasuno/moon-feed/internal/store$
+            - github.com/eternasuno/moon-feed/internal/settings$
+            - github.com/eternasuno/moon-feed/internal/luavalue$
+            - github.com/eternasuno/moon-feed/internal/upstream$
+            - github.com/eternasuno/moon-feed/internal/sandbox$
+            - github.com/eternasuno/moon-feed/internal/rss$
+            - github.com/eternasuno/moon-feed/internal/catalog$
+            - github.com/eternasuno/moon-feed/internal/cache$
+            - github.com/eternasuno/moon-feed/internal/runner$
           deny:
-            - pkg: github.com/eternasuno/moon-feed/internal/store$
-              desc: scheduler and trial go through feed.Repo and their own interfaces
-            - pkg: github.com/eternasuno/moon-feed/internal/store/
-              desc: scheduler and trial go through feed.Repo and their own interfaces
-            - pkg: github.com/eternasuno/moon-feed/internal/worker$
-              desc: scheduler and trial go through feed.Repo and their own interfaces
-            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
-              desc: scheduler and trial go through feed.Repo and their own interfaces
-            - pkg: github.com/eternasuno/moon-feed/internal/trial$
-              desc: scheduler and trial go through feed.Repo and their own interfaces
-            - pkg: github.com/eternasuno/moon-feed/internal/httpapi$
-              desc: scheduler and trial go through feed.Repo and their own interfaces
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: scheduler may import layers 1 through 4
+
         httpapi:
           list-mode: lax
           files:
             - "**/internal/httpapi/*.go"
             - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/apperr$
+            - github.com/eternasuno/moon-feed/internal/clock$
+            - github.com/eternasuno/moon-feed/internal/config$
+            - github.com/eternasuno/moon-feed/internal/ids$
+            - github.com/eternasuno/moon-feed/internal/fingerprint$
+            - github.com/eternasuno/moon-feed/internal/model$
+            - github.com/eternasuno/moon-feed/internal/netguard$
+            - github.com/eternasuno/moon-feed/internal/scriptdocs$
+            - github.com/eternasuno/moon-feed/internal/store$
+            - github.com/eternasuno/moon-feed/internal/settings$
+            - github.com/eternasuno/moon-feed/internal/luavalue$
+            - github.com/eternasuno/moon-feed/internal/upstream$
+            - github.com/eternasuno/moon-feed/internal/sandbox$
+            - github.com/eternasuno/moon-feed/internal/rss$
+            - github.com/eternasuno/moon-feed/internal/catalog$
+            - github.com/eternasuno/moon-feed/internal/cache$
+            - github.com/eternasuno/moon-feed/internal/runner$
+            - github.com/eternasuno/moon-feed/internal/scheduler$
           deny:
-            - pkg: github.com/eternasuno/moon-feed/internal/store$
-              desc: handlers use services and callbacks, not the database or background loops
-            - pkg: github.com/eternasuno/moon-feed/internal/store/
-              desc: handlers use services and callbacks, not the database or background loops
-            - pkg: github.com/eternasuno/moon-feed/internal/worker$
-              desc: handlers use services and callbacks, not the database or background loops
-            - pkg: github.com/eternasuno/moon-feed/internal/scheduler$
-              desc: handlers use services and callbacks, not the database or background loops
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: httpapi may import layers 1 through 5
 
     gocognit:
       min-complexity: 10

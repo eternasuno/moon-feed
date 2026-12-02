@@ -1,0 +1,87 @@
+import { screen, within } from '@testing-library/dom';
+import { flush } from 'solid-js';
+import { expect, test, vi } from 'vitest';
+import { list, stats } from '../src/api/scripts';
+import { makeScript, now } from './fixtures';
+import { renderApp } from './render';
+
+const failed = makeScript({
+  id: 'broken',
+  name: 'Broken script',
+  status: 'failed',
+  last_error: 'upstream timeout',
+  last_success_at: null,
+  output_url: '/rss/broken.xml',
+});
+
+const running = makeScript({
+  id: 'running',
+  name: 'Live headlines',
+  status: 'running',
+});
+
+test('shows run counts and toggles the failed script filter', async () => {
+  vi.mocked(list).mockResolvedValue([makeScript(), failed, running]);
+  vi.mocked(stats).mockResolvedValue({
+    scripts: { total: 3, succeeded: 1, failed: 1 },
+    subscriptions: 2,
+    running: 1,
+  });
+  const { user } = renderApp('/');
+  const statsPanel = within(
+    await screen.findByRole('region', { name: 'Run statistics' })
+  );
+  for (const [label, count] of [
+    ['Total scripts', 3],
+    ['Succeeded last run', 1],
+    ['Subscriptions', 2],
+    ['Running now', 1],
+  ] as const) {
+    expect(statsPanel.getByText(label).parentElement).toHaveTextContent(
+      String(count)
+    );
+  }
+  const filter = statsPanel.getByRole('button', { name: 'Failed last run 1' });
+  const scripts = within(screen.getByRole('list', { name: 'Scripts' }));
+  expect(scripts.getAllByRole('listitem')).toHaveLength(3);
+
+  await user.click(filter);
+  flush();
+  expect(filter).toHaveAttribute('aria-pressed', 'true');
+  const row = scripts.getByRole('listitem');
+  expect(row).toHaveTextContent('upstream timeout');
+  expect(within(row).getByText('Failed')).toBeVisible();
+  expect(within(row).getByText('Never')).toBeVisible();
+  expect(row.querySelector('time')).toHaveAttribute(
+    'datetime',
+    new Date(now - 5000).toISOString()
+  );
+  expect(
+    within(row).getByRole('link', { name: 'Broken script' })
+  ).toHaveAttribute('href', '/scripts/broken');
+
+  await user.click(filter);
+  flush();
+  expect(filter).toHaveAttribute('aria-pressed', 'false');
+  expect(scripts.getAllByRole('listitem')).toHaveLength(3);
+});
+
+test('copies a script output URL and provides a new script link', async () => {
+  const script = makeScript();
+  vi.mocked(list).mockResolvedValue([script]);
+  const { user } = renderApp('/');
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: `Copy output URL for ${script.name}`,
+    })
+  );
+  expect(await screen.findByText('Copied to the clipboard.')).toBeVisible();
+  expect(await navigator.clipboard.readText()).toBe(script.output_url);
+  const newScript = screen.getByRole('link', { name: 'New script' });
+  expect(newScript).toHaveAttribute('href', '/scripts/new');
+  await user.click(newScript);
+  expect(
+    await screen.findByRole('heading', { name: 'New script' })
+  ).toBeVisible();
+});

@@ -1,97 +1,56 @@
-# Moonfeed process script reference
+# Writing a Moonfeed script
 
-You are writing a Lua 5.5 script for Moonfeed, an RSS post-processing service. The script runs once per upstream feed item and returns the item to publish in the output RSS.
+Write a Lua 5.5 file that runs top to bottom once per run. `ctx` is the only Moonfeed-specific global. Define helpers with `local function` and use a top-level `return` to yield the complete feed. Saving checks syntax. Scheduled runs and trials also check the returned value. Lua 5.5 for-loop variables are read-only. Copy a loop variable to a local if you need to reassign it.
 
-## Entry point
+## Input from `ctx.feeds()`
 
-Define a global function `process(item, ctx)`:
+The first call fetches the selected subscriptions live. Each call returns a fresh Lua table built from the same fetched data. Any fetch failure raises an error and fails the run. With no subscriptions, the result is an empty array.
 
-```lua
-function process(item, ctx)
-  -- change item fields here
-  return item
-end
-```
+Each element has `id` (subscription ID), `url` (subscription URL), `title`, `link`, `description`, and `items`. Each item has `id` (a fingerprint unique within that subscription), `title`, `link`, `description`, `content`, and `pub_date`. Channel and item text fields from upstream may be `nil`. `pub_date` is an integer in UTC milliseconds since the Unix epoch, or `nil` when missing or unparseable. RSS uses `<pubDate>` and Atom uses `<published>` with `<updated>` as a fallback. The first configured number of upstream items are considered and deduplicated in upstream order.
 
-The top level of the script runs before every call, without `ctx`; keep it to function and constant definitions.
+## Other `ctx` functions
 
-## Three ways to finish
+- `ctx.hash(...)` returns lowercase hexadecimal SHA-256. Pass strings or `nil`. Arguments are framed so boundaries and `nil` values are preserved. Include both subscription ID and item ID when making a GUID across subscriptions.
+- `ctx.now()` returns the current UTC time as integer Unix milliseconds.
+- `ctx.log(...)` converts each argument with `tostring`, joins them with spaces, and records one log line. Logs appear in the trial result or the script's last run details. It returns no values.
+- `ctx.cache(key, fn)` uses a per-script cache. `key` is a nonempty string of at most 1 KiB. Always pass a function as `fn`. On a hit it returns the value without calling `fn`, including when the value is `false`. On a miss it calls `fn` with no arguments. Errors propagate and `nil` is returned without storing it. The other supported values are UTF-8 strings, booleans, finite numbers, and acyclic tables of these with dense array indices or string keys. Cache values can contain at most 64 levels of tables. Unsupported values raise an error. A value that exceeds the cache's size or capacity limits is still returned.
 
-| Script ending | Result | Effect |
-| --- | --- | --- |
-| `return item` (or any valid item table) | processed | Published in the output RSS |
-| `return nil` | filtered | Not published, and not processed again |
-| `error("reason")`, a runtime error, a resource limit or an invalid return value | failed | The original item is published with the error prepended to its description; it is processed again after the next successful fetch of the feed |
+Cache writes happen during a scheduled run. A successful run removes entries it did not use. Failed runs keep their writes and remove nothing. Saving new code retains the cache. Deleting the script removes it. A trial for an existing script can read its cache and memoize eligible misses for that trial only. Trials never write or mark entries or update the published feed.
 
-Call `error("reason")` when the item should be retried later. There is no `pcall`: any error ends the run.
+Direct fetching, HTML extraction and selection, and LLM calls are not available yet.
 
-## Item fields
+## Return value
 
-All fields are writable. Missing fields in the returned table count as empty.
+Return a table with exactly `title`, `link`, `description`, and `items`. The first three fields are strings. `items` is a dense array with keys `1` through its length. For an empty feed, set `items = {}` and still supply `title`, `link`, and `description`. Every item has exactly `guid`, `title`, `link`, `description`, and `pubDate`. The first four fields are strings. Strings must be valid UTF-8. Each `guid` must be nonempty, unique across the feed, and contain only XML-legal characters. `pubDate` is a required integer in UTC Unix milliseconds, with a UTC year from 1 through 9999. Input uses `pub_date` while output uses `pubDate`.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `title` | string | Item title |
-| `link` | string | Absolute http(s) URL or empty |
-| `description` | string | Summary (HTML allowed) |
-| `content` | string | Full content as HTML |
-| `author` | string | Author name |
-| `categories` | sequence of strings | Categories, for example `{ "news", "tech" }` |
-| `pubDate` | string | RFC 3339 time such as `2026-12-01T08:00:00Z`, or empty; pre-filled with the upstream publication time |
+A missing return, missing or extra fields, incorrect types, or an invalid item fail the run. Errors identify the invalid field and item index when applicable. A successful scheduled run replaces the entire output, preserves the returned item order, and sanitizes HTML in descriptions. The previous output stays available if a run fails.
 
-Rules for the returned table:
+## Sandbox and limits
 
-- Only the fields above are allowed; any other key makes the result fail.
-- String fields must be strings; `categories` must be a sequence of strings.
-- `title` and `description` must not both be empty.
-- `pubDate` must be RFC 3339 or empty. Empty means "use the time Moonfeed stored the result".
-- Limits: title 1000 characters, description 64 KiB, content 2 MiB, author 200 characters, at most 50 categories of 100 characters.
-- HTML in `description` and `content` is sanitized before publishing (scripts, styles, classes and event attributes are removed).
+The sandbox includes `string` (excluding `string.dump`), `table`, `math`, `utf8`, and the base functions `assert`, `error`, `ipairs`, `pairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawlen`, `rawget`, and `rawset`. `pcall`, `xpcall`, metatable operations, `print`, coroutines, module loading, and dynamic code loading are unavailable. Scripts have no file, system command, or environment access.
 
-## ctx
+Source is limited to 256 KiB. Each execution has a 500 million CPU step limit, 128 MiB of metered VM memory, and a configurable total deadline (10 minutes by default). Input has a configurable byte limit. The configured output byte limit applies to both the returned Lua value during conversion and the rendered XML. Log messages are capped at 1000 lines and 256 KiB, with a truncation marker added if another message would exceed either cap.
 
-| Name | Type | Meaning |
-| --- | --- | --- |
-| `ctx.log(...)` | function | Writes a log line; arguments are converted with `tostring` and joined with spaces. Shown in trial runs |
-| `ctx.feed` | table (read-only copy) | `name` (feed name), `url` (source URL), `title` and `link` (output channel info) |
-
-No other functions are available yet: there is no network access, file access, system command, environment variable or sleep.
-
-## Available Lua library
-
-- `string`, `table`, `math`, `utf8` (no `string.dump`).
-- Base functions: `assert`, `error`, `ipairs`, `pairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawlen`, `rawget`, `rawset`.
-- Not available: `print` (use `ctx.log`), `pcall`, `xpcall`, `setmetatable`, `getmetatable`, `load`, `require`, `io`, `os`, `debug`, `coroutine`, `collectgarbage`, `_G`.
-- Lua 5.5: for-loop control variables are read-only; copy them to a local before changing them. Strings are byte strings: use `utf8.len` and `utf8.offset` for character counts of non-ASCII text.
-
-## Limits per run
-
-CPU steps, memory and a total time of 120 seconds. Exceeding a limit makes the result fail.
-
-## Examples
-
-Filter items by title and tidy the title:
+## Example
 
 ```lua
-function process(item, ctx)
-  if item.title:find("Sponsored", 1, true) then
-    return nil
+local items = {}
+for _, feed in ipairs(ctx.feeds()) do
+  for _, item in ipairs(feed.items) do
+    items[#items + 1] = {
+      guid = ctx.hash(feed.id, item.id),
+      title = item.title or "",
+      link = item.link or feed.link or "",
+      description = item.content or item.description or "",
+      pubDate = item.pub_date or ctx.now(),
+    }
   end
-  item.title = item.title:gsub("^%s*%[[^%]]*%]%s*", "")
-  return item
 end
-```
 
-Add a category and keep a short description:
-
-```lua
-local MAX = 200
-
-function process(item, ctx)
-  item.categories[#item.categories + 1] = ctx.feed.name
-  if utf8.len(item.description) and utf8.len(item.description) > MAX then
-    item.description = item.description:sub(1, utf8.offset(item.description, MAX + 1) - 1) .. "…"
-  end
-  return item
-end
+return {
+  title = "Combined subscriptions",
+  link = "https://example.com/",
+  description = "Recent items from all selected subscriptions",
+  items = items,
+}
 ```

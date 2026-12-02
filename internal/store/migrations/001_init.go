@@ -7,72 +7,70 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-const initSchema = `CREATE TABLE feeds (
-  id            TEXT    PRIMARY KEY,
-  name          TEXT    NOT NULL,
-  channel_json  TEXT    NOT NULL,
-  options_json  TEXT    NOT NULL,
-  created_at    INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL
-) STRICT;
-
-CREATE TABLE feed_sources (
+const initSchema = `CREATE TABLE subscriptions (
   id          TEXT    PRIMARY KEY,
-  feed_id     TEXT    NOT NULL UNIQUE REFERENCES feeds(id) ON DELETE CASCADE,
-  kind        TEXT    NOT NULL,
-  value       TEXT    NOT NULL,
+  name        TEXT    NOT NULL,
+  url         TEXT    NOT NULL,
+  max_items   INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE feed_processors (
-  id          TEXT    PRIMARY KEY,
-  feed_id     TEXT    NOT NULL UNIQUE REFERENCES feeds(id) ON DELETE CASCADE,
-  code        TEXT    NOT NULL,
-  updated_at  INTEGER NOT NULL
+CREATE TABLE scripts (
+  id                TEXT    PRIMARY KEY,
+  name              TEXT    NOT NULL,
+  code              TEXT    NOT NULL,
+  interval_min      INTEGER NOT NULL,
+  next_run_at       INTEGER,
+  last_started_at   INTEGER,
+  last_finished_at  INTEGER,
+  last_status       TEXT,
+  last_error        TEXT    NOT NULL DEFAULT '',
+  last_logs         TEXT    NOT NULL DEFAULT '[]',
+  last_success_at   INTEGER,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
 ) STRICT;
+CREATE INDEX scripts_due ON scripts(next_run_at) WHERE next_run_at IS NOT NULL;
 
-CREATE TABLE feed_state (
+CREATE TABLE script_subscriptions (
   id               TEXT    PRIMARY KEY,
-  feed_id          TEXT    NOT NULL UNIQUE REFERENCES feeds(id) ON DELETE CASCADE,
-  next_fetch_at    INTEGER NOT NULL,
-  last_fetch_at    INTEGER,
-  last_success_at  INTEGER,
-  last_error       TEXT
-) STRICT;
-CREATE INDEX feed_state_due ON feed_state(next_fetch_at);
-
-CREATE TABLE tracked_items (
-  id         TEXT    PRIMARY KEY,
-  feed_id    TEXT    NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
-  dedup_key  TEXT    NOT NULL,
-  position   INTEGER NOT NULL,
-  UNIQUE (feed_id, dedup_key)
-) STRICT;
-CREATE INDEX tracked_items_order ON tracked_items(feed_id, position);
-
-CREATE TABLE jobs (
-  id               TEXT    PRIMARY KEY,
-  tracked_item_id  TEXT    NOT NULL UNIQUE REFERENCES tracked_items(id) ON DELETE CASCADE,
-  input_json       TEXT    NOT NULL,
-  claimed_at       INTEGER,
-  created_at       INTEGER NOT NULL
-) STRICT;
-CREATE INDEX jobs_unclaimed ON jobs(id) WHERE claimed_at IS NULL;
-
-CREATE TABLE output_items (
-  id               TEXT    PRIMARY KEY,
-  tracked_item_id  TEXT    NOT NULL UNIQUE REFERENCES tracked_items(id) ON DELETE CASCADE,
-  status           TEXT    NOT NULL,
-  item_json        TEXT    NOT NULL,
-  error            TEXT,
+  script_id        TEXT    NOT NULL REFERENCES scripts(id) ON DELETE CASCADE,
+  subscription_id  TEXT    NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
   created_at       INTEGER NOT NULL,
-  updated_at       INTEGER NOT NULL
+  UNIQUE (script_id, subscription_id)
 ) STRICT;
+
+CREATE TABLE outputs (
+  id         TEXT    PRIMARY KEY,
+  script_id  TEXT    NOT NULL UNIQUE REFERENCES scripts(id) ON DELETE CASCADE,
+  xml        TEXT    NOT NULL,
+  etag       TEXT    NOT NULL,
+  built_at   INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE cache_entries (
+  id           TEXT    PRIMARY KEY,
+  script_id    TEXT    NOT NULL REFERENCES scripts(id) ON DELETE CASCADE,
+  key          TEXT    NOT NULL,
+  value        TEXT    NOT NULL,
+  size         INTEGER NOT NULL,
+  last_run_id  TEXT    NOT NULL,
+  created_at   INTEGER NOT NULL,
+  UNIQUE (script_id, key)
+) STRICT;
+CREATE INDEX cache_entries_script_size ON cache_entries(script_id, size);
 
 CREATE TABLE settings (
-  id          TEXT    PRIMARY KEY,
-  value_json  TEXT    NOT NULL,
-  updated_at  INTEGER NOT NULL
+  id     TEXT PRIMARY KEY,
+  key    TEXT NOT NULL UNIQUE,
+  value  TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE llm_usage (
+  id      TEXT    PRIMARY KEY,
+  day     TEXT    NOT NULL UNIQUE,
+  tokens  INTEGER NOT NULL
 ) STRICT;
 `
 

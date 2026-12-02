@@ -1,0 +1,165 @@
+package scenario
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/eternasuno/moon-feed/internal/catalog"
+	"github.com/eternasuno/moon-feed/internal/runner"
+)
+
+func TestSchedulingRuns_FirstRunRightAfterCreation(t *testing.T) {
+	f := newFixture(t)
+	f.startScheduler(t)
+	<-f.clock.ready
+	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+	sub := f.subscribe(t, "S", rssURL, nil)
+	p := f.createScript(t, "Has selection", feedTitle, sub.ID)
+	q := f.createScript(t, "No selection", emptyChannel)
+	for _, id := range []string{p, q} {
+		if state := f.script(t, id); state.Status != "never" {
+			t.Fatalf("status before next poll = %s", state.Status)
+		}
+	}
+
+	f.clock.Advance(pollInterval)
+	<-f.clock.ready
+	f.drainRuns(t)
+	f.published(t, p, "RSS channel")
+	f.published(t, q, "Empty")
+}
+
+func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
+	f := newFixture(t)
+	prefs := f.prefs.Get()
+	prefs.RunDeadlineSec = 3600
+	f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
+	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+	sub := f.subscribe(t, "S", rssURL, nil)
+	id := f.createScript(t, "P", feedTitle, sub.ID)
+	started := f.clock.Now()
+	blocked := f.transport.block(rssURL, oneRSS)
+	f.startScheduler(t)
+	<-blocked.entered
+	<-f.clock.ready
+
+	f.clock.Advance(55 * time.Minute)
+	<-f.clock.ready
+	if next := f.nextRun(t, id); next != nil {
+		t.Fatalf("running script still has a scheduled run at %d", *next)
+	}
+
+	if count := f.transport.count(rssURL); count != 2 {
+		t.Fatalf("validation plus one run should fetch twice, got %d", count)
+	}
+
+	// The production run deadline tops out at one hour. A 70-minute run
+	// therefore fails, and its interval must still count from finalization.
+	f.clock.Advance(15 * time.Minute)
+	<-f.clock.ready
+	close(blocked.release)
+	f.drainRuns(t)
+	state := f.assertFailure(t, id, "run deadline exceeded")
+	finished := started.Add(70 * time.Minute)
+	if state.LastStartedAt == nil || *state.LastStartedAt != started.UnixMilli() || state.LastFinishedAt == nil || *state.LastFinishedAt != finished.UnixMilli() {
+		t.Fatalf("run timestamps = %+v, want %s through %s", state, started, finished)
+	}
+
+	f.assertDueAt(t, id, started.Add(130*time.Minute))
+	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+	f.clock.Advance(55 * time.Minute)
+	<-f.clock.ready
+	f.drainRuns(t)
+	if got := f.transport.count(rssURL); got != 2 {
+		t.Fatalf("script ran before 12:10, request count %d", got)
+	}
+
+	f.clock.Advance(5 * time.Minute)
+	<-f.clock.ready
+	f.drainRuns(t)
+	f.published(t, id, "RSS channel")
+}
+
+func TestSchedulingRuns_ChangingTheInterval(t *testing.T) {
+	t.Run("idle with future due time", func(t *testing.T) {
+		f := newFixture(t)
+		id := f.createScript(t, "P", emptyChannel)
+		f.runDue(t)
+		finished := f.clock.Now()
+		f.clock.Advance(10 * time.Minute)
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: new(30)})
+		f.assertDueAt(t, id, finished.Add(30*time.Minute))
+		f.clock.Advance(15 * time.Minute)
+		f.runDue(t)
+		f.assertDueAt(t, id, finished.Add(30*time.Minute))
+		f.clock.Advance(5 * time.Minute)
+		f.runDue(t)
+		f.assertDueAt(t, id, finished.Add(time.Hour))
+	})
+	t.Run("idle with overdue time", func(t *testing.T) {
+		f := newFixture(t)
+		id := f.createScript(t, "P", emptyChannel)
+		f.runDue(t)
+		f.clock.Advance(20 * time.Minute)
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: new(15)})
+		f.runDue(t)
+		f.assertDueAt(t, id, f.clock.Now().Add(15*time.Minute))
+	})
+	t.Run("while running", func(t *testing.T) {
+		f := newFixture(t)
+		f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+		sub := f.subscribe(t, "S", rssURL, nil)
+		id := f.createScript(t, "P", feedTitle, sub.ID)
+		blocked := f.transport.block(rssURL, oneRSS)
+		f.startScheduler(t)
+		<-blocked.entered
+		<-f.clock.ready
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: new(30)})
+		f.clock.Advance(2 * time.Minute)
+		close(blocked.release)
+		f.drainRuns(t)
+		f.published(t, id, "RSS channel")
+		f.assertDueAt(t, id, f.clock.Now().Add(30*time.Minute))
+	})
+}
+
+func TestSchedulingRuns_Restart(t *testing.T) {
+	f := newFixture(t)
+	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+	sub := f.subscribe(t, "S", rssURL, nil)
+	id := f.createScript(t, "P", feedTitle, sub.ID)
+	blocked := f.transport.block(rssURL, oneRSS)
+	stop := f.startScheduler(t)
+	<-blocked.entered
+	<-f.clock.ready
+	stop()
+	if state := f.script(t, id); state.Status != "running" || state.LastFinishedAt != nil {
+		t.Fatalf("shutdown did not leave an interrupted claim: %+v", state)
+	}
+
+	f.clock.Advance(20 * time.Minute)
+	restarted := *f.scheduler
+	runs := *restarted.Runner
+	gate := runner.NewGate(f.prefs.Get().Concurrency)
+	runs.Gate = gate
+	restarted.Runner, restarted.Gate = &runs, gate
+	if err := restarted.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	state := f.assertFailure(t, id, "interrupted by restart")
+	if state.LastFinishedAt == nil || *state.LastFinishedAt != f.clock.Now().UnixMilli() {
+		t.Fatalf("recovered finish = %v, want %s", state.LastFinishedAt, f.clock.Now())
+	}
+
+	f.assertDueAt(t, id, f.clock.Now().Add(time.Hour))
+	f.output(t, id, http.StatusNotFound)
+	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+	f.scheduler = &restarted
+	f.runDue(t)
+	f.assertFailure(t, id, "interrupted by restart")
+	f.clock.Advance(time.Hour)
+	f.runDue(t)
+	f.published(t, id, "RSS channel")
+}

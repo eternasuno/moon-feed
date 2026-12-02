@@ -10,15 +10,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': backend,
-      '/feeds': {
-        target: backend,
-        bypass: (request) => {
-          const path = request.url?.split('?')[0];
-          if (!path?.endsWith('.xml')) {
-            return '/index.html';
-          }
-        },
-      },
+      '/rss': backend,
     },
   },
   test: {

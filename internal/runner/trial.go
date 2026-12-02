@@ -1,0 +1,117 @@
+package runner
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/eternasuno/moon-feed/internal/apperr"
+	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/rss"
+)
+
+// TrialRequest contains the draft and subscriptions selected in the editor.
+type TrialRequest struct {
+	ScriptID, Code  string
+	SubscriptionIDs []string
+}
+
+// TrialResult contains the preview or a script failure, along with logs and timing.
+type TrialResult struct {
+	OK        bool
+	Error     string
+	Logs      []string
+	Feed      *rss.Channel
+	XML       string
+	ElapsedMS int64
+}
+
+// Trial runs a draft under the shared gate without publishing or updating the cache.
+func (r *Runner) Trial(ctx context.Context, req TrialRequest) (TrialResult, error) {
+	if err := r.Gate.Acquire(ctx); err != nil {
+		return TrialResult{}, err
+	}
+	defer r.Gate.Release()
+
+	started := r.Clock.Now()
+	subs, err := r.trialSubscriptions(ctx, req.SubscriptionIDs)
+	if err != nil {
+		return TrialResult{}, err
+	}
+
+	host := scriptHost{
+		runner: r, claim: Claim{ScriptID: req.ScriptID, Subscriptions: subs},
+		memo: make(map[string][]byte), logs: []string{},
+	}
+	result := r.execute(ctx, req.Code, &host)
+	if err := ctx.Err(); err != nil {
+		return TrialResult{}, err
+	}
+
+	if host.dbErr != nil {
+		return TrialResult{}, host.dbErr
+	}
+
+	return TrialResult{
+		OK: result.err == nil, Error: errorMessage(result.err), Logs: host.logs,
+		Feed: result.feed, XML: string(result.xml), ElapsedMS: r.Clock.Now().Sub(started).Milliseconds(),
+	}, nil
+}
+
+func (r *Runner) trialSubscriptions(ctx context.Context, ids []string) ([]model.Subscription, error) {
+	var subs []model.Subscription
+	encoded, _ := json.Marshal(ids)
+	err := r.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id, name, url, max_items FROM subscriptions
+			WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, string(encoded))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+
+		subs, err = readTrialSubscriptions(rows, ids)
+
+		return err
+	})
+
+	return subs, err
+}
+
+func readTrialSubscriptions(rows *sql.Rows, ids []string) ([]model.Subscription, error) {
+	var subs []model.Subscription
+	found := make(map[string]struct{}, len(ids))
+	for rows.Next() {
+		var sub model.Subscription
+		if err := rows.Scan(&sub.ID, &sub.Name, &sub.URL, &sub.MaxItems); err != nil {
+			return nil, err
+		}
+
+		subs = append(subs, sub)
+		found[sub.ID] = struct{}{}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for _, id := range ids {
+		if _, ok := found[id]; !ok {
+			return nil, apperr.Validation("subscription_ids", fmt.Sprintf("unknown subscription %q", id))
+		}
+	}
+
+	return subs, nil
+}
+
+func errorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	const maxErrorBytes = 4 << 10
+	message := err.Error()
+
+	return strings.ToValidUTF8(message[:min(len(message), maxErrorBytes)], "")
+}

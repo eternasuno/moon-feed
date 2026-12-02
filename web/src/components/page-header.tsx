@@ -1,6 +1,5 @@
 import type { JSX } from '@solidjs/web';
 import { Show } from 'solid-js';
-import { useI18n } from '../i18n';
 
 export const PageHeader = (props: {
   title: string;
@@ -33,18 +32,3 @@ export const Section = (props: {
     <div class="grid min-w-0 gap-4">{props.children}</div>
   </section>
 );
-
-export const Breadcrumbs = (props: { current: string }) => {
-  const { t } = useI18n();
-
-  return (
-    <nav class="breadcrumbs mb-2 text-sm" aria-label={t('feeds.breadcrumb')}>
-      <ul>
-        <li>
-          <a href="/">{t('nav.feeds')}</a>
-        </li>
-        <li class="max-w-64 truncate">{props.current}</li>
-      </ul>
-    </nav>
-  );
-};

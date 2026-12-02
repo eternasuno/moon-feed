@@ -1,23 +1,19 @@
 // Package settings holds the global settings model and its service.
 package settings
 
-// Global holds scheduling and worker settings.
-type Global struct {
-	WorkerConcurrency       int `json:"worker_concurrency"`
-	MinFetchIntervalMin     int `json:"min_fetch_interval_min"`
-	DefaultFetchIntervalMin int `json:"default_fetch_interval_min"`
-	DefaultRetention        int `json:"default_retention"`
-}
-
-// Fetch holds HTTP settings for upstream reads.
-type Fetch struct {
-	UserAgent    string `json:"user_agent"`
-	TimeoutSec   int    `json:"timeout_sec"`
-	MaxBodyBytes int64  `json:"max_body_bytes"`
-}
-
-// Settings is the value of the single settings row.
+// Settings holds the scheduling, fetching, and cache configuration.
 type Settings struct {
-	Global Global `json:"global"`
-	Fetch  Fetch  `json:"fetch"`
+	Concurrency        int    `json:"concurrency"`
+	MinIntervalMin     int    `json:"min_interval_min"`
+	DefaultIntervalMin int    `json:"default_interval_min"`
+	DefaultMaxItems    int    `json:"default_max_items"`
+	RunDeadlineSec     int    `json:"run_deadline_sec"`
+	MaxInputBytes      int    `json:"max_input_bytes"`
+	MaxOutputBytes     int    `json:"max_output_bytes"`
+	UserAgent          string `json:"user_agent"`
+	FetchTimeoutSec    int    `json:"fetch_timeout_sec"`
+	MaxBodyBytes       int64  `json:"max_body_bytes"`
+	CacheMaxEntryBytes int    `json:"cache_max_entry_bytes"`
+	CacheMaxEntries    int    `json:"cache_max_entries"`
+	CacheMaxTotalBytes int    `json:"cache_max_total_bytes"`
 }

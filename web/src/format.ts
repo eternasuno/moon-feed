@@ -1,5 +1,3 @@
-import type { Feed } from './api/types';
-
 const units: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 24 * 3600],
   ['month', 30 * 24 * 3600],
@@ -39,30 +37,6 @@ export const formatBytes = (bytes: number) => {
   const rounded = Number.isInteger(value) ? value : Number(value.toFixed(1));
 
   return `${rounded} ${byteUnits[unit]}`;
-};
-
-export type FeedHealth = 'error' | 'warning' | 'pending' | 'healthy';
-
-export const feedHealth = (feed: Feed): FeedHealth => {
-  if (feed.state.last_error) return 'error';
-  if (feed.has_failed) return 'warning';
-  if (feed.state.last_success_at === null) return 'pending';
-
-  return 'healthy';
-};
-
-export const needsAttention = (feed: Feed) => {
-  const health = feedHealth(feed);
-
-  return health === 'error' || health === 'warning';
-};
-
-export const sourceHost = (url: string) => {
-  try {
-    return new URL(url).host || url;
-  } catch {
-    return url;
-  }
 };
 
 export const safeHttpUrl = (value: string | undefined) => {

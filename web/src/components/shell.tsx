@@ -115,10 +115,10 @@ const MobileHeader = () => {
 };
 
 const sectionOf = (pathname: string) => {
-  if (pathname === '/feeds/new') return 'new';
-  if (pathname.startsWith('/settings')) return 'settings';
+  if (pathname === '/subscriptions') return 'subscriptions';
+  if (pathname === '/settings') return 'settings';
 
-  return 'feeds';
+  return 'home';
 };
 
 const Sidebar = (props: { class?: string; onNavigate: () => void }) => {
@@ -144,16 +144,16 @@ const Sidebar = (props: { class?: string; onNavigate: () => void }) => {
         <ul class="menu w-full gap-1 p-0">
           <NavLink
             href="/"
-            icon="rss"
-            label={t('nav.feeds')}
-            active={section() === 'feeds'}
+            icon="list"
+            label={t('nav.home')}
+            active={section() === 'home'}
             onNavigate={props.onNavigate}
           />
           <NavLink
-            href="/feeds/new"
-            icon="plus"
-            label={t('nav.newFeed')}
-            active={section() === 'new'}
+            href="/subscriptions"
+            icon="rss"
+            label={t('nav.subscriptions')}
+            active={section() === 'subscriptions'}
             onNavigate={props.onNavigate}
           />
           <NavLink
@@ -187,6 +187,7 @@ const NavLink = (props: {
     <a
       href={props.href}
       class={['gap-3', { 'menu-active': props.active }]}
+      aria-current={props.active ? 'page' : undefined}
       onClick={() => props.onNavigate()}
     >
       <Icon name={props.icon} class="size-5" />

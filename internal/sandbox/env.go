@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/arnodel/golua/lib/base"
@@ -10,7 +11,11 @@ import (
 	"github.com/arnodel/golua/lib/tablelib"
 	"github.com/arnodel/golua/lib/utf8lib"
 	lua "github.com/arnodel/golua/runtime"
+	"github.com/eternasuno/moon-feed/internal/fingerprint"
+	"github.com/eternasuno/moon-feed/internal/luavalue"
 )
+
+const safeFlags = lua.ComplyCpuSafe | lua.ComplyMemSafe | lua.ComplyIoSafe | lua.ComplyTimeSafe
 
 func environment(r *lua.Runtime) *lua.Table {
 	base.Load(r)
@@ -25,7 +30,7 @@ func environment(r *lua.Runtime) *lua.Table {
 	for _, lib := range [...]packagelib.Loader{
 		stringlib.LibLoader, tablelib.LibLoader, mathlib.LibLoader, utf8lib.LibLoader,
 	} {
-		// These four golua loaders have no cleanup callback.
+		// These loaders have no cleanup callbacks.
 		value, _ := lib.Load(r)
 		r.SetEnv(env, lib.Name, value)
 	}
@@ -35,36 +40,63 @@ func environment(r *lua.Runtime) *lua.Table {
 	return env
 }
 
-func luaContext(r *lua.Runtime, feed FeedInfo, logs *logBuffer) lua.Value {
-	info := r.NewTable()
-	setString(r, info, "name", feed.Name)
-	setString(r, info, "title", feed.Title)
-	setString(r, info, "link", feed.Link)
-	if feed.URL != "" {
-		setString(r, info, "url", feed.URL)
+func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
+	ctx := r.NewTable()
+	lua.SolemnlyDeclareCompliance(safeFlags,
+		r.SetEnvGoFunc(ctx, "feeds", run.luaFeeds, 0, false),
+		r.SetEnvGoFunc(ctx, "cache", run.luaCache, 2, false),
+		r.SetEnvGoFunc(ctx, "hash", luaHash, 0, true),
+		r.SetEnvGoFunc(ctx, "now", run.luaNow, 0, false),
+		r.SetEnvGoFunc(ctx, "log", run.luaLog, 0, true),
+	)
+
+	return ctx
+}
+
+func luaHash(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
+	args := c.Etc()
+	t.RequireBytes(len(args) * 24)
+	values := make([]*string, len(args))
+	for i, arg := range args {
+		if arg.IsNil() {
+			continue
+		}
+
+		text, ok := arg.TryString()
+		if !ok {
+			return nil, fmt.Errorf("ctx.hash argument %d must be a string or nil", i+1)
+		}
+
+		t.RequireCPU(1 + uint64(len(text))/64)
+		values[i] = &text
 	}
 
-	ctx := r.NewTable()
-	r.SetEnv(ctx, "feed", lua.TableValue(info))
-	lua.SolemnlyDeclareCompliance(safeFlags, r.SetEnvGoFunc(ctx, "log", logs.log, 0, true))
+	hash := fingerprint.Hash(values...)
+	t.RequireBytes(len(hash))
 
-	return lua.TableValue(ctx)
+	return c.PushingNext1(t.Runtime, luavalue.ToLua(hash)), nil
 }
 
-type logBuffer struct {
-	lines     []string
-	lineLimit int
-	remaining int
-	truncated bool
+func (run *execution) luaNow(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
+	if err := run.ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return c.PushingNext1(t.Runtime, luavalue.ToLua(run.host.Now())), nil
 }
 
-func (b *logBuffer) log(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
-	if b.truncated {
+func (run *execution) luaLog(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
+	if err := run.ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	if run.truncated {
 		return c.Next(), nil
 	}
 
-	if len(b.lines) >= b.lineLimit {
-		b.truncate()
+	if len(run.logs) >= run.limits.LogLines {
+		run.truncateLog()
+
 		return c.Next(), nil
 	}
 
@@ -76,29 +108,32 @@ func (b *logBuffer) log(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 			return nil, err
 		}
 
-		separator := ""
 		if i > 0 {
-			separator = " "
+			line.WriteByte(' ')
 		}
 
-		if len(text) > b.remaining-line.Len()-len(separator) {
-			b.truncate()
+		if len(text) > run.limits.LogBytes-run.logBytes-line.Len() {
+			run.truncateLog()
 
 			return c.Next(), nil
 		}
 
-		t.RequireBytes(len(text) + len(separator))
-		line.WriteString(separator)
+		t.RequireBytes(len(text) + 1)
 		line.WriteString(text)
 	}
 
-	b.lines = append(b.lines, line.String())
-	b.remaining -= line.Len()
+	run.logBytes += line.Len()
+	run.emitLog(line.String())
 
 	return c.Next(), nil
 }
 
-func (b *logBuffer) truncate() {
-	b.lines = append(b.lines, "log truncated")
-	b.truncated = true
+func (run *execution) truncateLog() {
+	run.truncated = true
+	run.emitLog("log truncated")
+}
+
+func (run *execution) emitLog(line string) {
+	run.logs = append(run.logs, line)
+	run.host.Log(line)
 }

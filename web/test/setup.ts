@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { getSession, getSettings } from '../src/api/client';
-import { makeSettings } from './fixtures';
+import * as scripts from '../src/api/scripts';
+import * as subscriptions from '../src/api/subscriptions';
+import { makeSettings, makeStats } from './fixtures';
 import { cleanupApp } from './render';
 
 vi.mock(import('../src/api/client'), async (importOriginal) => ({
@@ -13,12 +15,16 @@ vi.mock(import('../src/api/client'), async (importOriginal) => ({
   updateSettings: vi.fn(),
 }));
 
-vi.mock(import('../src/api/feeds'));
+vi.mock(import('../src/api/scripts'));
 
-vi.mock(import('../src/api/script'));
+vi.mock(import('../src/api/subscriptions'));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(scripts.getScriptDocs).mockResolvedValue('# Lua API');
+  vi.mocked(scripts.list).mockResolvedValue([]);
+  vi.mocked(scripts.stats).mockResolvedValue(makeStats());
+  vi.mocked(subscriptions.list).mockResolvedValue([]);
   vi.mocked(getSession).mockResolvedValue({ authenticated: true });
   vi.mocked(getSettings).mockResolvedValue(makeSettings());
   localStorage.clear();

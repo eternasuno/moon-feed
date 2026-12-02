@@ -1,0 +1,297 @@
+package scenario
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/eternasuno/moon-feed/internal/cache"
+	"github.com/eternasuno/moon-feed/internal/catalog"
+	"github.com/eternasuno/moon-feed/internal/clock"
+	"github.com/eternasuno/moon-feed/internal/config"
+	"github.com/eternasuno/moon-feed/internal/httpapi"
+	"github.com/eternasuno/moon-feed/internal/ids"
+	"github.com/eternasuno/moon-feed/internal/netguard"
+	"github.com/eternasuno/moon-feed/internal/runner"
+	"github.com/eternasuno/moon-feed/internal/sandbox"
+	"github.com/eternasuno/moon-feed/internal/scheduler"
+	"github.com/eternasuno/moon-feed/internal/settings"
+	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/upstream"
+	"github.com/mmcdole/gofeed"
+)
+
+const (
+	origin       = "https://moonfeed.test"
+	scriptsPath  = "/api/scripts"
+	subsPath     = "/api/subscriptions"
+	pollInterval = 5 * time.Minute
+)
+
+type compiler struct{}
+
+func (compiler) Check(code string) error { return sandbox.Check(code) }
+
+type pollClock struct {
+	*clock.Fake
+	ready chan struct{}
+}
+
+func (c pollClock) After(d time.Duration) <-chan time.Time {
+	timer := c.Fake.After(d)
+	if d == pollInterval {
+		c.ready <- struct{}{}
+	}
+
+	return timer
+}
+
+type fixture struct {
+	db        *store.DB
+	clock     pollClock
+	transport *fixtureTransport
+	cache     *cache.Store
+	prefs     *settings.Service
+	scheduler *scheduler.Scheduler
+	api       http.Handler
+	session   *http.Cookie
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	db, err := store.OpenMemory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	c := pollClock{Fake: clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)), ready: make(chan struct{}, 1)}
+	newID := ids.Sequence()
+	prefs, err := settings.Load(t.Context(), db, newID, "scenario")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	transport := &fixtureTransport{responses: make(map[string]upstreamResponse)}
+	client := netguard.NewClient(false)
+	client.Transport = transport
+	fetcher := &upstream.Fetcher{Client: client, Settings: prefs}
+	service := &catalog.Service{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: fetcher}
+	caches := &cache.Store{DB: db, Settings: prefs, NewID: newID, Clock: c.Fake}
+	logger := slog.New(slog.DiscardHandler)
+	gate := runner.NewGate(prefs.Get().Concurrency)
+	runs := &runner.Runner{
+		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Fetcher: fetcher,
+		Cache: caches, Gate: gate, AppURL: origin,
+	}
+	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate}
+	if err := schedule.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := httpapi.New(httpapi.Deps{
+		Config: config.Config{AppURL: &url.URL{Scheme: "https", Host: "moonfeed.test"}, Password: "fixture", SessionSecret: []byte("fixture session secret")},
+		Clock:  c.Fake, Subscriptions: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
+	})
+	f := &fixture{db: db, clock: c, transport: transport, cache: caches, prefs: prefs, scheduler: schedule, api: handler}
+	login := f.request(t, http.MethodPost, "/api/login", map[string]string{"password": "fixture"}, http.StatusNoContent)
+	cookies := (&http.Response{Header: login.Header()}).Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("login returned %d cookies", len(cookies))
+	}
+
+	f.session = cookies[0]
+
+	return f
+}
+
+func (f *fixture) request(t *testing.T, method, path string, body any, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	var encoded []byte
+	if body != nil {
+		var err error
+		encoded, err = json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), method, origin+path, bytes.NewReader(encoded))
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Content-Type", "application/json")
+	if f.session != nil {
+		req.AddCookie(f.session)
+	}
+
+	return serve(t, f.api, req, status)
+}
+
+func serve(t *testing.T, handler http.Handler, req *http.Request, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != status {
+		t.Fatalf("%s %s returned %d, want %d: %s", req.Method, req.URL.Path, rec.Code, status, rec.Body)
+	}
+
+	return rec
+}
+
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var result T
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body, err)
+	}
+
+	return result
+}
+
+func (f *fixture) createScript(t *testing.T, name, code string, subscriptions ...string) string {
+	t.Helper()
+	input := catalog.ScriptInput{Name: name, Code: code, SubscriptionIDs: subscriptions}
+	rec := f.request(t, http.MethodPost, scriptsPath, input, http.StatusCreated)
+
+	return decode[catalog.ScriptDetail](t, rec).ID
+}
+
+func (f *fixture) script(t *testing.T, id string) catalog.ScriptDetail {
+	t.Helper()
+
+	return decode[catalog.ScriptDetail](t, f.request(t, http.MethodGet, scriptsPath+"/"+id, nil, http.StatusOK))
+}
+
+func (f *fixture) patchScript(t *testing.T, id string, patch catalog.ScriptPatch) {
+	t.Helper()
+	f.request(t, http.MethodPatch, scriptsPath+"/"+id, patch, http.StatusOK)
+}
+
+func (f *fixture) subscribe(t *testing.T, name, address string, maxItems *int) catalog.Subscription {
+	t.Helper()
+	input := catalog.SubscriptionInput{Name: name, URL: address, MaxItems: maxItems}
+
+	return decode[catalog.Subscription](t, f.request(t, http.MethodPost, subsPath, input, http.StatusCreated))
+}
+
+func (f *fixture) output(t *testing.T, id string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/rss/"+id+".xml", nil)
+
+	return serve(t, f.api, req, status)
+}
+
+func parseRSS(t *testing.T, xml string) *gofeed.Feed {
+	t.Helper()
+	feed, err := gofeed.NewParser().ParseString(xml)
+	if err != nil {
+		t.Fatalf("reader cannot parse RSS: %v\n%s", err, xml)
+	}
+
+	return feed
+}
+
+func (f *fixture) published(t *testing.T, id, title string) *gofeed.Feed {
+	t.Helper()
+	feed := parseRSS(t, f.output(t, id, http.StatusOK).Body.String())
+	if feed.Title != title {
+		t.Fatalf("published title = %q, want %q", feed.Title, title)
+	}
+
+	return feed
+}
+
+func (f *fixture) startScheduler(t *testing.T) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var err error
+	go func() {
+		defer close(done)
+		err = f.scheduler.Run(ctx)
+	}()
+	stop := func() {
+		cancel()
+		<-done
+		if err != nil {
+			t.Errorf("scheduler: %v", err)
+		}
+	}
+	t.Cleanup(stop)
+
+	return stop
+}
+
+// Once a poll registers its timer no more claims can start until the clock ticks.
+// Holding every slot then confirms all workers from that poll have finalized.
+func (f *fixture) drainRuns(t *testing.T) {
+	t.Helper()
+	gate := f.scheduler.Gate
+	for range f.prefs.Get().Concurrency {
+		if err := gate.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		defer gate.Release()
+	}
+}
+
+func (f *fixture) runDue(t *testing.T) {
+	t.Helper()
+	stop := f.startScheduler(t)
+	<-f.clock.ready
+	f.drainRuns(t)
+	stop()
+}
+
+func (f *fixture) nextRun(t *testing.T, id string) *int64 {
+	t.Helper()
+	var next *int64
+	err := f.db.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM scripts WHERE id = ?`, id).Scan(&next)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return next
+}
+
+func (f *fixture) assertDueAt(t *testing.T, id string, at time.Time) {
+	t.Helper()
+	if next := f.nextRun(t, id); next == nil || *next != at.UnixMilli() {
+		t.Fatalf("next run = %v, want %s", next, at)
+	}
+}
+
+func (f *fixture) nextVersion(t *testing.T, id, code string) {
+	t.Helper()
+	f.patchScript(t, id, catalog.ScriptPatch{Code: &code})
+	next := f.nextRun(t, id)
+	if next == nil {
+		t.Fatal("script has no next run scheduled")
+	}
+
+	f.clock.Advance(time.UnixMilli(*next).Sub(f.clock.Now()))
+	f.runDue(t)
+}
+
+func (f *fixture) assertFailure(t *testing.T, id string, fragments ...string) catalog.ScriptDetail {
+	t.Helper()
+	state := f.script(t, id)
+	if state.Status != "failed" {
+		t.Fatalf("script status = %q, want failed (error %q)", state.Status, state.LastError)
+	}
+
+	assertContains(t, state.LastError, fragments...)
+
+	return state
+}

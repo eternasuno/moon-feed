@@ -1,13 +1,6 @@
 import { expect, test } from 'vitest';
-import {
-  feedHealth,
-  formatBytes,
-  formatRelative,
-  needsAttention,
-  safeHttpUrl,
-  sourceHost,
-} from '../src/format';
-import { makeFeed, now } from './fixtures';
+import { formatBytes, formatRelative, safeHttpUrl } from '../src/format';
+import { now } from './fixtures';
 
 const minute = 60_000;
 
@@ -42,30 +35,6 @@ test.each([
   { bytes: 512, expected: '512 B' },
 ])('formats $bytes bytes as "$expected"', ({ bytes, expected }) => {
   expect(formatBytes(bytes)).toBe(expected);
-});
-
-test.each([
-  ['error', true, 'Fetch failed', true, null],
-  ['warning', true, null, true, null],
-  ['pending', false, null, false, null],
-  ['healthy', false, null, false, now],
-] as const)(
-  'classifies a feed as %s with needsAttention = %s',
-  (health, attention, lastError, hasFailed, lastSuccess) => {
-    const feed = makeFeed({ has_failed: hasFailed });
-    feed.state.last_error = lastError;
-    feed.state.last_success_at = lastSuccess;
-
-    expect(feedHealth(feed)).toBe(health);
-    expect(needsAttention(feed)).toBe(attention);
-  }
-);
-
-test.each([
-  { source: 'https://example.com:8443/rss?limit=10', host: 'example.com:8443' },
-  { source: 'not a URL', host: 'not a URL' },
-])('returns "$host" as the source host for "$source"', ({ source, host }) => {
-  expect(sourceHost(source)).toBe(host);
 });
 
 test.each([

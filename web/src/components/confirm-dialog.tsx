@@ -1,4 +1,4 @@
-import { createEffect, createUniqueId, Show } from 'solid-js';
+import { createEffect, createUniqueId, type ParentProps, Show } from 'solid-js';
 import { useI18n } from '../i18n';
 import { ErrorAlert } from './feedback';
 
@@ -13,7 +13,7 @@ type ConfirmDialogProps = {
   onClose: () => void;
 };
 
-export const ConfirmDialog = (props: ConfirmDialogProps) => {
+export const ConfirmDialog = (props: ParentProps<ConfirmDialogProps>) => {
   const { t } = useI18n();
   const id = createUniqueId();
   let dialog: HTMLDialogElement | undefined;
@@ -21,8 +21,10 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
     () => props.open,
     (open) => {
       if (!dialog) return;
-      if (open && !dialog.open) dialog.showModal();
-      if (!open && dialog.open) dialog.close();
+      const element = dialog;
+      if (open) element.showModal();
+
+      return () => element.close();
     },
     { name: 'confirm dialog visibility' }
   );
@@ -45,6 +47,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
         <p id={`${id}-message`} class="wrap-anywhere text-base-content/80">
           {props.message}
         </p>
+        {props.children}
         <Show when={props.error}>
           {(error) => <ErrorAlert error={error()} />}
         </Show>
@@ -53,6 +56,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
             type="button"
             class="btn btn-ghost"
             disabled={props.pending}
+            autofocus
             onClick={() => props.onClose()}
           >
             {t('confirm.cancel')}

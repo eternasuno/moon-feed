@@ -225,7 +225,7 @@ func isRSSRequest(r *http.Request) bool {
 		return false
 	}
 
-	file, ok := strings.CutPrefix(r.URL.Path, "/feeds/")
+	file, ok := strings.CutPrefix(r.URL.Path, "/rss/")
 
 	return ok && strings.HasSuffix(file, ".xml") && !strings.Contains(file, "/")
 }

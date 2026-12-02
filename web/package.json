@@ -10,6 +10,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@playwright/test": "1.64.1",
     "@solidjs/diagnostics": "^2.0.4",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/typography": "^0.5.20",
@@ -17,6 +18,7 @@
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/user-event": "^14.6.13",
+    "@types/node": "^24.19.4",
     "daisyui": "^5.8.3",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",

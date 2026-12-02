@@ -38,26 +38,30 @@ const LoadedSettings = () => {
   return <SettingsForm initial={settings()} />;
 };
 
+const mib = 1024 * 1024;
+
 const readSettings = (data: FormData): Settings => ({
-  global: {
-    worker_concurrency: Number(data.get('global.worker_concurrency')),
-    min_fetch_interval_min: Number(data.get('global.min_fetch_interval_min')),
-    default_fetch_interval_min: Number(
-      data.get('global.default_fetch_interval_min')
-    ),
-    default_retention: Number(data.get('global.default_retention')),
-  },
-  fetch: {
-    user_agent: String(data.get('fetch.user_agent')),
-    timeout_sec: Number(data.get('fetch.timeout_sec')),
-    max_body_bytes: Number(data.get('fetch.max_body_bytes')),
-  },
+  concurrency: Number(data.get('concurrency')),
+  min_interval_min: Number(data.get('min_interval_min')),
+  default_interval_min: Number(data.get('default_interval_min')),
+  default_max_items: Number(data.get('default_max_items')),
+  run_deadline_sec: Number(data.get('run_deadline_sec')),
+  max_input_bytes: Number(data.get('max_input_bytes')),
+  max_output_bytes: Number(data.get('max_output_bytes')),
+  user_agent: String(data.get('user_agent')),
+  fetch_timeout_sec: Number(data.get('fetch_timeout_sec')),
+  max_body_bytes: Number(data.get('max_body_bytes')),
+  cache_max_entry_bytes: Number(data.get('cache_max_entry_bytes')),
+  cache_max_entries: Number(data.get('cache_max_entries')),
+  cache_max_total_bytes: Number(data.get('cache_max_total_bytes')),
 });
 
 const useSettingsSave = () => {
   const { t } = useI18n();
   const toast = useToast();
-  const [saved, setSaved] = createSignal<Settings>();
+  const [saved, setSaved] = createSignal<Settings | undefined>(undefined, {
+    name: 'saved settings',
+  });
   const [saving, setSaving] = createSignal(false, { name: 'saving settings' });
   const [error, setError] = createSignal<unknown>(null, {
     name: 'settings error',
@@ -68,11 +72,19 @@ const useSettingsSave = () => {
     event
   ) => {
     event.preventDefault();
+    if (saving()) return;
+
     const data = new FormData(event.currentTarget);
     setSaving(true);
     setError(null);
     try {
-      setSaved(await updateSettings(readSettings(data), controller.signal));
+      const values = await updateSettings(
+        readSettings(data),
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+
+      setSaved(values);
       toast.show(t('settings.saved'));
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure);
@@ -105,12 +117,9 @@ const SettingsForm = (props: { initial: Settings }) => {
         <Show when={settings()} keyed>
           {(values) => (
             <>
-              <GlobalSection settings={values.global} error={form.error()} />
-              <ProcessingSection
-                settings={values.global}
-                error={form.error()}
-              />
-              <FetchSection settings={values.fetch} error={form.error()} />
+              <GlobalSection settings={values} error={form.error()} />
+              <FetchSection settings={values} error={form.error()} />
+              <CacheSection settings={values} error={form.error()} />
             </>
           )}
         </Show>
@@ -127,10 +136,35 @@ const SettingsForm = (props: { initial: Settings }) => {
   );
 };
 
-const GlobalSection = (props: {
-  settings: Settings['global'];
-  error: unknown;
-}) => {
+type SectionProps = { settings: Settings; error: unknown };
+
+type NumericSetting = Exclude<keyof Settings, 'user_agent'>;
+
+const SettingNumber = (
+  props: SectionProps & {
+    name: NumericSetting;
+    unit: 'minutes' | 'seconds' | 'items' | 'bytes' | 'workers' | 'entries';
+    min: number;
+    max?: number;
+  }
+) => {
+  const { t } = useI18n();
+
+  return (
+    <NumberField
+      name={props.name}
+      label={t(`settings.${props.name}`)}
+      unit={t(`settings.unit.${props.unit}`)}
+      value={props.settings[props.name]}
+      min={props.min}
+      max={props.max}
+      required
+      error={fieldError(props.error, props.name)}
+    />
+  );
+};
+
+const GlobalSection = (props: SectionProps) => {
   const { t } = useI18n();
 
   return (
@@ -139,101 +173,127 @@ const GlobalSection = (props: {
       description={t('settings.globalHint')}
     >
       <div class="grid gap-4 sm:grid-cols-2">
-        <NumberField
-          name="global.min_fetch_interval_min"
-          label={t('settings.min_fetch_interval_min')}
-          hint={t('settings.min_fetch_interval_minHint')}
-          unit={t('settings.unit.minutes')}
-          value={props.settings.min_fetch_interval_min}
-          min={15}
-          required
-          error={fieldError(props.error, 'global.min_fetch_interval_min')}
-        />
-        <NumberField
-          name="global.default_fetch_interval_min"
-          label={t('settings.default_fetch_interval_min')}
-          hint={t('settings.default_fetch_interval_minHint')}
-          unit={t('settings.unit.minutes')}
-          value={props.settings.default_fetch_interval_min}
-          min={15}
-          required
-          error={fieldError(props.error, 'global.default_fetch_interval_min')}
-        />
-      </div>
-    </Section>
-  );
-};
-
-const ProcessingSection = (props: {
-  settings: Settings['global'];
-  error: unknown;
-}) => {
-  const { t } = useI18n();
-
-  return (
-    <Section
-      title={t('settings.processing')}
-      description={t('settings.processingHint')}
-    >
-      <div class="grid gap-4 sm:grid-cols-2">
-        <NumberField
-          name="global.default_retention"
-          label={t('settings.default_retention')}
-          hint={t('settings.default_retentionHint')}
-          unit={t('settings.unit.items')}
-          value={props.settings.default_retention}
-          min={1}
-          max={500}
-          required
-          error={fieldError(props.error, 'global.default_retention')}
-        />
-        <NumberField
-          name="global.worker_concurrency"
-          label={t('settings.worker_concurrency')}
-          hint={t('settings.worker_concurrencyHint')}
-          unit={t('settings.unit.workers')}
-          value={props.settings.worker_concurrency}
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="concurrency"
+          unit="workers"
           min={1}
           max={8}
-          required
-          error={fieldError(props.error, 'global.worker_concurrency')}
         />
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="min_interval_min"
+          unit="minutes"
+          min={1}
+        />
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="default_interval_min"
+          unit="minutes"
+          min={1}
+        />
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="default_max_items"
+          unit="items"
+          min={1}
+          max={500}
+        />
+        <ScriptLimits settings={props.settings} error={props.error} />
       </div>
     </Section>
   );
 };
 
-const FetchSection = (props: {
-  settings: Settings['fetch'];
-  error: unknown;
-}) => {
+const ScriptLimits = (props: SectionProps) => (
+  <>
+    <SettingNumber
+      settings={props.settings}
+      error={props.error}
+      name="run_deadline_sec"
+      unit="seconds"
+      min={30}
+      max={3600}
+    />
+    <SettingNumber
+      settings={props.settings}
+      error={props.error}
+      name="max_input_bytes"
+      unit="bytes"
+      min={mib}
+      max={256 * mib}
+    />
+    <SettingNumber
+      settings={props.settings}
+      error={props.error}
+      name="max_output_bytes"
+      unit="bytes"
+      min={mib}
+      max={256 * mib}
+    />
+  </>
+);
+
+const FetchSection = (props: SectionProps) => {
   const { t } = useI18n();
 
   return (
     <Section title={t('settings.fetch')} description={t('settings.fetchHint')}>
       <TextField
-        name="fetch.user_agent"
+        name="user_agent"
         label={t('settings.user_agent')}
-        hint={t('settings.user_agentHint')}
         value={props.settings.user_agent}
         required
-        error={fieldError(props.error, 'fetch.user_agent')}
+        error={fieldError(props.error, 'user_agent')}
       />
       <div class="grid gap-4 sm:grid-cols-2">
-        <NumberField
-          name="fetch.timeout_sec"
-          label={t('settings.timeout_sec')}
-          hint={t('settings.timeout_secHint')}
-          unit={t('settings.unit.seconds')}
-          value={props.settings.timeout_sec}
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="fetch_timeout_sec"
+          unit="seconds"
           min={1}
-          max={110}
-          required
-          error={fieldError(props.error, 'fetch.timeout_sec')}
+          max={300}
         />
         <MaxBodyField
           value={props.settings.max_body_bytes}
           error={props.error}
+        />
+      </div>
+    </Section>
+  );
+};
+
+const CacheSection = (props: SectionProps) => {
+  const { t } = useI18n();
+
+  return (
+    <Section title={t('settings.cache')} description={t('settings.cacheHint')}>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="cache_max_entry_bytes"
+          unit="bytes"
+          min={1}
+        />
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="cache_max_entries"
+          unit="entries"
+          min={1}
+        />
+        <SettingNumber
+          settings={props.settings}
+          error={props.error}
+          name="cache_max_total_bytes"
+          unit="bytes"
+          min={1}
         />
       </div>
     </Section>
@@ -247,26 +307,25 @@ const MaxBodyField = (props: { value: number; error: unknown }) => {
   });
 
   return (
-    <div onInput={(event) => setBytes(readBytes(event.target, bytes()))}>
+    <div
+      onInput={(event) => {
+        if (event.target instanceof HTMLInputElement)
+          setBytes(event.target.valueAsNumber);
+      }}
+    >
       <NumberField
-        name="fetch.max_body_bytes"
+        name="max_body_bytes"
         label={t('settings.max_body_bytes')}
-        hint={t('settings.max_body_bytesHint', { size: formatBytes(bytes()) })}
+        hint={t('settings.max_body_bytesHint', {
+          size: formatBytes(Number.isFinite(bytes()) ? bytes() : props.value),
+        })}
         unit={t('settings.unit.bytes')}
         value={props.value}
         min={64 * 1024}
-        max={20 * 1024 * 1024}
+        max={50 * mib}
         required
-        error={fieldError(props.error, 'fetch.max_body_bytes')}
+        error={fieldError(props.error, 'max_body_bytes')}
       />
     </div>
   );
-};
-
-const readBytes = (target: EventTarget, fallback: number) => {
-  if (!(target instanceof HTMLInputElement)) return fallback;
-
-  const value = Number(target.value);
-
-  return Number.isFinite(value) && value >= 0 ? value : fallback;
 };

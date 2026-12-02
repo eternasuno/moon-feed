@@ -77,24 +77,6 @@ export const TextField = (
   );
 };
 
-export const TextAreaField = (props: FieldBase & { value: string }) => {
-  const id = createUniqueId();
-
-  return (
-    <FieldFrame {...props} id={id}>
-      <textarea
-        id={id}
-        name={props.name}
-        rows={3}
-        class={['textarea w-full', { 'textarea-error': Boolean(props.error) }]}
-        defaultValue={props.value}
-        aria-invalid={props.error ? 'true' : undefined}
-        aria-describedby={describedBy(props, id)}
-      />
-    </FieldFrame>
-  );
-};
-
 export const NumberField = (
   props: FieldBase & {
     value: number | null;
@@ -121,9 +103,11 @@ export const NumberField = (
           required={props.required}
           placeholder={props.placeholder}
           aria-invalid={props.error ? 'true' : undefined}
-          aria-describedby={describedBy(props, id)}
+          aria-describedby={[`${id}-unit`, describedBy(props, id)]
+            .filter(Boolean)
+            .join(' ')}
         />
-        <span class="text-sm text-base-content/60" aria-hidden="true">
+        <span id={`${id}-unit`} class="text-sm text-base-content/60">
           {props.unit}
         </span>
       </div>

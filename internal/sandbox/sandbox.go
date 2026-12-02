@@ -1,116 +1,181 @@
-// Package sandbox runs feed processors in isolated, resource-limited Lua runtimes.
+// Package sandbox runs feed scripts in isolated, resource-limited Lua runtimes.
 package sandbox
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	lua "github.com/arnodel/golua/runtime"
-	"github.com/eternasuno/moon-feed/internal/item"
+	"github.com/eternasuno/moon-feed/internal/luavalue"
+	"github.com/eternasuno/moon-feed/internal/model"
 )
 
-// MaxCodeBytes is the source size limit checked before compilation.
-const MaxCodeBytes = 256 << 10
-
-// FeedInfo contains the script-visible feed metadata.
-type FeedInfo struct{ Name, URL, Title, Link string }
-
-// Request contains the processor and its inputs.
-type Request struct {
-	Code string
-	Item item.Item
-	Feed FeedInfo
+// Host supplies the feed, cache, log and clock capabilities for one run.
+type Host interface {
+	Feeds(ctx context.Context) ([]model.Feed, error)
+	CacheGet(ctx context.Context, key string) (data []byte, found bool, err error)
+	CachePut(ctx context.Context, key string, data []byte) (stored bool, err error)
+	Log(line string)
+	Now() int64
 }
 
-// Result contains the validated output on success and the original item otherwise.
-type Result struct {
-	Status item.Status
-	Output item.Item
-	Error  string
-	Logs   []string
-}
-
-// Limits bounds VM resources and retained logs for one run.
+// Limits bounds resources, value sizes and logs for one run.
 type Limits struct {
-	CPU      uint64
-	Memory   uint64
-	Timeout  time.Duration
-	LogLines int
-	LogBytes int
+	CPU, Memory                   uint64
+	MaxEntryBytes, MaxOutputBytes int
+	LogLines, LogBytes            int
 }
 
-// DefaultLimits contains the standard processor limits.
-var DefaultLimits = Limits{CPU: 50_000_000, Memory: 64 << 20, Timeout: 120 * time.Second, LogLines: 200, LogBytes: 64 << 10}
+// DefaultLimits contains the standard script limits. The context supplies the deadline.
+var DefaultLimits = Limits{
+	CPU: 500_000_000, Memory: 128 << 20,
+	MaxEntryBytes: 1 << 20, MaxOutputBytes: 8 << 20,
+	LogLines: 1000, LogBytes: 256 << 10,
+}
 
-// Runner executes one isolated script per call. Its zero value uses DefaultLimits.
-// With custom limits, unset CPU, memory and timeout use their defaults, while
-// zero log lines permits only the truncation marker.
-type Runner struct{ Limits Limits }
+// Result contains the converted first return value, retained logs and any failure.
+type Result struct {
+	Value any
+	Logs  []string
+	Err   error
+}
 
-// Run classifies the first value returned by process. golua cannot interrupt a
-// running VM from another goroutine, so mid-execution cancellation is bounded
-// by the VM's time limit.
-func (r Runner) Run(ctx context.Context, req Request) Result {
-	result := Result{Status: item.StatusProcessed, Output: req.Item}
-	if len(req.Code) <= MaxCodeBytes && strings.TrimSpace(req.Code) == "" {
-		return result
+// Run compiles and executes the script once with the supplied host and limits.
+func Run(ctx context.Context, code string, host Host, lim Limits) (result Result) {
+	defer recoverEngineError(&result.Err)
+	if err := ctx.Err(); err != nil {
+		return Result{Err: deadlineError(err)}
 	}
 
-	limits := r.limits()
-	logs := logBuffer{lineLimit: limits.LogLines, remaining: limits.LogBytes}
-	err := execute(ctx, req.Code, limits, func(thread *lua.Thread, process lua.Value) error {
-		return runProcess(thread, process, req, &logs, &result)
-	})
-	if err != nil {
-		result = Result{Status: item.StatusFailed, Output: req.Item, Error: errorText(err.Error())}
+	if lim.CPU == 0 {
+		lim.CPU = DefaultLimits.CPU
 	}
 
-	result.Logs = logs.lines
+	if lim.Memory == 0 {
+		lim.Memory = DefaultLimits.Memory
+	}
+
+	run := execution{ctx: ctx, host: host, limits: lim}
+	defer func() { result.Logs = run.logs }()
+	result.Value, result.Err = run.run(code)
+	if run.cacheErr != nil {
+		return Result{Err: run.cacheErr}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return Result{Err: deadlineError(err)}
+	}
+
+	result.Err = scriptError(result.Err)
 
 	return result
 }
 
-func (r Runner) limits() Limits {
-	limits := r.Limits
-	if limits == (Limits{}) {
-		return DefaultLimits
-	}
-
-	if limits.CPU == 0 {
-		limits.CPU = DefaultLimits.CPU
-	}
-
-	if limits.Memory == 0 {
-		limits.Memory = DefaultLimits.Memory
-	}
-
-	if limits.Timeout <= 0 {
-		limits.Timeout = DefaultLimits.Timeout
-	}
-
-	return limits
+type execution struct {
+	ctx       context.Context
+	host      Host
+	limits    Limits
+	cacheErr  error
+	feeds     []model.Feed
+	feedsErr  error
+	feedsRead bool
+	logs      []string
+	logBytes  int
+	truncated bool
 }
 
-func runProcess(thread *lua.Thread, process lua.Value, req Request, logs *logBuffer, result *Result) error {
-	input := luaItem(thread.Runtime, req.Item)
-	ctx := luaContext(thread.Runtime, req.Feed, logs)
-	value, err := lua.Call1(thread, process, input, ctx)
+func (run *execution) run(code string) (value any, err error) {
+	r, err := newRuntime(code)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if value.IsNil() {
-		result.Status = item.StatusFiltered
+	defer r.Close(&err)
+	// golua v0.4.1 can release AST memory twice on a compile error under a quota.
+	unit, _, err := r.CompileLuaChunk("script", []byte(code))
+	if err != nil {
+		return nil, err
+	}
+
+	if err := run.ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	thread := r.MainThread()
+	_, err = thread.CallContext(lua.RuntimeContextDef{
+		HardLimits: lua.RuntimeResources{
+			Cpu: run.limits.CPU, Memory: run.limits.Memory, Millis: deadlineMillis(run.ctx),
+		},
+		RequiredFlags: safeFlags,
+	}, func() error {
+		env := environment(r)
+		r.SetEnv(env, "ctx", lua.TableValue(run.luaContext(r)))
+		chunk := r.LoadLuaUnit(unit, lua.TableValue(env))
+		value, err = runChunk(thread, chunk, run.limits.MaxOutputBytes)
+
+		return err
+	})
+
+	return value, err
+}
+
+func runChunk(t *lua.Thread, chunk lua.Callable, maxOutputBytes int) (any, error) {
+	ret, err := lua.Call1(t, lua.FunctionValue(chunk))
+	if err != nil {
+		return nil, err
+	}
+
+	if ret.Type() != lua.TableType {
+		return nil, errors.New("script must return a table")
+	}
+
+	// The conversion budget includes JSON escapes and HTML that RSS rendering may strip.
+	return luavalue.ToGo(ret, 4*maxOutputBytes)
+}
+
+func deadlineMillis(ctx context.Context) uint64 {
+	if deadline, ok := ctx.Deadline(); ok {
+		// Zero disables golua's time limit.
+		return uint64(max(1, time.Until(deadline).Milliseconds())) // #nosec G115 -- max ensures a positive value.
+	}
+
+	return 0
+}
+
+func deadlineError(err error) error {
+	return fmt.Errorf("run deadline exceeded: %w", err)
+}
+
+func scriptError(err error) error {
+	if err == nil {
 		return nil
 	}
 
-	output, err := item.Validate(goValue(thread.Runtime, value, 0))
-	if err != nil {
-		return err
+	var termination lua.ContextTerminationError
+	if errors.As(err, &termination) {
+		switch msg := termination.Error(); {
+		case strings.HasPrefix(msg, "CPU limit"):
+			return errors.New("CPU step limit exceeded")
+		case strings.HasPrefix(msg, "memory limit"):
+			return errors.New("memory limit exceeded")
+		case strings.HasPrefix(msg, "time limit"):
+			return errors.New("run deadline exceeded")
+		}
 	}
 
-	result.Output = output
+	if luaErr, ok := lua.AsError(err); ok {
+		message, _ := luaErr.Value().ToString()
 
-	return nil
+		return errors.New(errorText(message))
+	}
+
+	message := err.Error()
+	if text := errorText(message); text != message {
+		return errors.New(text)
+	}
+
+	return err
 }

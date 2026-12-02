@@ -25,4 +25,34 @@
   scripts.check.exec = "go tool golangci-lint run ./... && pnpm --dir web check";
   scripts.tests.exec = "go test -race -timeout=30s ./... && pnpm --dir web test";
   scripts.lua-test.exec = "go test -race -timeout=30s -count=1 -v ./internal/luaprobe";
+
+  profiles.e2e.module = {
+    env = {
+      PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.passthru.selectBrowsers {
+        withChromium = false;
+        withChromiumHeadlessShell = true;
+        withFirefox = false;
+        withWebkit = false;
+        withFfmpeg = false;
+      }}";
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+      PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
+    };
+
+    scripts.e2e.exec = ''
+      set -euo pipefail
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      bin=''${E2E_MOONFEED_BIN:-}
+      if [ -z "$bin" ]; then
+        pnpm --dir "$DEVENV_ROOT/web" build
+        go build -C "$DEVENV_ROOT" -o "$work/moonfeed" ./cmd/moonfeed
+        bin="$work/moonfeed"
+      fi
+
+      bin=$(realpath "$bin")
+      E2E_MOONFEED_BIN="$bin" E2E_DATA_DIR="$work/data" \
+        pnpm --dir "$DEVENV_ROOT/web" exec playwright test "$@"
+    '';
+  };
 }

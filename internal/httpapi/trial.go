@@ -1,0 +1,72 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/eternasuno/moon-feed/internal/rss"
+	"github.com/eternasuno/moon-feed/internal/runner"
+)
+
+type trialRequest struct {
+	ScriptID        string   `json:"script_id,omitempty"`
+	Code            string   `json:"code"`
+	SubscriptionIDs []string `json:"subscription_ids"`
+}
+
+type trialResponse struct {
+	OK        bool       `json:"ok"`
+	Error     string     `json:"error"`
+	Logs      []string   `json:"logs"`
+	Feed      *trialFeed `json:"feed"`
+	XML       string     `json:"xml"`
+	ElapsedMS int64      `json:"elapsed_ms"`
+}
+
+type trialFeed struct {
+	Title       string      `json:"title"`
+	Link        string      `json:"link"`
+	Description string      `json:"description"`
+	Items       []trialItem `json:"items"`
+}
+
+type trialItem struct {
+	GUID        string `json:"guid"`
+	Title       string `json:"title"`
+	Link        string `json:"link"`
+	Description string `json:"description"`
+	PubDate     int64  `json:"pub_date"`
+}
+
+func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
+	var input trialRequest
+	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+		s.writeError(w, r, err)
+
+		return
+	}
+
+	result, err := s.Trial.Trial(r.Context(), runner.TrialRequest(input))
+	if err != nil {
+		s.writeError(w, r, err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, trialResponse{
+		OK: result.OK, Error: result.Error, Logs: result.Logs, Feed: toTrialFeed(result.Feed),
+		XML: result.XML, ElapsedMS: result.ElapsedMS,
+	})
+}
+
+func toTrialFeed(channel *rss.Channel) *trialFeed {
+	if channel == nil {
+		return nil
+	}
+
+	items := make([]trialItem, 0, len(channel.Items))
+	for _, item := range channel.Items {
+		items = append(items, trialItem(item))
+	}
+
+	return &trialFeed{Title: channel.Title, Link: channel.Link, Description: channel.Description, Items: items}
+}

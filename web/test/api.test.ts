@@ -7,6 +7,11 @@ const { ApiError, getSession, login, request, updateSettings } =
     '../src/api/client'
   );
 
+const { getScriptDocs, trial } =
+  await vi.importActual<typeof import('../src/api/scripts')>(
+    '../src/api/scripts'
+  );
+
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -29,7 +34,7 @@ test('maps the server error envelope to an ApiError', async () => {
         error: {
           code: 'validation',
           message: 'Timeout must be positive',
-          field: 'fetch.timeout_sec',
+          field: 'fetch_timeout_sec',
         },
       },
       422
@@ -43,7 +48,7 @@ test('maps the server error envelope to an ApiError', async () => {
     code: 'validation',
     message: 'Timeout must be positive',
     status: 422,
-    field: 'fetch.timeout_sec',
+    field: 'fetch_timeout_sec',
   });
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
     '/api/settings',
@@ -93,7 +98,7 @@ test.each([
 test('wraps fetch rejection as a network ApiError', async () => {
   stubFetch().mockRejectedValue(new TypeError('Connection lost'));
 
-  const result = request('/api/feeds');
+  const result = request('/api/scripts');
 
   await expect(result).rejects.toBeInstanceOf(ApiError);
   await expect(result).rejects.toMatchObject({
@@ -114,7 +119,7 @@ test('rethrows the fetch error when its signal is aborted', async () => {
   });
 
   await expect(
-    request('/api/feeds', { signal: controller.signal })
+    request('/api/scripts', { signal: controller.signal })
   ).rejects.toBe(error);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
@@ -132,10 +137,10 @@ test.each([
       new Response(null, { status: 204 })
     );
 
-    await request('/api/feeds', { method });
+    await request('/api/scripts', { method });
 
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      '/api/feeds',
+      '/api/scripts',
       expect.objectContaining({ method, credentials: 'same-origin' })
     );
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
@@ -147,7 +152,7 @@ test('sends JSON for login and settings and reads the responses', async () => {
   const settings = makeSettings();
   const saved = {
     ...settings,
-    global: { ...settings.global, worker_concurrency: 3 },
+    concurrency: 3,
   };
   const { signal } = new AbortController();
   const fetchMock = stubFetch()
@@ -175,10 +180,10 @@ test('sends JSON for login and settings and reads the responses', async () => {
 });
 
 test.each([
-  { page: '/feeds', path: '/api/feeds', replacement: ['/login'] },
-  { page: '/login', path: '/api/feeds', replacement: [] },
-  { page: '/feeds', path: '/api/login', replacement: [] },
-  { page: '/feeds', path: '/api/session', replacement: [] },
+  { page: '/', path: '/api/scripts', replacement: ['/login'] },
+  { page: '/login', path: '/api/scripts', replacement: [] },
+  { page: '/', path: '/api/login', replacement: [] },
+  { page: '/', path: '/api/session', replacement: [] },
 ])(
   'uses location.replace($replacement) on a 401 from $path at $page',
   async ({ page, path, replacement }) => {
@@ -202,13 +207,36 @@ test.each([
 
 test('reads a Markdown response as text', async () => {
   const markdown = '# Docs\n\nUse `ctx.log`.';
-  stubFetch().mockResolvedValue(
+  const fetchMock = stubFetch().mockResolvedValue(
     new Response(markdown, {
       headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
     })
   );
 
-  await expect(request('/api/script-docs')).resolves.toBe(markdown);
+  await expect(getScriptDocs()).resolves.toBe(markdown);
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    '/api/script-docs',
+    expect.anything()
+  );
+});
+
+test('posts the trial wire payload and reads the trial envelope', async () => {
+  const input = { code: 'return nil', subscription_ids: ['subscription-1'] };
+  const outcome = {
+    ok: false,
+    error: 'invalid return value',
+    logs: [],
+    feed: null,
+    xml: '',
+    elapsed_ms: 5,
+  };
+  const fetchMock = stubFetch().mockResolvedValue(json(outcome));
+
+  await expect(trial(input)).resolves.toEqual(outcome);
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    '/api/trial',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify(input) })
+  );
 });
 
 test('translates a non-ApiError as an internal error', () => {
@@ -218,9 +246,9 @@ test('translates a non-ApiError as an internal error', () => {
 });
 
 test('returns the server message for an unknown code', () => {
-  const message = 'Feed already archived';
+  const message = 'Script already archived';
 
-  expect(translateError(new ApiError('feed_archived', message, 409), t)).toBe(
+  expect(translateError(new ApiError('script_archived', message, 409), t)).toBe(
     message
   );
 });

@@ -2,61 +2,67 @@ package settings_test
 
 import (
 	"errors"
-	"math"
 	"testing"
-	"time"
 
-	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 func TestValidate(t *testing.T) {
-	const maxIntervalMinutes = int(math.MaxInt64 / int64(time.Minute))
-
 	tests := []struct {
 		name  string
 		edit  func(*settings.Settings)
 		field string
 	}{
-		{"worker below minimum", func(v *settings.Settings) { v.Global.WorkerConcurrency = 0 }, "global.worker_concurrency"},
-		{"worker minimum", func(v *settings.Settings) { v.Global.WorkerConcurrency = 1 }, ""},
-		{"worker maximum", func(v *settings.Settings) { v.Global.WorkerConcurrency = 8 }, ""},
-		{"worker above maximum", func(v *settings.Settings) { v.Global.WorkerConcurrency = 9 }, "global.worker_concurrency"},
-		{"minimum interval below floor", func(v *settings.Settings) { v.Global.MinFetchIntervalMin = 14 }, "global.min_fetch_interval_min"},
-		{"minimum interval at floor", func(v *settings.Settings) { v.Global.MinFetchIntervalMin = 15 }, ""},
-		{"default interval below minimum", func(v *settings.Settings) { v.Global.DefaultFetchIntervalMin = 14 }, "global.default_fetch_interval_min"},
-		{"default interval equals configured minimum", func(v *settings.Settings) {
-			v.Global.MinFetchIntervalMin = 70
-			v.Global.DefaultFetchIntervalMin = 70
-		}, ""},
-		{"default interval below configured minimum", func(v *settings.Settings) { v.Global.MinFetchIntervalMin = 61 }, "global.default_fetch_interval_min"},
-		{"intervals at maximum", func(v *settings.Settings) {
-			v.Global.MinFetchIntervalMin = maxIntervalMinutes
-			v.Global.DefaultFetchIntervalMin = maxIntervalMinutes
-		}, ""},
-		{"minimum interval above maximum", func(v *settings.Settings) {
-			v.Global.MinFetchIntervalMin = maxIntervalMinutes + 1
-			v.Global.DefaultFetchIntervalMin = maxIntervalMinutes + 1
-		}, "global.min_fetch_interval_min"},
-		{"default interval above maximum", func(v *settings.Settings) {
-			v.Global.DefaultFetchIntervalMin = maxIntervalMinutes + 1
-		}, "global.default_fetch_interval_min"},
-		{"retention below minimum", func(v *settings.Settings) { v.Global.DefaultRetention = 0 }, "global.default_retention"},
-		{"retention minimum", func(v *settings.Settings) { v.Global.DefaultRetention = 1 }, ""},
-		{"retention maximum", func(v *settings.Settings) { v.Global.DefaultRetention = 500 }, ""},
-		{"retention above maximum", func(v *settings.Settings) { v.Global.DefaultRetention = 501 }, "global.default_retention"},
-		{"empty user agent", func(v *settings.Settings) { v.Fetch.UserAgent = "" }, "fetch.user_agent"},
-		{"whitespace user agent", func(v *settings.Settings) { v.Fetch.UserAgent = " \t\n\u00a0" }, "fetch.user_agent"},
-		{"nonempty trimmed user agent", func(v *settings.Settings) { v.Fetch.UserAgent = " custom " }, ""},
-		{"timeout below minimum", func(v *settings.Settings) { v.Fetch.TimeoutSec = 0 }, "fetch.timeout_sec"},
-		{"timeout minimum", func(v *settings.Settings) { v.Fetch.TimeoutSec = 1 }, ""},
-		{"timeout maximum", func(v *settings.Settings) { v.Fetch.TimeoutSec = 110 }, ""},
-		{"timeout above maximum", func(v *settings.Settings) { v.Fetch.TimeoutSec = 111 }, "fetch.timeout_sec"},
-		{"body below minimum", func(v *settings.Settings) { v.Fetch.MaxBodyBytes = (64 << 10) - 1 }, "fetch.max_body_bytes"},
-		{"body minimum", func(v *settings.Settings) { v.Fetch.MaxBodyBytes = 64 << 10 }, ""},
-		{"body maximum", func(v *settings.Settings) { v.Fetch.MaxBodyBytes = 20 << 20 }, ""},
-		{"body above maximum", func(v *settings.Settings) { v.Fetch.MaxBodyBytes = (20 << 20) + 1 }, "fetch.max_body_bytes"},
-		{"first violation", func(v *settings.Settings) { *v = settings.Settings{} }, "global.worker_concurrency"},
+		{"concurrency below minimum", func(v *settings.Settings) { v.Concurrency = 0 }, "concurrency"},
+		{"concurrency minimum", func(v *settings.Settings) { v.Concurrency = 1 }, ""},
+		{"concurrency maximum", func(v *settings.Settings) { v.Concurrency = 8 }, ""},
+		{"concurrency above maximum", func(v *settings.Settings) { v.Concurrency = 9 }, "concurrency"},
+		{"min_interval_min below minimum", func(v *settings.Settings) { v.MinIntervalMin = 0 }, "min_interval_min"},
+		{"min_interval_min minimum", func(v *settings.Settings) { v.MinIntervalMin = 1 }, ""},
+		{"min_interval_min above maximum", func(v *settings.Settings) { v.MinIntervalMin = 525601 }, "min_interval_min"},
+		{"default_interval_min maximum", func(v *settings.Settings) { v.MinIntervalMin, v.DefaultIntervalMin = 525600, 525600 }, ""},
+		{"default_interval_min above maximum", func(v *settings.Settings) { v.DefaultIntervalMin = 525601 }, "default_interval_min"},
+		{"default_interval_min below minimum", func(v *settings.Settings) { v.DefaultIntervalMin = 14 }, "default_interval_min"},
+		{"default_interval_min minimum", func(v *settings.Settings) { v.DefaultIntervalMin = 15 }, ""},
+		{"default_max_items below minimum", func(v *settings.Settings) { v.DefaultMaxItems = 0 }, "default_max_items"},
+		{"default_max_items minimum", func(v *settings.Settings) { v.DefaultMaxItems = 1 }, ""},
+		{"default_max_items maximum", func(v *settings.Settings) { v.DefaultMaxItems = 500 }, ""},
+		{"default_max_items above maximum", func(v *settings.Settings) { v.DefaultMaxItems = 501 }, "default_max_items"},
+		{"run_deadline_sec below minimum", func(v *settings.Settings) { v.RunDeadlineSec = 29 }, "run_deadline_sec"},
+		{"run_deadline_sec minimum", func(v *settings.Settings) { v.RunDeadlineSec = 30 }, ""},
+		{"run_deadline_sec maximum", func(v *settings.Settings) { v.RunDeadlineSec = 3600 }, ""},
+		{"run_deadline_sec above maximum", func(v *settings.Settings) { v.RunDeadlineSec = 3601 }, "run_deadline_sec"},
+		{"max_input_bytes below minimum", func(v *settings.Settings) { v.MaxInputBytes = (1 << 20) - 1 }, "max_input_bytes"},
+		{"max_input_bytes minimum", func(v *settings.Settings) { v.MaxInputBytes = 1 << 20 }, ""},
+		{"max_input_bytes maximum", func(v *settings.Settings) { v.MaxInputBytes = 256 << 20 }, ""},
+		{"max_input_bytes above maximum", func(v *settings.Settings) { v.MaxInputBytes = (256 << 20) + 1 }, "max_input_bytes"},
+		{"max_output_bytes below minimum", func(v *settings.Settings) { v.MaxOutputBytes = (1 << 20) - 1 }, "max_output_bytes"},
+		{"max_output_bytes minimum", func(v *settings.Settings) { v.MaxOutputBytes = 1 << 20 }, ""},
+		{"max_output_bytes maximum", func(v *settings.Settings) { v.MaxOutputBytes = 256 << 20 }, ""},
+		{"max_output_bytes above maximum", func(v *settings.Settings) { v.MaxOutputBytes = (256 << 20) + 1 }, "max_output_bytes"},
+		{"fetch_timeout_sec below minimum", func(v *settings.Settings) { v.FetchTimeoutSec = 0 }, "fetch_timeout_sec"},
+		{"fetch_timeout_sec minimum", func(v *settings.Settings) { v.FetchTimeoutSec = 1 }, ""},
+		{"fetch_timeout_sec maximum", func(v *settings.Settings) { v.FetchTimeoutSec = 300 }, ""},
+		{"fetch_timeout_sec above maximum", func(v *settings.Settings) { v.FetchTimeoutSec = 301 }, "fetch_timeout_sec"},
+		{"max_body_bytes below minimum", func(v *settings.Settings) { v.MaxBodyBytes = (64 << 10) - 1 }, "max_body_bytes"},
+		{"max_body_bytes minimum", func(v *settings.Settings) { v.MaxBodyBytes = 64 << 10 }, ""},
+		{"max_body_bytes maximum", func(v *settings.Settings) { v.MaxBodyBytes = 50 << 20 }, ""},
+		{"max_body_bytes above maximum", func(v *settings.Settings) { v.MaxBodyBytes = (50 << 20) + 1 }, "max_body_bytes"},
+		{"cache_max_entry_bytes below minimum", func(v *settings.Settings) { v.CacheMaxEntryBytes = 0 }, "cache_max_entry_bytes"},
+		{"cache_max_entry_bytes minimum", func(v *settings.Settings) { v.CacheMaxEntryBytes = 1 }, ""},
+		{"cache_max_entries below minimum", func(v *settings.Settings) { v.CacheMaxEntries = 0 }, "cache_max_entries"},
+		{"cache_max_entries minimum", func(v *settings.Settings) { v.CacheMaxEntries = 1 }, ""},
+		{"cache_max_total_bytes below minimum", func(v *settings.Settings) { v.CacheMaxTotalBytes = 0 }, "cache_max_total_bytes"},
+		{"cache_max_total_bytes minimum", func(v *settings.Settings) { v.CacheMaxTotalBytes = 1 }, ""},
+		{"default interval below configured minimum", func(v *settings.Settings) { v.MinIntervalMin = 61 }, "default_interval_min"},
+		{"empty user agent", func(v *settings.Settings) { v.UserAgent = "" }, "user_agent"},
+		{"whitespace user agent", func(v *settings.Settings) { v.UserAgent = " \t\n\u00a0" }, "user_agent"},
+		{"user agent with newline", func(v *settings.Settings) { v.UserAgent = "Moonfeed\r\nother" }, "user_agent"},
+		{"user agent with NUL", func(v *settings.Settings) { v.UserAgent = "Moonfeed\x00" }, "user_agent"},
+		{"user agent with DEL", func(v *settings.Settings) { v.UserAgent = "Moonfeed\x7f" }, "user_agent"},
+		{"user agent with tab", func(v *settings.Settings) { v.UserAgent = "Moonfeed\t1.0" }, ""},
+		{"nonempty user agent", func(v *settings.Settings) { v.UserAgent = " custom " }, ""},
+		{"first violation", func(v *settings.Settings) { *v = settings.Settings{} }, "concurrency"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,6 +71,7 @@ func TestValidate(t *testing.T) {
 			err := v.Validate()
 			if tt.field != "" {
 				assertValidationField(t, err, tt.field)
+
 				return
 			}
 
@@ -77,12 +84,12 @@ func TestValidate(t *testing.T) {
 
 func assertValidationField(t *testing.T, err error, field string) {
 	t.Helper()
-	var validation *apperr.Error
+	var validation *settings.ValidationError
 	if !errors.As(err, &validation) {
 		t.Fatalf("got error %v, want validation error for %q", err, field)
 	}
 
-	if validation.Code != apperr.CodeValidation || validation.Field != field || validation.Message == "" {
+	if validation.Field != field || validation.Message == "" {
 		t.Fatalf("got error %+v, want validation error for %q with message", validation, field)
 	}
 }

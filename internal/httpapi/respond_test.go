@@ -16,13 +16,16 @@ func TestDecodeJSON(t *testing.T) {
 		want string
 	}{
 		{name: "whitespace at limit", body: atLimit},
+		{name: "duplicate member", body: `{"value":"first","value":"second"}`, want: `invalid JSON body: jsontext: duplicate object member name "value"`},
 		{name: "second value", body: body + ` {}`, want: "invalid JSON body: trailing data"},
 		{name: "stray closing bracket", body: body + `]`, want: "invalid JSON body: trailing data"},
 		{name: "over limit with whitespace", body: atLimit + " ", want: "invalid JSON body: trailing data"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
-			var dst struct{ Value string }
+			var dst struct {
+				Value string `json:"value"`
+			}
 			err := decodeJSON(httptest.NewRecorder(), r, &dst, maxBodyBytes)
 			if tc.want != "" {
 				if err == nil || err.Error() != tc.want {

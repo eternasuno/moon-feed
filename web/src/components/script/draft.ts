@@ -1,5 +1,5 @@
-export const createDraft = (feedId: string) => {
-  const key = `moonfeed.draft.${feedId}`;
+export const createDraft = (scriptId: string) => {
+  const key = `moonfeed.draft.${scriptId}`;
   let pending: number | undefined;
   let pendingCode: string | null = null;
 

@@ -1,17 +1,13 @@
 package httpapi
 
 import (
-	"bytes"
-	"crypto/sha256"
+	"database/sql"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
 	"time"
-
-	"github.com/eternasuno/moon-feed/internal/apperr"
 )
 
 func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
@@ -28,8 +24,10 @@ func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := s.RSS.Render(r.Context(), id)
-	if errors.Is(err, apperr.ErrNotFound) {
+	var body, etag string
+	err := s.Outputs.QueryRowContext(r.Context(), `SELECT o.xml, o.etag
+		FROM outputs o JOIN scripts s ON s.id = o.script_id WHERE s.id = ?`, id).Scan(&body, &etag)
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 
 		return
@@ -43,8 +41,8 @@ func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "max-age=300")
-	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(body)))
-	http.ServeContent(w, r, id+".xml", time.Time{}, bytes.NewReader(body))
+	w.Header().Set("ETag", `"`+etag+`"`)
+	http.ServeContent(w, r, id+".xml", time.Time{}, strings.NewReader(body))
 }
 
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {

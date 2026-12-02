@@ -13,7 +13,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/config"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
-	"github.com/eternasuno/moon-feed/internal/source"
 )
 
 const (
@@ -28,8 +27,7 @@ const (
 func newAuthAPI(scheme string) (http.Handler, *clock.Fake) {
 	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	api := httpapi.New(httpapi.Deps{
-		Clock:  fake,
-		Reader: &source.Reader{},
+		Clock: fake,
 		Config: config.Config{
 			AppURL:        &url.URL{Scheme: scheme, Host: authHost},
 			Password:      authPassword,
@@ -151,7 +149,7 @@ func TestAuthChecksOriginAndJSONForMutations(t *testing.T) {
 	for _, route := range []struct{ path, body string }{
 		{"/api/login", authLoginBody},
 		{"/api/logout", ""},
-		{"/api/upstream-info", `{}`},
+		{"/api/scripts", `{}`},
 	} {
 		t.Run(route.path, func(t *testing.T) {
 			for _, tc := range []struct{ name, origin, contentType string }{
@@ -167,7 +165,7 @@ func TestAuthChecksOriginAndJSONForMutations(t *testing.T) {
 		})
 	}
 
-	valid := authRequest(http.MethodPost, "/api/upstream-info", `{}`, origin, authJSON, issued)
+	valid := authRequest(http.MethodPost, "/api/scripts", `{`, origin, authJSON, issued)
 	serveAuth(t, api, valid, http.StatusUnprocessableEntity)
 }
 

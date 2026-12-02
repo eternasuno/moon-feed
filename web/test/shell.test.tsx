@@ -1,9 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { ApiError, getSession, login, logout } from '../src/api/client';
-import { getFeed, getFeeds } from '../src/api/feeds';
-import { getProcessor, getScriptDocs } from '../src/api/script';
-import { deferred, makeFeed } from './fixtures';
+import { get } from '../src/api/scripts';
+import { deferred, makeScriptDetail } from './fixtures';
 import { cleanupApp, renderApp } from './render';
 
 const mainNavigation = () =>
@@ -53,22 +52,20 @@ test('shows a login error and re-enables the password', async () => {
   expect(login).toHaveBeenCalledTimes(1);
 });
 
-test('submits the password and opens the feed list after login', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
+test('submits the password and opens the home page after login', async () => {
   const { user } = renderApp('/login');
   await welcomeHeading();
 
   await user.type(screen.getByLabelText('Password'), 'example-password');
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-  expect(await screen.findByText('No feeds yet')).toBeVisible();
+  expect(await screen.findByText('No scripts yet')).toBeVisible();
   expect(window.location.pathname).toBe('/');
   expect(login).toHaveBeenCalledExactlyOnceWith('example-password');
   expect(getSession).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
 });
 
 test('logs out and returns to login', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
   const { user } = renderApp('/');
 
   await user.click(await screen.findByRole('button', { name: 'Log out' }));
@@ -78,8 +75,7 @@ test('logs out and returns to login', async () => {
   expect(logout).toHaveBeenCalledExactlyOnceWith();
 });
 
-test('shows a logout error and stays on the feed list', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
+test('shows a logout error and stays on the home page', async () => {
   vi.mocked(logout).mockRejectedValue(
     new ApiError('internal', 'Logout failed', 500)
   );
@@ -92,24 +88,21 @@ test('shows a logout error and stays on the feed list', async () => {
   expect(toast).toHaveTextContent('A server error occurred.');
   expect(toast).toHaveClass('alert-error');
   expect(window.location.pathname).toBe('/');
-  expect(screen.getByText('No feeds yet')).toBeVisible();
+  expect(screen.getByText('No scripts yet')).toBeVisible();
   expect(logout).toHaveBeenCalledExactlyOnceWith();
 });
 
 test('switches to Chinese and restores it on a fresh render', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
   const { user } = renderApp('/');
   const nav = await mainNavigation();
-  expect(within(nav).getByRole('link', { name: 'Feeds' })).toBeVisible();
+  expect(within(nav).getByRole('link', { name: 'Home' })).toBeVisible();
 
   await user.selectOptions(
     screen.getByRole('combobox', { name: 'Language' }),
     screen.getByRole('option', { name: '简体中文' })
   );
 
-  expect(
-    await within(nav).findByRole('link', { name: '订阅源' })
-  ).toBeVisible();
+  expect(await within(nav).findByRole('link', { name: '首页' })).toBeVisible();
   expect(document.documentElement).toHaveAttribute('lang', 'zh');
   expect(localStorage.getItem('moonfeed.locale')).toBe('zh');
 
@@ -117,12 +110,11 @@ test('switches to Chinese and restores it on a fresh render', async () => {
   document.documentElement.lang = 'en';
   renderApp('/');
 
-  expect(await screen.findByRole('link', { name: '订阅源' })).toBeVisible();
+  expect(await screen.findByRole('link', { name: '首页' })).toBeVisible();
   expect(document.documentElement).toHaveAttribute('lang', 'zh');
 });
 
 test('stores dark theme and clears it for System', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
   const { user } = renderApp('/');
   const dark = await screen.findByRole('button', { name: 'Dark' });
   const system = screen.getByRole('button', { name: 'System' });
@@ -142,7 +134,6 @@ test('stores dark theme and clears it for System', async () => {
 });
 
 test('applies the stored light theme at startup', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
   localStorage.setItem('moonfeed.theme', 'light');
   renderApp('/');
 
@@ -153,54 +144,55 @@ test('applies the stored light theme at startup', async () => {
   expect(document.documentElement).toHaveAttribute('data-theme', 'moonlight');
 });
 
-test('links from the sidebar and marks Feeds on Script', async () => {
-  vi.mocked(getFeed).mockResolvedValue(makeFeed({ id: 'abc' }));
-  vi.mocked(getProcessor).mockResolvedValue({ code: '' });
-  vi.mocked(getScriptDocs).mockResolvedValue('# Script reference');
-  renderApp('/feeds/abc/script');
-
-  expect(
-    await screen.findByRole('heading', { name: 'Script reference' })
-  ).toBeVisible();
+test('navigates across the three sidebar destinations', async () => {
+  const { user } = renderApp('/');
   const nav = within(await mainNavigation());
-  const feeds = nav.getByRole('link', { name: 'Feeds' });
-  const newFeed = nav.getByRole('link', { name: 'New feed' });
+  const home = nav.getByRole('link', { name: 'Home' });
+  const subscriptions = nav.getByRole('link', { name: 'Subscriptions' });
   const settings = nav.getByRole('link', { name: 'Settings' });
-  expect(window.location.pathname).toBe('/feeds/abc/script');
-  expect(feeds).toHaveAttribute('href', '/');
-  expect(newFeed).toHaveAttribute('href', '/feeds/new');
-  expect(settings).toHaveAttribute('href', '/settings');
-  expect(feeds).toHaveClass('menu-active');
-  expect(newFeed).not.toHaveClass('menu-active');
-  expect(settings).not.toHaveClass('menu-active');
+  expect(home).toHaveAttribute('aria-current', 'page');
+
+  await user.click(subscriptions);
+  expect(
+    await screen.findByRole('heading', { name: 'Subscriptions' })
+  ).toBeVisible();
+  expect(subscriptions).toHaveAttribute('aria-current', 'page');
+  expect(home).not.toHaveAttribute('aria-current');
+
+  await user.click(settings);
+  expect(
+    await screen.findByRole('heading', { name: 'Settings' })
+  ).toBeVisible();
+  expect(settings).toHaveAttribute('aria-current', 'page');
+  expect(subscriptions).not.toHaveAttribute('aria-current');
+
+  await user.click(home);
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeVisible();
+  expect(home).toHaveAttribute('aria-current', 'page');
 });
 
-test('highlights only New feed at /feeds/new', async () => {
-  renderApp('/feeds/new');
+test.each([
+  ['/scripts/new', 'New script'],
+  ['/scripts/script-1', 'Daily headlines'],
+])('opens the script workspace at %s', async (path, name) => {
+  vi.mocked(get).mockResolvedValue(makeScriptDetail());
+  renderApp(path);
 
-  const nav = within(await mainNavigation());
-  expect(window.location.pathname).toBe('/feeds/new');
-  expect(nav.getByRole('link', { name: 'New feed' })).toHaveClass(
-    'menu-active'
-  );
-  expect(nav.getByRole('link', { name: 'Feeds' })).not.toHaveClass(
-    'menu-active'
-  );
-  expect(nav.getByRole('link', { name: 'Settings' })).not.toHaveClass(
-    'menu-active'
-  );
+  expect(await screen.findByRole('heading', { name })).toBeVisible();
+  expect(window.location.pathname).toBe(path);
+  expect(
+    within(await mainNavigation()).getByRole('link', { name: 'Home' })
+  ).toHaveClass('menu-active');
 });
 
-test('redirects an unknown path to the feed list', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
+test('redirects an unknown path to the home page', async () => {
   renderApp('/nope');
 
-  expect(await screen.findByText('No feeds yet')).toBeVisible();
+  expect(await screen.findByText('No scripts yet')).toBeVisible();
   expect(window.location.pathname).toBe('/');
 });
 
 test('opens the mobile menu and closes it on navigation', async () => {
-  vi.mocked(getFeeds).mockResolvedValue([]);
   const { user } = renderApp('/');
   const opener = await screen.findByRole('button', { name: 'Open menu' });
   expect(opener).toHaveAttribute('aria-expanded', 'false');

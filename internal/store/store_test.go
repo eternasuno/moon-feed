@@ -22,8 +22,7 @@ func TestOpenCreatesStrictSchema(t *testing.T) {
 
 	defer rows.Close()
 	want := []string{
-		"feed_processors", "feed_sources", "feed_state", "feeds", "jobs",
-		"output_items", "settings", "tracked_items",
+		"cache_entries", "llm_usage", "outputs", "script_subscriptions", "scripts", "settings", "subscriptions",
 	}
 	var names []string
 	for rows.Next() {
@@ -49,18 +48,18 @@ func TestOpenCreatesStrictSchema(t *testing.T) {
 	}
 }
 
-func TestForeignKeysRejectMissingTrackedItem(t *testing.T) {
+func TestForeignKeysRejectMissingScript(t *testing.T) {
 	db := openStore(t)
 	_, err := db.Write.ExecContext(t.Context(), `
-		INSERT INTO jobs (id, tracked_item_id, input_json, created_at) VALUES (?, ?, ?, ?)`,
-		"job", "missing", "{}", 1)
+		INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)`,
+		"output", "missing", "<rss/>", "etag", 1)
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) {
-		t.Fatalf("insert job error = %v, want SQLite foreign key error", err)
+		t.Fatalf("insert output error = %v, want SQLite foreign key error", err)
 	}
 
 	if code := sqliteErr.Code(); code != sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
-		t.Errorf("insert job error = %v (code %d), want foreign key violation", err, code)
+		t.Errorf("insert output error = %v (code %d), want foreign key violation", err, code)
 	}
 }
 
@@ -83,7 +82,7 @@ func TestMigrateAppliesVersionOnce(t *testing.T) {
 func TestOpenMemoryIsolatesStores(t *testing.T) {
 	first := openStore(t)
 	second := openStore(t)
-	if _, err := first.Write.ExecContext(t.Context(), `INSERT INTO settings VALUES ('settings', '{}', 1)`); err != nil {
+	if _, err := first.Write.ExecContext(t.Context(), `INSERT INTO settings (id, key, value) VALUES (?, ?, ?)`, "setting", "concurrency", "2"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,7 +100,7 @@ func TestWriteTxRollsBackOnError(t *testing.T) {
 	db := openStore(t)
 	abort := errors.New("abort settings write")
 	err := db.WriteTx(t.Context(), func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(t.Context(), `INSERT INTO settings VALUES (?, ?, ?)`, "settings", "{}", 1); err != nil {
+		if _, err := tx.ExecContext(t.Context(), `INSERT INTO settings (id, key, value) VALUES (?, ?, ?)`, "setting", "concurrency", "2"); err != nil {
 			t.Fatal(err)
 		}
 
@@ -127,7 +126,7 @@ func TestWriteTxRollsBackOnPanic(t *testing.T) {
 		}()
 
 		_ = db.WriteTx(t.Context(), func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(t.Context(), `INSERT INTO settings VALUES (?, ?, ?)`, "settings", "{}", 1); err != nil {
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO settings (id, key, value) VALUES (?, ?, ?)`, "setting", "concurrency", "2"); err != nil {
 				t.Fatal(err)
 			}
 

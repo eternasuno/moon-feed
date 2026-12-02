@@ -1,87 +1,71 @@
 import type {
-  Feed,
-  Item,
+  ScriptDetail,
+  ScriptSummary,
   Settings,
-  TrackedItem,
-  TrialOutcome,
+  Stats,
+  Subscription,
 } from '../src/api/types';
 
 export const now = Date.UTC(2026, 11, 1, 12, 0, 0);
 
-export const makeFeed = (overrides: Partial<Feed> = {}): Feed => ({
-  id: 'feed-1',
-  name: 'Example News',
-  source: { kind: 'rss_url', value: 'https://example.com/feed.xml' },
-  channel: {
-    title: 'Example News',
-    description: 'All the news',
-    link: 'https://example.com/',
-    language: 'en',
-    image: '',
-  },
-  options: { fetch_interval_min: null, max_items: null },
-  state: {
-    next_fetch_at: now + 30 * 60_000,
-    last_fetch_at: now - 30 * 60_000,
-    last_success_at: now - 30 * 60_000,
-    last_error: null,
-  },
-  has_failed: false,
-  processing: 0,
-  feed_url: 'http://localhost:5173/feeds/feed-1.xml',
+export const makeScript = (
+  overrides: Partial<ScriptSummary> = {}
+): ScriptSummary => ({
+  id: 'script-1',
+  name: 'Daily headlines',
+  interval_min: 60,
+  status: 'succeeded',
+  last_started_at: now - 5000,
+  last_finished_at: now,
+  last_success_at: now,
+  last_error: '',
+  output_url: '/rss/script-1.xml',
+  subscription_ids: ['subscription-1'],
   ...overrides,
+});
+
+export const makeScriptDetail = (
+  overrides: Partial<ScriptDetail> = {}
+): ScriptDetail => ({
+  ...makeScript(),
+  code: 'return { items = {} }',
+  last_logs: ['scheduled run finished'],
+  ...overrides,
+});
+
+export const makeSubscription = (
+  overrides: Partial<Subscription> = {}
+): Subscription => ({
+  id: 'subscription-1',
+  name: 'Example News',
+  url: 'https://example.com/feed.xml',
+  max_items: 20,
+  created_at: now,
+  used_by: [],
+  ...overrides,
+});
+
+export const makeStats = (): Stats => ({
+  scripts: { total: 0, succeeded: 0, failed: 0 },
+  subscriptions: 0,
+  running: 0,
 });
 
 export const makeSettings = (): Settings => ({
-  global: {
-    worker_concurrency: 2,
-    min_fetch_interval_min: 15,
-    default_fetch_interval_min: 60,
-    default_retention: 50,
-  },
-  fetch: {
-    user_agent: 'Moonfeed/test',
-    timeout_sec: 30,
-    max_body_bytes: 5 * 1024 * 1024,
-  },
+  concurrency: 2,
+  min_interval_min: 15,
+  default_interval_min: 60,
+  default_max_items: 20,
+  run_deadline_sec: 600,
+  max_input_bytes: 32 * 1024 * 1024,
+  max_output_bytes: 8 * 1024 * 1024,
+  user_agent: 'Moonfeed/test',
+  fetch_timeout_sec: 30,
+  max_body_bytes: 5 * 1024 * 1024,
+  cache_max_entry_bytes: 1024 * 1024,
+  cache_max_entries: 10_000,
+  cache_max_total_bytes: 100 * 1024 * 1024,
 });
-
-export const makeItem = (overrides: Partial<Item>): Item => ({
-  title: 'First post',
-  link: 'https://example.com/posts/1',
-  description: 'Summary',
-  content: '<p>Body</p>',
-  author: '',
-  categories: null,
-  pubDate: 'Mon, 30 Nov 2026 10:00:00 GMT',
-  ...overrides,
-});
-
-export const makeTracked = (
-  id: string,
-  position: number,
-  status: 'processed' | 'processing' | 'failed',
-  item: Partial<Item> = {}
-): TrackedItem => ({
-  id,
-  position,
-  processing: status === 'processing',
-  output:
-    status === 'processing'
-      ? null
-      : {
-          status,
-          item: makeItem(item),
-          error: status === 'failed' ? 'script:3: boom' : null,
-        },
-});
-
-export const baseOutcome: TrialOutcome = {
-  status: 'processed',
-  output: null,
-  error: null,
-  logs: null,
-};
 
 export const deferred = <T>() => {
   let resolve!: (value: T) => void;

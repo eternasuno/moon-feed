@@ -1,38 +1,63 @@
 package settings
 
 import (
-	"math"
+	"fmt"
 	"strings"
-	"time"
-
-	"github.com/eternasuno/moon-feed/internal/apperr"
 )
 
-// MaxFetchIntervalMin is the largest whole-minute fetch interval that fits in a time.Duration.
-const MaxFetchIntervalMin = int(math.MaxInt64 / int64(time.Minute))
+// MaxIntervalMin is the maximum script interval in minutes (one year).
+const MaxIntervalMin = 525600
+
+// ValidationError identifies an invalid settings key.
+type ValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e *ValidationError) Error() string {
+	return e.Field + ": " + e.Message
+}
 
 // Validate returns the first settings validation error.
 func (s Settings) Validate() error {
 	switch {
-	case s.Global.WorkerConcurrency < 1 || s.Global.WorkerConcurrency > 8:
-		return apperr.Validation("global.worker_concurrency", "must be between 1 and 8")
-	case s.Global.MinFetchIntervalMin < 15:
-		return apperr.Validation("global.min_fetch_interval_min", "must be at least 15 minutes")
-	case s.Global.MinFetchIntervalMin > MaxFetchIntervalMin:
-		return apperr.Validation("global.min_fetch_interval_min", "exceeds the maximum supported fetch interval")
-	case s.Global.DefaultFetchIntervalMin < s.Global.MinFetchIntervalMin:
-		return apperr.Validation("global.default_fetch_interval_min", "must be at least the minimum fetch interval")
-	case s.Global.DefaultFetchIntervalMin > MaxFetchIntervalMin:
-		return apperr.Validation("global.default_fetch_interval_min", "exceeds the maximum supported fetch interval")
-	case s.Global.DefaultRetention < 1 || s.Global.DefaultRetention > 500:
-		return apperr.Validation("global.default_retention", "must be between 1 and 500")
-	case strings.TrimSpace(s.Fetch.UserAgent) == "":
-		return apperr.Validation("fetch.user_agent", "must not be empty")
-	case s.Fetch.TimeoutSec < 1 || s.Fetch.TimeoutSec > 110:
-		return apperr.Validation("fetch.timeout_sec", "must be between 1 and 110 seconds")
-	case s.Fetch.MaxBodyBytes < 64<<10 || s.Fetch.MaxBodyBytes > 20<<20:
-		return apperr.Validation("fetch.max_body_bytes", "must be between 64 KiB and 20 MiB")
+	case s.Concurrency < 1 || s.Concurrency > 8:
+		return &ValidationError{"concurrency", "must be between 1 and 8"}
+	case s.MinIntervalMin < 1:
+		return &ValidationError{"min_interval_min", "must be at least 1 minute"}
+	case s.MinIntervalMin > MaxIntervalMin:
+		return &ValidationError{"min_interval_min", fmt.Sprintf("must be at most %d minutes", MaxIntervalMin)}
+	case s.DefaultIntervalMin > MaxIntervalMin:
+		return &ValidationError{"default_interval_min", fmt.Sprintf("must be at most %d minutes", MaxIntervalMin)}
+	case s.DefaultIntervalMin < s.MinIntervalMin:
+		return &ValidationError{"default_interval_min", "must be at least the minimum interval"}
+	case s.DefaultMaxItems < 1 || s.DefaultMaxItems > 500:
+		return &ValidationError{"default_max_items", "must be between 1 and 500"}
+	case s.RunDeadlineSec < 30 || s.RunDeadlineSec > 3600:
+		return &ValidationError{"run_deadline_sec", "must be between 30 and 3600 seconds"}
+	case s.MaxInputBytes < 1<<20 || s.MaxInputBytes > 256<<20:
+		return &ValidationError{"max_input_bytes", "must be between 1 MiB and 256 MiB"}
+	case s.MaxOutputBytes < 1<<20 || s.MaxOutputBytes > 256<<20:
+		return &ValidationError{"max_output_bytes", "must be between 1 MiB and 256 MiB"}
+	case strings.TrimSpace(s.UserAgent) == "":
+		return &ValidationError{"user_agent", "must not be empty"}
+	case strings.ContainsFunc(s.UserAgent, invalidHeaderChar):
+		return &ValidationError{"user_agent", "must not contain control characters other than tab"}
+	case s.FetchTimeoutSec < 1 || s.FetchTimeoutSec > 300:
+		return &ValidationError{"fetch_timeout_sec", "must be between 1 and 300 seconds"}
+	case s.MaxBodyBytes < 64<<10 || s.MaxBodyBytes > 50<<20:
+		return &ValidationError{"max_body_bytes", "must be between 64 KiB and 50 MiB"}
+	case s.CacheMaxEntryBytes <= 0:
+		return &ValidationError{"cache_max_entry_bytes", "must be positive"}
+	case s.CacheMaxEntries <= 0:
+		return &ValidationError{"cache_max_entries", "must be positive"}
+	case s.CacheMaxTotalBytes <= 0:
+		return &ValidationError{"cache_max_total_bytes", "must be positive"}
 	}
 
 	return nil
+}
+
+func invalidHeaderChar(r rune) bool {
+	return (r < ' ' && r != '\t') || r == 0x7f
 }

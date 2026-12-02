@@ -85,8 +85,8 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/test/**", "**/test"],
-                    "message": "src/ must not import test/ code"
+                    "group": ["**/test/**", "**/test", "**/e2e/**", "**/e2e"],
+                    "message": "src/ must not import test/ or e2e/ code"
                   }
                 ]
               }
@@ -126,8 +126,8 @@
                     "message": "src/api/ only exposes Promise-returning request functions and wire types; it must not import Solid or UI modules"
                   },
                   {
-                    "group": ["**/test/**", "**/test"],
-                    "message": "src/ must not import test/ code"
+                    "group": ["**/test/**", "**/test", "**/e2e/**", "**/e2e"],
+                    "message": "src/ must not import test/ or e2e/ code"
                   }
                 ]
               }

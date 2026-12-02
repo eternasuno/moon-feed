@@ -18,10 +18,9 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
-import { ApiError } from '../../api/client';
 import type { Locale } from '../../i18n';
 
-const markErrorLine = StateEffect.define<number>();
+const markErrorLine = StateEffect.define<number | null>();
 
 const errorLine = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -30,6 +29,8 @@ const errorLine = StateField.define<DecorationSet>({
 
     for (const effect of transaction.effects) {
       if (effect.is(markErrorLine)) {
+        if (effect.value === null) return Decoration.none;
+
         return Decoration.set([
           Decoration.line({ class: 'bg-error/20!' }).range(effect.value),
         ]);
@@ -152,7 +153,7 @@ export type LuaEditorOptions = {
 
 export const createLuaEditor = (options: LuaEditorOptions) => {
   let language = options.language;
-  const extensions = () => [
+  const extensions = [
     saveKeymap(options.onSave),
     basicSetup,
     luaLanguage,
@@ -168,14 +169,11 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
   const view = new EditorView({
     parent: options.parent,
     doc: options.code,
-    extensions: extensions(),
+    extensions,
   });
 
   return {
     view,
-    reset: (doc: string) => {
-      view.setState(EditorState.create({ doc, extensions: extensions() }));
-    },
     localize: (next: EditorLanguage) => {
       if (next.locale === language.locale) return;
 
@@ -187,11 +185,11 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
   };
 };
 
-export const highlightScriptError = (view: EditorView, error: unknown) => {
-  if (!(error instanceof ApiError) || error.code !== 'script') return;
-
-  const line = Number(/\bscript:(\d+):/.exec(error.message)?.[1]);
+export const highlightScriptError = (view: EditorView, message: string) => {
+  const line = Number(/\bscript:(\d+):/.exec(message)?.[1]);
   if (!Number.isSafeInteger(line) || line < 1 || line > view.state.doc.lines) {
+    view.dispatch({ effects: markErrorLine.of(null) });
+
     return;
   }
 

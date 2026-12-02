@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -46,13 +48,17 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 // decodeJSON decodes the request body into v, rejecting unknown fields and
 // trailing data.
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	dec := jsontext.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	value, err := dec.ReadValue()
+	if err != nil {
 		return apperr.Validation("", "invalid JSON body: "+err.Error())
 	}
 
-	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+	if err := jsonv2.Unmarshal(value, v, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return apperr.Validation("", "invalid JSON body: "+err.Error())
+	}
+
+	if _, err := dec.ReadValue(); !errors.Is(err, io.EOF) {
 		return apperr.Validation("", "invalid JSON body: trailing data")
 	}
 
