@@ -35,9 +35,9 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 		}
 
 		_, err = tx.ExecContext(ctx, `UPDATE scripts SET last_status = ?, last_error = ?, last_logs = '[]',
-			last_finished_at = ?, next_run_at = ? + interval_min * ?
+			last_finished_at = ?, next_run_at = ? + coalesce(interval_min, ?) * ?
 			WHERE next_run_at IS NULL AND last_started_at IS NOT NULL`,
-			"failed", interruptedReason, now, now, time.Minute.Milliseconds())
+			"failed", interruptedReason, now, now, s.Runner.Settings.Get().DefaultIntervalMin, time.Minute.Milliseconds())
 		if err != nil {
 			return err
 		}

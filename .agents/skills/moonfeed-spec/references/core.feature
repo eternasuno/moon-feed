@@ -2,7 +2,7 @@
 #
 # Glossary
 #   Subscription: reusable configuration of an upstream RSS/Atom feed: name, URL and N. Items are never stored.
-#   N: maximum item count taken from a subscription; global default, set per subscription at creation
+#   N: maximum item count taken from a subscription; follows the global default unless overridden per subscription
 #   Script: a Lua 5.5 program with a name, code, an interval and 0..n selected subscriptions; it owns one output RSS
 #   Run: one execution of a script's saved code; the script reads its selected subscriptions through ctx.feeds()
 #   Script shape: the whole file is the entry point; the only global is ctx, and a top-level return yields the feed
@@ -23,7 +23,8 @@ Feature: Moonfeed core business
     Scenario: Add a subscription
       When the user saves a new subscription with a URL
       Then the system fetches the URL once and rejects saving with the reason if the fetch fails
-      And N defaults to the global default and can be changed per subscription
+      And N follows the global default, so changing the default applies to it at the next run
+      And N can be overridden per subscription and switched back to following the default
 
     Scenario: Delete a subscription selected by scripts
       Given subscription S is selected by scripts P and Q
@@ -51,6 +52,14 @@ Feature: Moonfeed core business
       When the user instead changes it to 15 minutes at 10:20
       Then P runs at the next poll, because 10:15 has passed
       And a running script uses the new interval when it finishes
+
+    Scenario: Following the default interval
+      Given P follows the global default interval of 60 minutes and last finished at 10:00
+      When the default changes to 120 minutes
+      Then the next run is still due at 11:00
+      And the run finishing after it schedules the following run 120 minutes later
+      When the user overrides P's interval and later switches it back to the default
+      Then the change moves the next run like any other interval change
 
     Scenario: Restart
       Given a run of P was in progress when the service stopped

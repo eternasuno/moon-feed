@@ -101,8 +101,8 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 
 | Table | Columns (besides `id`) | Notes |
 | --- | --- | --- |
-| `subscriptions` | `name`, `url`, `max_items`, `created_at`, `updated_at` | Configuration only |
-| `scripts` | `name`, `code`, `interval_min`, `next_run_at` (nullable), `last_started_at` (nullable), `last_finished_at` (nullable), `last_status` (nullable), `last_error`, `last_logs`, `last_success_at` (nullable), `created_at`, `updated_at` | Configuration plus latest run state; `next_run_at` is null exactly while the script runs |
+| `subscriptions` | `name`, `url`, `max_items` (nullable: null follows `default_max_items`), `created_at`, `updated_at` | Configuration only; migration 003 made `max_items` nullable, keeping existing values |
+| `scripts` | `name`, `code`, `interval_min` (nullable: null follows `default_interval_min`; nullable since migration 003), `next_run_at` (nullable), `last_started_at` (nullable), `last_finished_at` (nullable), `last_status` (nullable), `last_error`, `last_logs`, `last_success_at` (nullable), `created_at`, `updated_at` | Configuration plus latest run state; `next_run_at` is null exactly while the script runs |
 | `script_subscriptions` | `script_id` → scripts ON DELETE CASCADE, `subscription_id` → subscriptions ON DELETE CASCADE, `created_at` | UNIQUE(`script_id`, `subscription_id`) |
 | `outputs` | `script_id` UNIQUE → scripts ON DELETE CASCADE, `xml`, `etag`, `built_at` | Rendered RSS of the latest successful run; absent row = 404 |
 | `cache_entries` | `script_id` → scripts ON DELETE CASCADE, `key`, `value` (JSON), `size`, `last_run_id`, `created_at` | UNIQUE(`script_id`, `key`) |
@@ -116,7 +116,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 
 - `Fetch(ctx, sub) (Feed, error)`: plain GET through the netguard client with the settings User-Agent; deadline `min(fetch timeout, run deadline)`; body capped at `max_body_bytes` (exceeding fails, no truncation); non-2xx fails.
 - Parse with gofeed; only `rss` and `atom` feed types succeed (JSON Feed and unknown bodies fail). A valid feed with no items succeeds.
-- Items: take the first `max_items` in document order, map fields, compute fingerprints, keep the first occurrence of each fingerprint.
+- Items: take the first `coalesce(max_items, default_max_items)` in document order (resolved in the snapshot transaction), map fields, compute fingerprints, keep the first occurrence of each fingerprint.
 - Field mapping uses gofeed's universal fields: `Description` (RSS `<description>`, Atom `<summary>`), `Content` (RSS `<content:encoded>`, Atom `<content>`), `Link`, `Title`, `PublishedParsed` else `UpdatedParsed`. gofeed cannot tell a missing element from an empty one, so both become nil (in the input and in the fingerprint).
 - Errors name the subscription: `subscription "<name>": <reason>`.
 
@@ -194,7 +194,7 @@ One function serves real runs and trial runs; mode decides publication.
 4. **Finalize** (real mode), one write transaction on a context independent of the run deadline:
    - Success: update the `scripts` row (`last_status = succeeded`, `last_success_at`, clear `last_error`, `last_logs`), upsert `outputs` with `INSERT ... SELECT ... FROM scripts WHERE id = ?`, `cache.MarkAndSweep`, then the common finish.
    - Failure (fetch, Lua, limits, validation, rendering): update `last_status = failed`, `last_error`, `last_logs`, then the common finish. Output and cache entries stay.
-   - Common finish: `last_finished_at = now`, `next_run_at = now + interval` (the interval read at this moment), then `runner.RecordRun`: insert the run (`INSERT ... SELECT ... FROM scripts`, so nothing for a deleted script; `item_count` only on success) and delete the script's runs beyond the newest 50 (ordered by `started_at, id`).
+   - Common finish: `last_finished_at = now`, `next_run_at = now + coalesce(interval_min, default_interval_min)` (both read at this moment), then `runner.RecordRun`: insert the run (`INSERT ... SELECT ... FROM scripts`, so nothing for a deleted script; `item_count` only on success) and delete the script's runs beyond the newest 50 (ordered by `started_at, id`).
    - If the script was deleted during the run, every statement matches no row and the transaction writes nothing; no check is needed. A database error here is fatal (section 1).
 5. Shutdown cancels runs without finalizing them; startup recovery marks them failed.
 
@@ -222,7 +222,7 @@ Trial mode returns `{ok, error, logs, feed, xml, elapsed_ms}`. It never saves th
 ## 11. Scheduler (internal/scheduler)
 
 - The next run time is written only when a run finishes: `next_run_at = last_finished_at + interval`. While a script runs, `next_run_at` is null, so nothing is scheduled and nothing can pile up.
-- Creating a script sets `next_run_at = now`, so it runs at the next poll. Changing the interval of an idle script sets `next_run_at = max(now, last_finished_at + new interval)` (or `now` if it never finished); a running script picks up the new interval when it finishes.
+- Creating a script sets `next_run_at = now`, so it runs at the next poll. Changing the effective interval of an idle script (including switching between an override and the default) sets `next_run_at = max(now, last_finished_at + new interval)` (or `now` if it never finished); a running script picks up the new interval when it finishes. Changing `default_interval_min` does not reschedule; following scripts use it from their next finish.
 - One polling loop: every 5 minutes (a code constant, driven by `Clock`) it selects scripts with `next_run_at <= now` and starts each. A run may start up to one poll late; schedules are not exact.
 - Starting a due script: acquire a slot in the global gate (a semaphore of size `concurrency`, default 2, shared with trial runs; a changed size applies after restart), then one write transaction claims it with `UPDATE scripts SET next_run_at = NULL, last_started_at = now WHERE id = ? AND next_run_at <= now` and reads the code and selected subscriptions. If the update matches no row (deleted or edited meanwhile), release the slot and skip. Execution runs outside the transaction.
 - Restart recovery on startup, in one transaction: every script with `next_run_at IS NULL` (and a start) was interrupted; write `last_status = failed`, `last_error = "interrupted by restart"`, `last_logs = []`, the common finish with `now` (section 9), and a failed run record with a new id from `last_started_at` to `now`.
@@ -266,7 +266,7 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 - `POST /api/login {password}`: sha256 both sides, `subtle.ConstantTimeCompare`; signed cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30 days). Login failures are rate limited (10 per minute).
 - CSRF: mutating requests must be `Content-Type: application/json`; an `Origin` header must equal `APP_URL`.
 - `/api/*` except `/api/login` needs a session; `/rss/*`, `/healthz` and static assets do not.
-- Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; admin CSP `default-src 'self'; frame-src 'self'; img-src * data:`.
+- Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; admin CSP `default-src 'self'; frame-src 'none'; img-src * data:`.
 
 ### 13.2 Routes
 
@@ -274,11 +274,11 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | --- | --- |
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | Session |
 | `GET /api/subscriptions`, `POST /api/subscriptions` | List (with `used_by` script names); create: fetch once, reject with the reason on failure, default `name` to the upstream title |
-| `GET/PATCH/DELETE /api/subscriptions/{id}` | Detail (with `used_by`); edit name, URL, `max_items` (URL change re-checks with one fetch); delete |
+| `GET/PATCH/DELETE /api/subscriptions/{id}` | Detail (with `used_by`); edit name, URL, `max_items` (URL change re-checks with one fetch); delete. `max_items: null` follows the default; an absent key leaves it unchanged |
 | `GET /api/stats` | Home page counts: scripts total / succeeded / failed, subscriptions, running; today's LLM tokens and limit |
 | `GET /api/scripts`, `POST /api/scripts` | List (status, last run, last error, output URL); create |
 | `GET /api/scripts/{id}/runs`, `GET /api/scripts/{id}/runs/{run_id}` | Run history newest first (no logs; 404 for an unknown script); one run with `logs` |
-| `GET/PATCH/DELETE /api/scripts/{id}` | Detail with `last_logs`; edit name, code (compiled first; syntax errors return their line), interval, `subscription_ids`; delete |
+| `GET/PATCH/DELETE /api/scripts/{id}` | Detail with `last_logs`; edit name, code (compiled first; syntax errors return their line), interval (`interval_min: null` follows the default; an absent key leaves it unchanged), `subscription_ids`; delete |
 | `POST /api/trial {script_id?, code, subscription_ids}` | Trial run; `script_id` selects whose cache is read (none for an unsaved script) |
 | `GET/PUT /api/settings` | Settings (key and token masked) |
 | `GET /api/script-docs` | Embedded Markdown for LLMs: script shape, `ctx` functions, input and return value, sandbox rules, an example |
@@ -331,12 +331,12 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | `/login` | Password login |
 | `/` | Stat cards, then the script list. Cards: scripts (total, last run succeeded, last run failed; the failed count filters the list), subscriptions, running now, today's LLM tokens / daily limit. List: name, status badge, last run and last success time, last error, copy output URL; create |
 | `/scripts/new`, `/scripts/:id` | Script page (below) |
-| `/subscriptions` | Subscription list with `used_by`; add and edit in a modal (URL, name, N); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
+| `/subscriptions` | Subscription list with `used_by`; add and edit in a modal (URL, name, N with a "use the global setting" toggle showing the current default); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
 | `/settings` | Settings |
 
 The shell has a sidebar (a modal menu on small screens) with language, light/dark/system theme and logout; success feedback uses toasts.
 
-**Script page**: header with name, status, output URL and last error; a settings panel (name, interval, subscription multi-select, delete); CodeMirror (Lua highlighting, error line highlighting, draft autosaved to localStorage with an "unsaved draft" notice, Ctrl/⌘+S saves); the injected function docs from `GET /api/script-docs` with a **Copy** button; **Trial run** runs the editor's draft with the panel's current selection and shows the item list (title; link clickable only when it parses as an http(s) URL, otherwise plain text; pubDate; description previewed in `<iframe sandbox srcdoc>` without `allow-scripts` or `allow-same-origin`), the raw XML, logs and errors rendered as text; latest real run logs are shown under the editor.
+**Script page**: header with name, status, output URL and last error; a settings panel (name, interval with a "use the global setting" toggle, subscription multi-select, delete); CodeMirror (Lua highlighting, error line highlighting, draft autosaved to localStorage with an "unsaved draft" notice, Ctrl/⌘+S saves); a **Script documentation** button opening a modal with the docs from `GET /api/script-docs` (fetched on open) and a **Copy** button; **Trial run** runs the editor's draft with the panel's current selection and shows the item list (title; link clickable only when it parses as an http(s) URL, otherwise plain text; pubDate; description rendered inline; `/api/trial` sanitizes channel and item descriptions with the output's bluemonday UGC policy minus relative URLs, adding `target="_blank"` and `rel="noreferrer"` to links), the raw XML, logs and errors rendered as text; latest real run logs are shown under the editor.
 
 ### 14.3 Requests
 

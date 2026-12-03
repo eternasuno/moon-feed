@@ -12,7 +12,7 @@ import { ErrorAlert } from '../components/feedback';
 import {
   fieldError,
   formError,
-  NumberField,
+  OverridableNumberField,
   TextField,
 } from '../components/form-fields';
 import { useToast } from '../components/toast';
@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 
 type EditorProps = {
   subscription?: Subscription;
+  defaultMaxItems: number;
   onClose: () => void;
   onSaved: () => void;
 };
@@ -32,7 +33,7 @@ const readInput = (data: FormData): SubscriptionInput => {
   return {
     url,
     name: name || undefined,
-    max_items: maxItems === '' ? undefined : Number(maxItems),
+    max_items: maxItems === null ? null : Number(maxItems),
   };
 };
 
@@ -117,6 +118,7 @@ export const SubscriptionEditor = (props: EditorProps) => {
         </Show>
         <SubscriptionFields
           subscription={props.subscription}
+          defaultMaxItems={props.defaultMaxItems}
           error={save.error()}
           pending={save.pending()}
         />
@@ -144,6 +146,7 @@ export const SubscriptionEditor = (props: EditorProps) => {
 
 const SubscriptionFields = (props: {
   subscription?: Subscription;
+  defaultMaxItems: number;
   error: unknown;
   pending: boolean;
 }) => {
@@ -165,10 +168,11 @@ const SubscriptionFields = (props: {
         value={props.subscription?.name ?? ''}
         error={fieldError(props.error, 'name')}
       />
-      <NumberField
+      <OverridableNumberField
         name="max_items"
         label={t('subscriptions.maxItems')}
         value={props.subscription?.max_items ?? null}
+        global={props.defaultMaxItems}
         unit={t('settings.unit.items')}
         min={1}
         max={500}

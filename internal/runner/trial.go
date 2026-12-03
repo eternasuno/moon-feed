@@ -64,8 +64,9 @@ func (r *Runner) trialSubscriptions(ctx context.Context, ids []string) ([]model.
 	var subs []model.Subscription
 	encoded, _ := json.Marshal(ids)
 	err := r.DB.ReadTx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, name, url, max_items FROM subscriptions
-			WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, string(encoded))
+		rows, err := tx.QueryContext(ctx, `SELECT id, name, url, coalesce(max_items, ?) FROM subscriptions
+			WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`,
+			r.Settings.Get().DefaultMaxItems, string(encoded))
 		if err != nil {
 			return err
 		}

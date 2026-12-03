@@ -2,12 +2,13 @@ import { createMemo, For, type ParentProps, Show } from 'solid-js';
 import type { ScriptDetail, Subscription } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { ErrorAlert } from '../feedback';
-import { fieldError, NumberField, TextField } from '../form-fields';
+import { fieldError, OverridableNumberField, TextField } from '../form-fields';
 
 export const ScriptSettings = (
   props: ParentProps<{
     script: ScriptDetail | null;
     subscriptions: Array<Subscription>;
+    defaultInterval: number;
     error: unknown;
     saving: boolean;
   }>
@@ -27,14 +28,13 @@ export const ScriptSettings = (
         error={fieldError(props.error, 'name')}
         required
       />
-      <NumberField
+      <OverridableNumberField
         name="interval_min"
         label={t('script.interval')}
         value={props.script?.interval_min ?? null}
-        placeholder={t('script.defaultInterval')}
+        global={props.defaultInterval}
         unit={t('settings.unit.minutes')}
         min={1}
-        required={props.script !== null}
         error={fieldError(props.error, 'interval_min')}
       />
       <SubscriptionSelection

@@ -143,7 +143,7 @@ func TestSubscriptionsCRUD(t *testing.T) {
 	}
 
 	detailPath := collection + "/" + id
-	expected := `{"id":"` + id + `","name":"Upstream title","url":"https://example.com/feed","max_items":20,"created_at":123456,"used_by":[]}`
+	expected := `{"id":"` + id + `","name":"Upstream title","url":"https://example.com/feed","max_items":null,"created_at":123456,"used_by":[]}`
 	assertJSON(t, body, expected)
 	assertJSON(t, f.request(t, "GET", detailPath, "", http.StatusOK), expected)
 	assertJSON(t, f.request(t, "GET", collection, "", http.StatusOK), `[`+expected+`]`)
@@ -164,7 +164,7 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 	}
 
 	path := "/rss/" + id + ".xml"
-	summary := `{"id":"` + id + `","name":"Example","interval_min":60,"status":"never","last_started_at":null,"last_finished_at":null,"last_success_at":null,"last_error":"","output_url":"` + testOrigin + path + `","subscription_ids":[]`
+	summary := `{"id":"` + id + `","name":"Example","interval_min":null,"status":"never","last_started_at":null,"last_finished_at":null,"last_success_at":null,"last_error":"","output_url":"` + testOrigin + path + `","subscription_ids":[]`
 	assertJSON(t, saved, summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id, "", http.StatusOK), summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", "/api/scripts", "", http.StatusOK), `[`+summary+`}]`)

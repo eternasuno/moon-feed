@@ -46,7 +46,7 @@ func (s *Scheduler) claim(ctx context.Context, id string) (*runner.Claim, error)
 			return err
 		}
 
-		claim.Subscriptions, err = selectedSubscriptions(ctx, tx, id)
+		claim.Subscriptions, err = selectedSubscriptions(ctx, tx, id, s.Runner.Settings.Get().DefaultMaxItems)
 		if err != nil {
 			return err
 		}
@@ -63,10 +63,10 @@ func (s *Scheduler) claim(ctx context.Context, id string) (*runner.Claim, error)
 	return claimed, nil
 }
 
-func selectedSubscriptions(ctx context.Context, tx *sql.Tx, id string) ([]model.Subscription, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT sub.id, sub.name, sub.url, sub.max_items FROM subscriptions AS sub
+func selectedSubscriptions(ctx context.Context, tx *sql.Tx, id string, defaultMaxItems int) ([]model.Subscription, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT sub.id, sub.name, sub.url, coalesce(sub.max_items, ?) FROM subscriptions AS sub
 		JOIN script_subscriptions AS selected ON selected.subscription_id = sub.id
-		WHERE selected.script_id = ? ORDER BY sub.created_at, sub.id`, id)
+		WHERE selected.script_id = ? ORDER BY sub.created_at, sub.id`, defaultMaxItems, id)
 	if err != nil {
 		return nil, err
 	}

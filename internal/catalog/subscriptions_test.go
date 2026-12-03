@@ -23,7 +23,7 @@ func TestSubscriptionCRUD(t *testing.T) {
 	list := require[[]catalog.Subscription](t)
 	sub := get(svc.CreateSubscription(ctx, catalog.SubscriptionInput{URL: feedURL}))
 	want := catalog.Subscription{ID: sub.ID, Name: "Upstream title", URL: feedURL,
-		MaxItems: svc.Settings.Get().DefaultMaxItems, CreatedAt: clock.Now().UnixMilli(), UsedBy: []catalog.ScriptRef{}}
+		MaxItems: nil, CreatedAt: clock.Now().UnixMilli(), UsedBy: []catalog.ScriptRef{}}
 	if sub.ID == "" || !reflect.DeepEqual(sub, want) {
 		t.Fatalf("create = %+v, want %+v with an ID", sub, want)
 	}
@@ -33,8 +33,8 @@ func TestSubscriptionCRUD(t *testing.T) {
 	}
 
 	updatedURL := "http://example.test/updated"
-	patch := catalog.SubscriptionPatch{Name: new("Renamed"), URL: &updatedURL, MaxItems: new(500)}
-	want.Name, want.URL, want.MaxItems = *patch.Name, *patch.URL, *patch.MaxItems
+	patch := catalog.SubscriptionPatch{Name: new("Renamed"), URL: &updatedURL, MaxItems: catalog.Some(500)}
+	want.Name, want.URL, want.MaxItems = *patch.Name, *patch.URL, patch.MaxItems.Value
 	if got := get(svc.UpdateSubscription(ctx, sub.ID, patch)); !reflect.DeepEqual(got, want) {
 		t.Errorf("update = %+v, want %+v", got, want)
 	}
@@ -96,10 +96,10 @@ func TestSubscriptionValidation(t *testing.T) {
 	sub := require[catalog.Subscription](t)(svc.CreateSubscription(ctx, catalog.SubscriptionInput{URL: feedURL, MaxItems: new(1)}))
 	_, err = svc.UpdateSubscription(ctx, sub.ID, catalog.SubscriptionPatch{URL: &badURL, Name: new("Invalid update")})
 	assertValidation(t, err, "url", "upstream returned HTTP 404")
-	_, err = svc.UpdateSubscription(ctx, sub.ID, catalog.SubscriptionPatch{MaxItems: new(501)})
+	_, err = svc.UpdateSubscription(ctx, sub.ID, catalog.SubscriptionPatch{MaxItems: catalog.Some(501)})
 	assertValidation(t, err, "max_items", "")
 	got := require[[]catalog.Subscription](t)(svc.ListSubscriptions(ctx))
-	if sub.MaxItems != 1 || !reflect.DeepEqual(got, []catalog.Subscription{sub}) || calls != 3 {
+	if *sub.MaxItems != 1 || !reflect.DeepEqual(got, []catalog.Subscription{sub}) || calls != 3 {
 		t.Errorf("after invalid updates: created = %+v, list = %+v, checker calls = %d", sub, got, calls)
 	}
 }

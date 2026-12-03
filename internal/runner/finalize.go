@@ -28,8 +28,8 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result executio
 			return err
 		}
 
-		_, err := tx.ExecContext(ctx, `UPDATE scripts SET last_finished_at = ?, next_run_at = ? + interval_min * ? WHERE id = ?`,
-			finished, finished, time.Minute.Milliseconds(), id)
+		_, err := tx.ExecContext(ctx, `UPDATE scripts SET last_finished_at = ?, next_run_at = ? + coalesce(interval_min, ?) * ?
+			WHERE id = ?`, finished, finished, r.Settings.Get().DefaultIntervalMin, time.Minute.Milliseconds(), id)
 		if err != nil {
 			return err
 		}

@@ -1,5 +1,6 @@
 import { useParams } from '@solidjs/router';
 import { createMemo, createSignal, Show } from 'solid-js';
+import { getSettings } from '../api/client';
 import { get } from '../api/scripts';
 import { list } from '../api/subscriptions';
 import type { ScriptDetail, ScriptInput, Subscription } from '../api/types';
@@ -47,12 +48,16 @@ const LoadedScript = (props: { id: string }) => {
   const subscriptions = createMemo(() => withAbort(list), {
     name: 'script subscriptions',
   });
+  const settings = createMemo(() => withAbort(getSettings), {
+    name: 'script global settings',
+  });
 
   return (
     <ScriptWorkspace
       id={props.id}
       initial={script()}
       subscriptions={subscriptions()}
+      defaultInterval={settings().default_interval_min}
     />
   );
 };
@@ -74,7 +79,7 @@ const readScriptInput = (form: HTMLFormElement, code: string): ScriptInput => {
   return {
     name: String(data.get('name') ?? '').trim(),
     code,
-    ...(interval ? { interval_min: Number(interval) } : {}),
+    interval_min: interval === null ? null : Number(interval),
     subscription_ids: data.getAll('subscription_ids').map(String),
   };
 };
@@ -83,6 +88,7 @@ type WorkspaceProps = {
   id: string;
   initial: ScriptDetail | null;
   subscriptions: Array<Subscription>;
+  defaultInterval: number;
 };
 
 const useScriptWorkspace = (props: WorkspaceProps) => {
@@ -141,14 +147,12 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
   return (
     <div class="grid gap-6">
       <ScriptHeader script={workspace.saved()} />
-      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <ScriptForm
-          workspace={workspace}
-          initial={props.initial}
-          subscriptions={props.subscriptions}
-        />
-        <ScriptDocs />
-      </div>
+      <ScriptForm
+        workspace={workspace}
+        initial={props.initial}
+        subscriptions={props.subscriptions}
+        defaultInterval={props.defaultInterval}
+      />
       <Show when={workspace.saved()}>
         {(script) => <RunHistory scriptId={script().id} />}
       </Show>
@@ -162,6 +166,7 @@ const ScriptForm = (props: {
   workspace: Workspace;
   initial: ScriptDetail | null;
   subscriptions: Array<Subscription>;
+  defaultInterval: number;
 }) => (
   <form
     ref={props.workspace.formRef}
@@ -174,6 +179,7 @@ const ScriptForm = (props: {
     <ScriptSettings
       script={props.initial}
       subscriptions={props.subscriptions}
+      defaultInterval={props.defaultInterval}
       error={props.workspace.error()}
       saving={props.workspace.saving()}
     >
@@ -207,7 +213,10 @@ const EditorPanel = (props: { workspace: Workspace }) => {
 
   return (
     <section class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 p-4">
-      <h2 class="font-semibold">{t('script.editor')}</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-semibold">{t('script.editor')}</h2>
+        <ScriptDocs />
+      </div>
       <div
         class="overflow-hidden rounded-box border border-base-300"
         ref={props.workspace.editorRef}

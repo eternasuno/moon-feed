@@ -153,10 +153,10 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 	<-blocked.entered
 	<-f.clock.ready
 
-	f.request(t, http.MethodPatch, subsPath+"/"+sub.ID, catalog.SubscriptionPatch{URL: new(alternateURL), MaxItems: new(2)}, http.StatusOK)
+	f.request(t, http.MethodPatch, subsPath+"/"+sub.ID, catalog.SubscriptionPatch{URL: new(alternateURL), MaxItems: catalog.Some(2)}, http.StatusOK)
 	newCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 2 and f[2].id == %q); `, alternateURL, added.ID)
 	newCode += strings.Replace(emptyChannel, `"Empty"`, `"Reconfigured"`, 1)
-	f.patchScript(t, id, catalog.ScriptPatch{Code: &newCode, IntervalMin: new(15), SubscriptionIDs: &[]string{sub.ID, added.ID}})
+	f.patchScript(t, id, catalog.ScriptPatch{Code: &newCode, IntervalMin: catalog.Some(15), SubscriptionIDs: &[]string{sub.ID, added.ID}})
 	close(blocked.release)
 	f.drainRuns(t)
 	f.published(t, id, "Empty")

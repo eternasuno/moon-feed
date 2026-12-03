@@ -88,7 +88,7 @@ func TestSchedulingRuns_ChangingTheInterval(t *testing.T) {
 		f.runDue(t)
 		finished := f.clock.Now()
 		f.clock.Advance(10 * time.Minute)
-		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: new(30)})
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: catalog.Some(30)})
 		f.assertDueAt(t, id, finished.Add(30*time.Minute))
 		f.clock.Advance(15 * time.Minute)
 		f.runDue(t)
@@ -102,7 +102,7 @@ func TestSchedulingRuns_ChangingTheInterval(t *testing.T) {
 		id := f.createScript(t, "P", emptyChannel)
 		f.runDue(t)
 		f.clock.Advance(20 * time.Minute)
-		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: new(15)})
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: catalog.Some(15)})
 		f.runDue(t)
 		f.assertDueAt(t, id, f.clock.Now().Add(15*time.Minute))
 	})
@@ -115,12 +115,42 @@ func TestSchedulingRuns_ChangingTheInterval(t *testing.T) {
 		f.startScheduler(t)
 		<-blocked.entered
 		<-f.clock.ready
-		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: new(30)})
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: catalog.Some(30)})
 		f.clock.Advance(2 * time.Minute)
 		close(blocked.release)
 		f.drainRuns(t)
 		f.published(t, id, "RSS channel")
 		f.assertDueAt(t, id, f.clock.Now().Add(30*time.Minute))
+	})
+}
+
+func TestSchedulingRuns_FollowingTheDefaultInterval(t *testing.T) {
+	t.Run("default changes apply from the next finish", func(t *testing.T) {
+		f := newFixture(t)
+		id := f.createScript(t, "P", emptyChannel)
+		f.runDue(t)
+		finished := f.clock.Now()
+		prefs := f.prefs.Get()
+		prefs.DefaultIntervalMin = 120
+		f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
+		f.assertDueAt(t, id, finished.Add(time.Hour))
+		f.clock.Advance(time.Hour)
+		f.runDue(t)
+		f.assertDueAt(t, id, f.clock.Now().Add(2*time.Hour))
+	})
+	t.Run("switching back to the default", func(t *testing.T) {
+		f := newFixture(t)
+		id := f.createScript(t, "P", emptyChannel)
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: catalog.Some(30)})
+		f.runDue(t)
+		finished := f.clock.Now()
+		f.assertDueAt(t, id, finished.Add(30*time.Minute))
+		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: catalog.Null[int]()})
+		if state := f.script(t, id); state.IntervalMin != nil {
+			t.Fatalf("interval = %d, want the global default", *state.IntervalMin)
+		}
+
+		f.assertDueAt(t, id, finished.Add(time.Hour))
 	})
 }
 

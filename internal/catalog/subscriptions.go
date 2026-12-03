@@ -16,7 +16,7 @@ type Subscription struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
 	URL       string      `json:"url"`
-	MaxItems  int         `json:"max_items"`
+	MaxItems  *int        `json:"max_items"`
 	CreatedAt int64       `json:"created_at"`
 	UsedBy    []ScriptRef `json:"used_by"`
 }
@@ -32,10 +32,11 @@ type SubscriptionInput struct {
 	MaxItems *int   `json:"max_items,omitempty"`
 }
 
+// SubscriptionPatch changes only the fields present; an explicit null N follows the global default.
 type SubscriptionPatch struct {
-	Name     *string `json:"name,omitempty"`
-	URL      *string `json:"url,omitempty"`
-	MaxItems *int    `json:"max_items,omitempty"`
+	Name     *string       `json:"name,omitempty"`
+	URL      *string       `json:"url,omitempty"`
+	MaxItems Optional[int] `json:"max_items,omitzero"`
 }
 
 const selectSubscription = `SELECT s.id, s.name, s.url, s.max_items, s.created_at,
@@ -100,12 +101,7 @@ func (s *Service) GetSubscription(ctx context.Context, id string) (Subscription,
 }
 
 func (s *Service) CreateSubscription(ctx context.Context, input SubscriptionInput) (Subscription, error) {
-	maxItems := s.Settings.Get().DefaultMaxItems
-	if input.MaxItems != nil {
-		maxItems = *input.MaxItems
-	}
-
-	if err := validateMaxItems(maxItems); err != nil {
+	if err := validateMaxItems(input.MaxItems); err != nil {
 		return Subscription{}, err
 	}
 
@@ -120,7 +116,7 @@ func (s *Service) CreateSubscription(ctx context.Context, input SubscriptionInpu
 	}
 
 	sub := Subscription{ID: s.NewID(), Name: name, URL: input.URL,
-		MaxItems: maxItems, CreatedAt: s.Clock.Now().UnixMilli(), UsedBy: []ScriptRef{}}
+		MaxItems: input.MaxItems, CreatedAt: s.Clock.Now().UnixMilli(), UsedBy: []ScriptRef{}}
 	_, err = s.DB.Write.ExecContext(ctx, `INSERT INTO subscriptions
 		(id, name, url, max_items, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		sub.ID, sub.Name, sub.URL, sub.MaxItems, sub.CreatedAt, sub.CreatedAt)
@@ -132,10 +128,8 @@ func (s *Service) CreateSubscription(ctx context.Context, input SubscriptionInpu
 }
 
 func (s *Service) UpdateSubscription(ctx context.Context, id string, patch SubscriptionPatch) (Subscription, error) {
-	if patch.MaxItems != nil {
-		if err := validateMaxItems(*patch.MaxItems); err != nil {
-			return Subscription{}, err
-		}
+	if err := validateMaxItems(patch.MaxItems.Value); err != nil {
+		return Subscription{}, err
 	}
 
 	checkedURL, err := s.checkURLChange(ctx, id, patch.URL)
@@ -146,8 +140,9 @@ func (s *Service) UpdateSubscription(ctx context.Context, id string, patch Subsc
 	var sub Subscription
 	err = s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE subscriptions SET
-			name = coalesce(?, name), url = coalesce(?, url), max_items = coalesce(?, max_items), updated_at = ?
-			WHERE id = ?`, patch.Name, checkedURL, patch.MaxItems, s.Clock.Now().UnixMilli(), id)
+			name = coalesce(?, name), url = coalesce(?, url),
+			max_items = CASE WHEN ? THEN ? ELSE max_items END, updated_at = ?
+			WHERE id = ?`, patch.Name, checkedURL, patch.MaxItems.Set, patch.MaxItems.Value, s.Clock.Now().UnixMilli(), id)
 		if err := requireRow(result, err); err != nil {
 			return err
 		}
@@ -198,8 +193,8 @@ func (s *Service) DeleteSubscription(ctx context.Context, id string) error {
 	return nil
 }
 
-func validateMaxItems(maxItems int) error {
-	if maxItems < 1 || maxItems > 500 {
+func validateMaxItems(maxItems *int) error {
+	if maxItems != nil && (*maxItems < 1 || *maxItems > 500) {
 		return apperr.Validation("max_items", "must be between 1 and 500")
 	}
 

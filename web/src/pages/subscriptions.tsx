@@ -6,6 +6,7 @@ import {
   refresh,
   Show,
 } from 'solid-js';
+import { getSettings } from '../api/client';
 import { list, remove } from '../api/subscriptions';
 import type { Subscription } from '../api/types';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -26,6 +27,9 @@ export const SubscriptionsPage = () => {
   });
   const subscriptions = createMemo(() => withAbort(list), {
     name: 'subscriptions',
+  });
+  const settings = createMemo(() => withAbort(getSettings), {
+    name: 'subscription global settings',
   });
   const reload = () => {
     void refresh(subscriptions);
@@ -49,17 +53,21 @@ export const SubscriptionsPage = () => {
       <AsyncBoundary>
         <SubscriptionList
           subscriptions={subscriptions()}
+          defaultMaxItems={settings().default_max_items}
           onEdit={(subscription) => setEditor({ subscription })}
           onRemoved={reload}
         />
       </AsyncBoundary>
       <Show when={editor()} keyed>
         {(selection) => (
-          <SubscriptionEditor
-            subscription={selection.subscription}
-            onClose={() => setEditor(null)}
-            onSaved={reload}
-          />
+          <AsyncBoundary>
+            <SubscriptionEditor
+              subscription={selection.subscription}
+              defaultMaxItems={settings().default_max_items}
+              onClose={() => setEditor(null)}
+              onSaved={reload}
+            />
+          </AsyncBoundary>
         )}
       </Show>
     </section>
@@ -68,6 +76,7 @@ export const SubscriptionsPage = () => {
 
 const SubscriptionList = (props: {
   subscriptions: Array<Subscription>;
+  defaultMaxItems: number;
   onEdit: (subscription: Subscription) => void;
   onRemoved: () => void;
 }) => {
@@ -87,6 +96,7 @@ const SubscriptionList = (props: {
             {(subscription) => (
               <SubscriptionRow
                 subscription={subscription}
+                defaultMaxItems={props.defaultMaxItems}
                 onEdit={() => props.onEdit(subscription)}
                 onDelete={() => setDeleting(subscription)}
               />
@@ -111,16 +121,51 @@ const UsedBy = (props: { scripts: Subscription['used_by'] }) => {
   const { t } = useI18n();
 
   return (
-    <Show when={props.scripts.length} fallback={t('subscriptions.unused')}>
-      <ul class="list-disc space-y-1 ps-5 wrap-anywhere">
-        <For each={props.scripts}>{(script) => <li>{script.name}</li>}</For>
+    <Show
+      when={props.scripts.length}
+      fallback={
+        <span class="text-base-content/60">{t('subscriptions.unused')}</span>
+      }
+    >
+      <ul class="flex flex-wrap gap-1.5">
+        <For each={props.scripts}>
+          {(script) => (
+            <li>
+              <a
+                class="badge badge-soft h-auto max-w-full wrap-anywhere hover:badge-primary"
+                href={`/scripts/${encodeURIComponent(script.id)}`}
+              >
+                {script.name}
+              </a>
+            </li>
+          )}
+        </For>
       </ul>
+    </Show>
+  );
+};
+
+const MaxItems = (props: { value: number | null; global: number }) => {
+  const { t } = useI18n();
+  const unit = () => t('settings.unit.items');
+
+  return (
+    <Show
+      when={props.value}
+      fallback={
+        <span class="text-base-content/60">
+          {t('fields.globalValue', { value: props.global, unit: unit() })}
+        </span>
+      }
+    >
+      {(value) => `${value()} ${unit()}`}
     </Show>
   );
 };
 
 const SubscriptionRow = (props: {
   subscription: Subscription;
+  defaultMaxItems: number;
   onEdit: () => void;
   onDelete: () => void;
 }) => {
@@ -156,17 +201,18 @@ const SubscriptionRow = (props: {
           </button>
         </div>
       </div>
-      <dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
-        <div>
-          <dt class="text-base-content/70">{t('subscriptions.maxItems')}</dt>
-          <dd>{props.subscription.max_items}</dd>
-        </div>
-        <div>
-          <dt class="text-base-content/70">{t('subscriptions.usedBy')}</dt>
-          <dd>
-            <UsedBy scripts={props.subscription.used_by} />
-          </dd>
-        </div>
+      <dl class="mt-3 grid gap-x-4 gap-y-2 border-t border-base-300 pt-3 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+        <dt class="text-base-content/70">{t('subscriptions.maxItems')}</dt>
+        <dd>
+          <MaxItems
+            value={props.subscription.max_items}
+            global={props.defaultMaxItems}
+          />
+        </dd>
+        <dt class="text-base-content/70">{t('subscriptions.usedBy')}</dt>
+        <dd class="min-w-0">
+          <UsedBy scripts={props.subscription.used_by} />
+        </dd>
       </dl>
     </li>
   );

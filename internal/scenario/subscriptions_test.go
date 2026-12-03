@@ -11,22 +11,19 @@ import (
 
 func TestManagingSubscriptions_AddASubscription(t *testing.T) {
 	f := newFixture(t)
-	prefs := f.prefs.Get()
-	prefs.DefaultMaxItems = 7
-	f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	sub := f.subscribe(t, "", rssURL, nil)
-	if sub.ID == "" || sub.URL != rssURL || sub.Name != "RSS channel" || sub.MaxItems != 7 {
-		t.Fatalf("saved subscription = %+v", sub)
+	if sub.ID == "" || sub.URL != rssURL || sub.Name != "RSS channel" || sub.MaxItems != nil {
+		t.Fatalf("saved subscription = %+v, want N to follow the global default", sub)
 	}
 
 	if calls := f.transport.count(rssURL); calls != 1 {
 		t.Fatalf("validation fetched URL %d times, want once", calls)
 	}
 
-	updated := f.request(t, http.MethodPatch, subsPath+"/"+sub.ID, catalog.SubscriptionPatch{MaxItems: new(3)}, http.StatusOK)
-	if got := decode[catalog.Subscription](t, updated).MaxItems; got != 3 {
-		t.Fatalf("updated N = %d, want 3", got)
+	updated := f.request(t, http.MethodPatch, subsPath+"/"+sub.ID, catalog.SubscriptionPatch{MaxItems: catalog.Some(3)}, http.StatusOK)
+	if got := decode[catalog.Subscription](t, updated).MaxItems; got == nil || *got != 3 {
+		t.Fatalf("updated N = %v, want 3", got)
 	}
 
 	f.transport.set(atomURL, upstreamResponse{status: http.StatusServiceUnavailable})
@@ -37,9 +34,27 @@ func TestManagingSubscriptions_AddASubscription(t *testing.T) {
 	}
 
 	list := decode[[]catalog.Subscription](t, f.request(t, http.MethodGet, subsPath, nil, http.StatusOK))
-	if len(list) != 1 || list[0].ID != sub.ID || list[0].MaxItems != 3 {
+	if len(list) != 1 || list[0].ID != sub.ID || list[0].MaxItems == nil || *list[0].MaxItems != 3 {
 		t.Fatalf("persisted subscriptions after rejected save = %+v", list)
 	}
+
+	reset := f.request(t, http.MethodPatch, subsPath+"/"+sub.ID, catalog.SubscriptionPatch{MaxItems: catalog.Null[int]()}, http.StatusOK)
+	if got := decode[catalog.Subscription](t, reset).MaxItems; got != nil {
+		t.Fatalf("reset N = %d, want the global default", *got)
+	}
+}
+
+func TestManagingSubscriptions_DefaultNFollowsTheGlobalSetting(t *testing.T) {
+	f := newFixture(t)
+	f.transport.set(rssURL, upstreamResponse{body: rssHeader +
+		`<item><title>A</title></item><item><title>B</title></item><item><title>C</title></item>` + rssFooter})
+	sub := f.subscribe(t, "S", rssURL, nil)
+	prefs := f.prefs.Get()
+	prefs.DefaultMaxItems = 2
+	f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
+	id := f.createScript(t, "P", `assert(#ctx.feeds()[1].items == 2, "expected the global N")`+"\n"+emptyChannel, sub.ID)
+	f.runDue(t)
+	f.published(t, id, "Empty")
 }
 
 func TestManagingSubscriptions_DeleteASubscriptionSelectedByScripts(t *testing.T) {

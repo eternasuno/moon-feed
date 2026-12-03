@@ -3,7 +3,7 @@ package model
 
 import "time"
 
-// Subscription describes an upstream feed and its item limit.
+// Subscription describes an upstream feed and its effective item limit (the global default when unset).
 type Subscription struct {
 	ID, Name, URL string
 	MaxItems      int

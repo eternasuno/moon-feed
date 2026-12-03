@@ -16,7 +16,7 @@ import (
 type ScriptSummary struct {
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
-	IntervalMin     int      `json:"interval_min"`
+	IntervalMin     *int     `json:"interval_min"`
 	Status          string   `json:"status"`
 	LastStartedAt   *int64   `json:"last_started_at"`
 	LastFinishedAt  *int64   `json:"last_finished_at"`
@@ -38,11 +38,12 @@ type ScriptInput struct {
 	SubscriptionIDs []string `json:"subscription_ids"`
 }
 
+// ScriptPatch changes only the fields present; an explicit null interval follows the global default.
 type ScriptPatch struct {
-	Name            *string   `json:"name,omitempty"`
-	Code            *string   `json:"code,omitempty"`
-	IntervalMin     *int      `json:"interval_min,omitempty"`
-	SubscriptionIDs *[]string `json:"subscription_ids,omitempty"`
+	Name            *string       `json:"name,omitempty"`
+	Code            *string       `json:"code,omitempty"`
+	IntervalMin     Optional[int] `json:"interval_min,omitzero"`
+	SubscriptionIDs *[]string     `json:"subscription_ids,omitempty"`
 }
 
 const selectScript = `SELECT id, name, interval_min,
@@ -131,24 +132,19 @@ func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDe
 		return ScriptDetail{}, err
 	}
 
-	config := s.Settings.Get()
-	interval := config.DefaultIntervalMin
-	if input.IntervalMin != nil {
-		interval = *input.IntervalMin
-	}
-
 	name := strings.TrimSpace(input.Name)
-	if err := validateScriptPatch(ScriptPatch{Name: &name, IntervalMin: &interval}, config.MinIntervalMin); err != nil {
+	patch := ScriptPatch{Name: &name, IntervalMin: Optional[int]{Set: true, Value: input.IntervalMin}}
+	if err := validateScriptPatch(patch, s.Settings.Get().MinIntervalMin); err != nil {
 		return ScriptDetail{}, err
 	}
 
 	script := ScriptDetail{ScriptSummary: ScriptSummary{ID: s.NewID(), Name: name,
-		IntervalMin: interval, Status: "never"}, Code: input.Code, LastLogs: []string{}}
+		IntervalMin: input.IntervalMin, Status: "never"}, Code: input.Code, LastLogs: []string{}}
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		now := s.Clock.Now().UnixMilli()
 		_, err := tx.ExecContext(ctx, `INSERT INTO scripts
 			(id, name, code, interval_min, next_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			script.ID, name, input.Code, interval, now, now, now)
+			script.ID, name, input.Code, input.IntervalMin, now, now, now)
 		if err != nil {
 			return err
 		}
@@ -178,7 +174,7 @@ func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch
 	var script ScriptDetail
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		now := s.Clock.Now().UnixMilli()
-		if err := updateScriptRow(ctx, tx, id, patch, now); err != nil {
+		if err := updateScriptRow(ctx, tx, id, patch, s.Settings.Get().DefaultIntervalMin, now); err != nil {
 			return err
 		}
 
@@ -198,7 +194,8 @@ func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch
 	return script, nil
 }
 
-func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch, now int64) error {
+// updateScriptRow moves the next run of an idle script when its effective interval changes.
+func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch, defaultInterval int, now int64) error {
 	var name *string
 	if patch.Name != nil {
 		trimmed := strings.TrimSpace(*patch.Name)
@@ -206,13 +203,17 @@ func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPat
 	}
 
 	result, err := tx.ExecContext(ctx, `UPDATE scripts SET
-		name = coalesce(:name, name), code = coalesce(:code, code), interval_min = coalesce(:interval, interval_min),
-		next_run_at = CASE WHEN next_run_at IS NOT NULL AND interval_min <> :interval
-			THEN max(:now, coalesce(CAST(last_finished_at + :interval * :minute_ms AS INTEGER), :now))
+		name = coalesce(:name, name), code = coalesce(:code, code),
+		interval_min = CASE WHEN :interval_set THEN :interval ELSE interval_min END,
+		next_run_at = CASE WHEN next_run_at IS NOT NULL AND :interval_set
+				AND coalesce(interval_min, :default) <> coalesce(:interval, :default)
+			THEN max(:now, coalesce(CAST(last_finished_at + coalesce(:interval, :default) * :minute_ms AS INTEGER), :now))
 			ELSE next_run_at END,
 		updated_at = :now WHERE id = :id`,
-		sql.Named("name", name), sql.Named("code", patch.Code), sql.Named("interval", patch.IntervalMin),
-		sql.Named("now", now), sql.Named("minute_ms", time.Minute.Milliseconds()), sql.Named("id", id))
+		sql.Named("name", name), sql.Named("code", patch.Code),
+		sql.Named("interval_set", patch.IntervalMin.Set), sql.Named("interval", patch.IntervalMin.Value),
+		sql.Named("default", defaultInterval), sql.Named("now", now),
+		sql.Named("minute_ms", time.Minute.Milliseconds()), sql.Named("id", id))
 
 	return requireRow(result, err)
 }
@@ -279,11 +280,12 @@ func validateScriptPatch(patch ScriptPatch, minInterval int) error {
 		return apperr.Validation("name", "is required")
 	}
 
-	if patch.IntervalMin != nil && *patch.IntervalMin < minInterval {
+	interval := patch.IntervalMin.Value
+	if interval != nil && *interval < minInterval {
 		return apperr.Validation("interval_min", fmt.Sprintf("must be at least %d minutes", minInterval))
 	}
 
-	if patch.IntervalMin != nil && *patch.IntervalMin > settings.MaxIntervalMin {
+	if interval != nil && *interval > settings.MaxIntervalMin {
 		return apperr.Validation("interval_min", fmt.Sprintf("must be at most %d minutes", settings.MaxIntervalMin))
 	}
 

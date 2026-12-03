@@ -18,7 +18,7 @@ func TestScriptCRUD(t *testing.T) {
 	list := require[[]catalog.ScriptSummary](t)
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", Code: "return {}"}))
 	if script.ID == "" || script.Name != "Script" || script.Code != "return {}" || script.Status != "never" ||
-		script.IntervalMin != svc.Settings.Get().DefaultIntervalMin || !reflect.DeepEqual(script.LastLogs, []string{}) ||
+		script.IntervalMin != nil || !reflect.DeepEqual(script.LastLogs, []string{}) ||
 		!reflect.DeepEqual(script.SubscriptionIDs, []string{}) {
 		t.Fatalf("created script = %+v", script)
 	}
@@ -85,9 +85,9 @@ func TestScriptValidationAndRollback(t *testing.T) {
 
 	get := require[catalog.ScriptDetail](t)
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Original", Code: "return {}", SubscriptionIDs: []string{sub.ID}}))
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Code: new("broken"), IntervalMin: new(0)})
+	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Code: new("broken"), IntervalMin: catalog.Some(0)})
 	assertValidation(t, err, "code", syntaxMessage)
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: new(svc.Settings.Get().MinIntervalMin - 1)})
+	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(svc.Settings.Get().MinIntervalMin - 1)})
 	assertValidation(t, err, "interval_min", "")
 	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Name: new("Unsaved"), SubscriptionIDs: &[]string{"missing"}})
 	assertValidation(t, err, "subscription_ids", `unknown subscription "missing"`)
@@ -106,7 +106,7 @@ func TestRejectsOversizedScriptInterval(t *testing.T) {
 	script := require[catalog.ScriptDetail](t)(svc.CreateScript(ctx, catalog.ScriptInput{
 		Name: "One year", IntervalMin: new(525600),
 	}))
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: oversized})
+	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(*oversized)})
 	assertValidation(t, err, "interval_min", "")
 }
 
@@ -119,20 +119,20 @@ func TestChangingScriptInterval(t *testing.T) {
 	exec(t, svc, `UPDATE scripts SET last_finished_at = ?, last_status = 'succeeded', next_run_at = ? WHERE id = ?`,
 		finished.UnixMilli(), finished.Add(time.Hour).UnixMilli(), script.ID)
 	clock.Advance(10 * time.Minute)
-	updated := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: new(30)}))
+	updated := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(30)}))
 	assertDue(t, svc, script.ID, new(finished.Add(30*time.Minute).UnixMilli()))
-	if updated.IntervalMin != 30 || updated.Status != "succeeded" {
+	if *updated.IntervalMin != 30 || updated.Status != "succeeded" {
 		t.Errorf("idle script = %+v", updated)
 	}
 
 	clock.Advance(10 * time.Minute)
-	get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: new(15)}))
+	get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(15)}))
 	assertDue(t, svc, script.ID, new(clock.Now().UnixMilli()))
 
 	exec(t, svc, `UPDATE scripts SET next_run_at = NULL, last_started_at = ? WHERE id = ?`, clock.Now().UnixMilli(), script.ID)
-	updated = get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: new(45)}))
+	updated = get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(45)}))
 	assertDue(t, svc, script.ID, nil)
-	if updated.IntervalMin != 45 || updated.Status != "running" {
+	if *updated.IntervalMin != 45 || updated.Status != "running" {
 		t.Errorf("running script = %+v", updated)
 	}
 }
@@ -144,7 +144,7 @@ func TestChangingIntervalBeforeFirstRun(t *testing.T) {
 	clock.Advance(time.Minute)
 	get(svc.UpdateScript(t.Context(), script.ID, catalog.ScriptPatch{Name: new("Renamed")}))
 	assertDue(t, svc, script.ID, new(clock.Now().Add(-time.Minute).UnixMilli()))
-	get(svc.UpdateScript(t.Context(), script.ID, catalog.ScriptPatch{IntervalMin: new(30)}))
+	get(svc.UpdateScript(t.Context(), script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(30)}))
 	assertDue(t, svc, script.ID, new(clock.Now().UnixMilli()))
 }
 

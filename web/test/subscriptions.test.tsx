@@ -22,17 +22,22 @@ test('adds a subscription with a server-provided name', async () => {
     editor.getByRole('textbox', { name: 'Subscription URL' }),
     subscription.url
   );
-  await user.type(
-    editor.getByRole('spinbutton', { name: 'Maximum items' }),
-    '12'
+  await user.click(
+    editor.getByRole('checkbox', {
+      name: 'Use the global setting (20 items)',
+    })
   );
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+  expect(maxItems).toHaveValue(20);
+  await user.clear(maxItems);
+  await user.type(maxItems, '12');
   await user.click(editor.getByRole('button', { name: 'Save subscription' }));
 
   expect(
     await screen.findByRole('heading', { name: subscription.name })
   ).toBeVisible();
   expect(screen.getByText(subscription.url)).toBeVisible();
-  expect(screen.getByText('12')).toBeVisible();
+  expect(screen.getByText('12 items')).toBeVisible();
   expect(screen.getByText('Subscription saved.')).toBeVisible();
   expect(dialog).not.toBeInTheDocument();
   expect(create).toHaveBeenCalledExactlyOnceWith(
@@ -90,6 +95,7 @@ test('edits a subscription and keeps the draft on field validation errors', asyn
 
 test('lists affected scripts and the output timing before deleting', async () => {
   const subscription = makeSubscription({
+    max_items: null,
     used_by: [
       { id: 'first', name: 'Daily headlines' },
       { id: 'second', name: 'Evening digest' },
@@ -98,8 +104,11 @@ test('lists affected scripts and the output timing before deleting', async () =>
   vi.mocked(list).mockResolvedValueOnce([subscription]).mockResolvedValue([]);
   vi.mocked(remove).mockResolvedValue(undefined);
   const { user } = renderApp('/subscriptions');
-  expect(await screen.findByText('Daily headlines')).toBeVisible();
+  expect(
+    await screen.findByRole('link', { name: 'Daily headlines' })
+  ).toHaveAttribute('href', '/scripts/first');
   expect(screen.getByText('Evening digest')).toBeVisible();
+  expect(screen.getByText('20 items (global)')).toBeVisible();
   const opener = screen.getByRole('button', { name: 'Delete Example News' });
   await user.click(opener);
   const dialog = await screen.findByRole('dialog', {

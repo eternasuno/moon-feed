@@ -22,6 +22,9 @@ test('Add a subscription', async ({ page }) => {
   const name = `新闻订阅 ${randomUUID()}`;
   const url = `${fixtureURL}/rss.xml`;
   const editor = await openSubscriptionEditor(page, name, url);
+  const useGlobal = editor.getByRole('checkbox', { name: /^使用全局设置/ });
+  await expect(useGlobal).toBeChecked();
+  await useGlobal.uncheck();
   await editor.getByRole('spinbutton', { name: '最多条目数' }).fill('5');
   await editor.getByRole('button', { name: '保存订阅' }).click();
   await expect(editor).toBeHidden();
@@ -31,7 +34,7 @@ test('Add a subscription', async ({ page }) => {
   const subscription = page.getByRole('listitem').filter({ has: heading });
   await expect(heading).toBeVisible();
   await expect(subscription.getByText(url, { exact: true })).toBeVisible();
-  await expect(subscription.getByText('5', { exact: true })).toBeVisible();
+  await expect(subscription.getByText('5 条', { exact: true })).toBeVisible();
 });
 
 test('Add a subscription — unreachable URL', async ({ page }) => {

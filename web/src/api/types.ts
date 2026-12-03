@@ -2,7 +2,8 @@ export type Subscription = {
   id: string;
   name: string;
   url: string;
-  max_items: number;
+  /** Null follows the global `default_max_items`. */
+  max_items: number | null;
   created_at: number;
   used_by: Array<{ id: string; name: string }>;
 };
@@ -10,13 +11,15 @@ export type Subscription = {
 export type SubscriptionInput = {
   name?: string;
   url: string;
-  max_items?: number;
+  /** Null follows the global `default_max_items`. */
+  max_items: number | null;
 };
 
 export type ScriptSummary = {
   id: string;
   name: string;
-  interval_min: number;
+  /** Null follows the global `default_interval_min`. */
+  interval_min: number | null;
   status: 'never' | 'running' | 'succeeded' | 'failed';
   last_started_at: number | null;
   last_finished_at: number | null;
@@ -34,7 +37,8 @@ export type ScriptDetail = ScriptSummary & {
 export type ScriptInput = {
   name: string;
   code: string;
-  interval_min?: number;
+  /** Null follows the global `default_interval_min`. */
+  interval_min: number | null;
   subscription_ids: Array<string>;
 };
 

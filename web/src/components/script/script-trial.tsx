@@ -108,10 +108,8 @@ const TrialItems = (props: { items: Array<TrialItem> }) => {
   );
 };
 
-const descriptionPolicy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'">`;
-
 const TrialItemRow = (props: { item: TrialItem }) => {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
 
   return (
     <li class="grid min-w-0 gap-1 rounded-box border border-base-300 p-3 text-sm wrap-anywhere">
@@ -137,11 +135,10 @@ const TrialItemRow = (props: { item: TrialItem }) => {
         {formatDateTime(props.item.pub_date, locale())}
       </time>
       <Show when={props.item.description}>
-        <iframe
-          class="h-36 w-full rounded-field bg-white"
-          title={t('script.preview')}
-          sandbox=""
-          srcdoc={descriptionPolicy + props.item.description}
+        {/* /api/trial sanitizes descriptions with the RSS output policy. */}
+        <div
+          class="prose prose-sm max-h-96 max-w-none overflow-auto rounded-field bg-base-200 p-3 wrap-anywhere"
+          innerHTML={props.item.description}
         />
       </Show>
     </li>

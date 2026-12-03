@@ -209,7 +209,7 @@ func (s *Server) securityHeaders(h http.Handler) http.Handler {
 		}
 
 		if r.URL.Path != "/healthz" && !isRSSRequest(r) {
-			header.Set("Content-Security-Policy", "default-src 'self'; frame-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'")
+			header.Set("Content-Security-Policy", "default-src 'self'; frame-src 'none'; img-src * data:; style-src 'self' 'unsafe-inline'")
 		}
 
 		h.ServeHTTP(w, r)

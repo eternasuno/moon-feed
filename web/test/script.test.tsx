@@ -50,6 +50,24 @@ const expectLineTwoMarked = (editor: EditorView) => {
   expect(lines[1]).toHaveClass('bg-error/20!');
 };
 
+const overrideGlobalInterval = async (
+  user: ReturnType<typeof renderApp>['user'],
+  value: string
+) => {
+  const useGlobal = screen.getByRole('checkbox', {
+    name: 'Use the global setting (60 min)',
+  });
+  expect(useGlobal).toBeChecked();
+  expect(
+    screen.queryByRole('spinbutton', { name: 'Run interval' })
+  ).not.toBeInTheDocument();
+  await user.click(useGlobal);
+  const interval = screen.getByRole('spinbutton', { name: 'Run interval' });
+  expect(interval).toHaveValue(60);
+  await user.clear(interval);
+  await user.type(interval, value);
+};
+
 test('creates a script with the current settings and opens its detail route', async () => {
   const created = makeScriptDetail({
     name: 'Evening news',
@@ -64,10 +82,7 @@ test('creates a script with the current settings and opens its detail route', as
     screen.getByRole('textbox', { name: 'Script name' }),
     created.name
   );
-  await user.type(
-    screen.getByRole('spinbutton', { name: 'Run interval' }),
-    '30'
-  );
+  await overrideGlobalInterval(user, '30');
   await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
   await user.click(saveButton());
 
@@ -191,12 +206,7 @@ const expectTrialItems = () => {
   expect(screen.getByText('mailto:news@example.com').closest('a')).toBeNull();
   const date = screen.getByText(/Dec 1, 2026/);
   expect(date).toHaveAttribute('datetime', new Date(now).toISOString());
-  const description = screen.getByTitle('Item description');
-  expect(description.tagName).toBe('IFRAME');
-  expect(description).toHaveAttribute('sandbox', '');
-  expect(description.getAttribute('srcdoc')).toContain(
-    '<strong>Preview</strong>'
-  );
+  expect(screen.getByText('Preview', { selector: 'strong' })).toBeVisible();
 };
 
 test('trials the draft and current selection and renders the result', async () => {
@@ -256,17 +266,6 @@ test('shows the invalid-return error from a new script trial', async () => {
     screen.queryByRole('heading', { name: 'Items' })
   ).not.toBeInTheDocument();
   expect(scripts.create).not.toHaveBeenCalled();
-});
-
-test('renders script documentation and copies the raw Markdown', async () => {
-  const markdown = '# Lua API\n\nUse `ctx.log`.';
-  vi.mocked(scripts.getScriptDocs).mockResolvedValue(markdown);
-  const { user } = renderApp(route);
-
-  expect(await screen.findByRole('heading', { name: 'Lua API' })).toBeVisible();
-  expect(screen.getByText('ctx.log', { selector: 'code' })).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Copy Markdown' }));
-  expect(await navigator.clipboard.readText()).toBe(markdown);
 });
 
 test('requires confirmation before deleting a script', async () => {

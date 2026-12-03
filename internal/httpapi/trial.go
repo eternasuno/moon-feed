@@ -58,11 +58,13 @@ func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func toTrialFeed(channel *rss.Channel) *trialFeed {
-	if channel == nil {
+// toTrialFeed returns the preview with sanitized descriptions so the web UI can render them inline.
+func toTrialFeed(feed *rss.Channel) *trialFeed {
+	if feed == nil {
 		return nil
 	}
 
+	channel := rss.Preview(*feed)
 	items := make([]trialItem, 0, len(channel.Items))
 	for _, item := range channel.Items {
 		items = append(items, trialItem(item))

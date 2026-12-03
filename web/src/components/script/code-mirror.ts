@@ -65,9 +65,11 @@ const themeHighlight = HighlightStyle.define([
 
 const editorTheme = EditorView.theme({
   '&': {
+    maxHeight: '75vh',
     backgroundColor: 'var(--color-base-100)',
     color: 'var(--color-base-content)',
   },
+  '.cm-content, .cm-gutter': { minHeight: '24rem' },
   '.cm-content': {
     caretColor: 'var(--color-base-content)',
     fontFamily: 'var(--font-mono)',
@@ -76,6 +78,8 @@ const editorTheme = EditorView.theme({
     borderLeftColor: 'var(--color-base-content)',
   },
   '.cm-gutters': {
+    backgroundColor: 'var(--color-base-200)',
+    borderRight: '1px solid var(--color-base-300)',
     color: 'color-mix(in oklab, var(--color-base-content) 45%, transparent)',
   },
   '.cm-activeLine, .cm-activeLineGutter': {
