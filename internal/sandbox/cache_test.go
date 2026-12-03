@@ -73,34 +73,40 @@ func TestCacheErrorsDoNotWrite(t *testing.T) {
 }
 
 func TestCacheReturnsOriginalWhenNotStored(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		entrySize int
-		full      bool
-		putCalls  int
-	}{
-		{name: "too large", entrySize: 5},
-		{name: "at capacity", entrySize: 100, full: true, putCalls: 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			host := &fakeHost{full: tc.full}
-			lim := sandbox.DefaultLimits
-			lim.MaxEntryBytes = tc.entrySize
-			code := `
-				local original = {"123456"}
-				local value = ctx.cache("k", function() return original end)
-				assert(rawequal(original, value))
-				return value
-			`
-			result := sandbox.Run(t.Context(), code, host, lim)
-			if result.Err != nil || !reflect.DeepEqual(result.Value, []any{"123456"}) {
-				t.Fatalf("Run = %+v", result)
-			}
+	host := &fakeHost{full: true}
+	code := `
+		local original = {"123456"}
+		local value = ctx.cache("k", function() return original end)
+		assert(rawequal(original, value))
+		return value
+	`
+	result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits)
+	if result.Err != nil || !reflect.DeepEqual(result.Value, []any{"123456"}) {
+		t.Fatalf("Run = %+v", result)
+	}
 
-			if host.putCalls != tc.putCalls || len(host.cache) != 0 {
-				t.Fatalf("cache writes = %d, want %d, cache = %q", host.putCalls, tc.putCalls, host.cache)
-			}
-		})
+	if host.putCalls != 1 || len(host.cache) != 0 {
+		t.Fatalf("cache write attempts = %d, want 1, cache = %q", host.putCalls, host.cache)
+	}
+}
+
+func TestCacheSkipsValueExceedingConversionBudget(t *testing.T) {
+	host := &fakeHost{full: true}
+	lim := sandbox.DefaultLimits
+	lim.Memory = 64 << 10
+	code := sharedTableOverBudget + `
+		local value = ctx.cache("k", function() return original end)
+		assert(rawequal(original, value))
+		return { count = #value }
+	`
+	result := sandbox.Run(t.Context(), code, host, lim)
+	want := map[string]any{"count": int64(32)}
+	if result.Err != nil || !reflect.DeepEqual(result.Value, want) {
+		t.Fatalf("Run = %+v, want %v", result, want)
+	}
+
+	if host.putCalls != 0 {
+		t.Fatalf("cache write attempts = %d, want 0", host.putCalls)
 	}
 }
 

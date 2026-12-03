@@ -1,9 +1,15 @@
 import { useParams } from '@solidjs/router';
 import { createMemo, createSignal, Show } from 'solid-js';
 import { getSettings } from '../api/client';
+import { list } from '../api/feeds';
 import { get } from '../api/scripts';
-import { list } from '../api/subscriptions';
-import type { ScriptDetail, ScriptInput, Subscription } from '../api/types';
+import type {
+  Feed,
+  ScriptDetail,
+  ScriptInput,
+  Settings,
+  TrialRequest,
+} from '../api/types';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import { fieldError } from '../components/form-fields';
 import { highlightScriptError } from '../components/script/code-mirror';
@@ -18,7 +24,10 @@ import {
   useScriptTrial,
 } from '../components/script/script-trial';
 import { useScriptEditor } from '../components/script/use-script-editor';
-import { useScriptSave } from '../components/script/use-script-save';
+import {
+  useScriptSave,
+  useScriptStatus,
+} from '../components/script/use-script-save';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
 
@@ -45,8 +54,8 @@ const LoadedScript = (props: { id: string }) => {
     },
     { name: 'script details' }
   );
-  const subscriptions = createMemo(() => withAbort(list), {
-    name: 'script subscriptions',
+  const feeds = createMemo(() => withAbort(list), {
+    name: 'script feeds',
   });
   const settings = createMemo(() => withAbort(getSettings), {
     name: 'script global settings',
@@ -56,39 +65,55 @@ const LoadedScript = (props: { id: string }) => {
     <ScriptWorkspace
       id={props.id}
       initial={script()}
-      subscriptions={subscriptions()}
-      defaultInterval={settings().default_interval_min}
+      feeds={feeds()}
+      defaults={settings()}
     />
   );
+};
+
+const readOverride = (data: FormData, field: string) => {
+  const value = data.get(field);
+
+  return value === null ? null : Number(value);
 };
 
 const readTrialInput = (
   form: HTMLFormElement,
   code: string,
   scriptId?: string
-) => ({
-  ...(scriptId ? { script_id: scriptId } : {}),
-  code,
-  subscription_ids: new FormData(form).getAll('subscription_ids').map(String),
-});
+): TrialRequest => {
+  const data = new FormData(form);
+  const timeout = readOverride(data, 'timeout_sec');
+  const memory = readOverride(data, 'memory_mib');
+
+  return {
+    ...(scriptId ? { script_id: scriptId } : {}),
+    code,
+    feed_ids: data.getAll('feed_ids').map(String),
+    ...(timeout === null ? {} : { timeout_sec: timeout }),
+    ...(memory === null ? {} : { memory_mib: memory }),
+  };
+};
 
 const readScriptInput = (form: HTMLFormElement, code: string): ScriptInput => {
   const data = new FormData(form);
-  const interval = data.get('interval_min');
 
   return {
     name: String(data.get('name') ?? '').trim(),
     code,
-    interval_min: interval === null ? null : Number(interval),
-    subscription_ids: data.getAll('subscription_ids').map(String),
+    interval_min: readOverride(data, 'interval_min'),
+    timeout_sec: readOverride(data, 'timeout_sec'),
+    memory_mib: readOverride(data, 'memory_mib'),
+    cache_mib: readOverride(data, 'cache_mib'),
+    feed_ids: data.getAll('feed_ids').map(String),
   };
 };
 
 type WorkspaceProps = {
   id: string;
   initial: ScriptDetail | null;
-  subscriptions: Array<Subscription>;
-  defaultInterval: number;
+  feeds: Array<Feed>;
+  defaults: Settings;
 };
 
 const useScriptWorkspace = (props: WorkspaceProps) => {
@@ -97,7 +122,9 @@ const useScriptWorkspace = (props: WorkspaceProps) => {
   const [saved, setSaved] = createSignal(() => props.initial, {
     name: 'saved script',
   });
-  const { saving, error, save } = useScriptSave(setSaved);
+  const mutation = useScriptSave(setSaved);
+  const status = useScriptStatus(setSaved);
+  const busy = () => mutation.saving() || status.pending();
   const { editor, dirty } = useScriptEditor({
     parent: () => parent,
     id: () => props.id,
@@ -111,8 +138,9 @@ const useScriptWorkspace = (props: WorkspaceProps) => {
 
   return {
     saved,
-    saving,
-    error,
+    saving: busy,
+    error: mutation.error,
+    status,
     editor,
     dirty,
     preview,
@@ -124,8 +152,8 @@ const useScriptWorkspace = (props: WorkspaceProps) => {
     },
     save: (element: HTMLFormElement) => {
       const session = editor();
-      if (session && !saving())
-        void save(
+      if (session && !busy())
+        void mutation.save(
           saved()?.id,
           readScriptInput(element, session.text()),
           session
@@ -133,7 +161,7 @@ const useScriptWorkspace = (props: WorkspaceProps) => {
     },
     trial: () => {
       const session = editor();
-      const requestPending = saving() || preview.pending();
+      const requestPending = busy() || preview.pending();
       if (!form || !session || requestPending) return;
 
       void preview.run(readTrialInput(form, session.text(), saved()?.id));
@@ -146,12 +174,19 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
 
   return (
     <div class="grid gap-6">
-      <ScriptHeader script={workspace.saved()} />
+      <ScriptHeader
+        script={workspace.saved()}
+        saving={workspace.saving()}
+        error={workspace.status.error()}
+        onStatusChange={(script) => {
+          if (!workspace.saving()) void workspace.status.toggleStatus(script);
+        }}
+      />
       <ScriptForm
         workspace={workspace}
         initial={props.initial}
-        subscriptions={props.subscriptions}
-        defaultInterval={props.defaultInterval}
+        feeds={props.feeds}
+        defaults={props.defaults}
       />
       <Show when={workspace.saved()}>
         {(script) => <RunHistory scriptId={script().id} />}
@@ -165,8 +200,8 @@ type Workspace = ReturnType<typeof useScriptWorkspace>;
 const ScriptForm = (props: {
   workspace: Workspace;
   initial: ScriptDetail | null;
-  subscriptions: Array<Subscription>;
-  defaultInterval: number;
+  feeds: Array<Feed>;
+  defaults: Settings;
 }) => (
   <form
     ref={props.workspace.formRef}
@@ -178,8 +213,8 @@ const ScriptForm = (props: {
   >
     <ScriptSettings
       script={props.initial}
-      subscriptions={props.subscriptions}
-      defaultInterval={props.defaultInterval}
+      feeds={props.feeds}
+      defaults={props.defaults}
       error={props.workspace.error()}
       saving={props.workspace.saving()}
     >
@@ -204,7 +239,14 @@ const EditorPanel = (props: { workspace: Workspace }) => {
   const { t } = useI18n();
   const scriptError = () => {
     const error = props.workspace.error();
-    const settingsFields = ['name', 'interval_min', 'subscription_ids'];
+    const settingsFields = [
+      'name',
+      'interval_min',
+      'timeout_sec',
+      'memory_mib',
+      'cache_mib',
+      'feed_ids',
+    ];
 
     return settingsFields.some((field) => fieldError(error, field))
       ? null

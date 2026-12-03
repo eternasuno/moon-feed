@@ -52,7 +52,9 @@ type routeFixture struct {
 	db     *store.DB
 }
 
-func newRouteFixture(t *testing.T, trial trialFunc) routeFixture {
+func newRouteFixture(t *testing.T, trial interface {
+	Trial(context.Context, runner.TrialRequest) (runner.TrialResult, error)
+}) routeFixture {
 	t.Helper()
 	db, err := store.OpenMemory(t.Context())
 	if err != nil {
@@ -71,10 +73,14 @@ func newRouteFixture(t *testing.T, trial trialFunc) routeFixture {
 		t.Fatal(err)
 	}
 
+	if trial == nil {
+		trial = &runner.Runner{DB: db, Clock: now, Settings: prefs, Gate: runner.NewGate(prefs.Get().Concurrency)}
+	}
+
 	catalog := &catalog.Service{DB: db, Clock: now, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: feedChecker{}}
 	api := httpapi.New(httpapi.Deps{
 		Config: config.Config{AppURL: &url.URL{Scheme: "https", Host: authHost}, Password: authPassword, SessionSecret: []byte("test-secret")},
-		Clock:  now, Subscriptions: catalog, Scripts: catalog, Outputs: db.Read, Settings: prefs, Trial: trial,
+		Clock:  now, Feeds: catalog, Scripts: catalog, Outputs: db.Read, Settings: prefs, Trial: trial,
 	})
 	login := authRequest(http.MethodPost, "/api/login", authLoginBody, testOrigin, authJSON, nil)
 
@@ -113,8 +119,8 @@ func TestAPIRoutesRequireSession(t *testing.T) {
 	api, _ := newAuthAPI("https")
 	for _, endpoint := range []struct{ method, path string }{
 		{"POST", "/api/logout"}, {"GET", "/api/session"}, {"GET", "/api/stats"},
-		{"GET", "/api/subscriptions"}, {"POST", "/api/subscriptions"},
-		{"GET", "/api/subscriptions/sub"}, {"PATCH", "/api/subscriptions/sub"}, {"DELETE", "/api/subscriptions/sub"},
+		{"GET", "/api/feeds"}, {"POST", "/api/feeds"},
+		{"GET", "/api/feeds/feed"}, {"PATCH", "/api/feeds/feed"}, {"DELETE", "/api/feeds/feed"},
 		{"GET", "/api/scripts"}, {"POST", "/api/scripts"},
 		{"GET", "/api/scripts/script"}, {"PATCH", "/api/scripts/script"}, {"DELETE", "/api/scripts/script"},
 		{"GET", "/api/scripts/script/runs"}, {"GET", "/api/scripts/script/runs/run"},
@@ -126,10 +132,11 @@ func TestAPIRoutesRequireSession(t *testing.T) {
 	}
 }
 
-func TestSubscriptionsCRUD(t *testing.T) {
+func TestFeedsCRUD(t *testing.T) {
 	f := newRouteFixture(t, nil)
-	const collection = "/api/subscriptions"
+	const collection = "/api/feeds"
 	assertJSON(t, f.request(t, "GET", collection, "", http.StatusOK), `[]`)
+	f.request(t, "GET", "/api/subscriptions", "", http.StatusNotFound)
 	bad := f.request(t, "POST", collection, `{"url":"https://example.com/feed","max_items":0}`, http.StatusUnprocessableEntity)
 	detail := jsonBody[struct{ Error map[string]string }](t, bad).Error
 	if detail["code"] != "validation" || detail["field"] != "max_items" || detail["message"] == "" {
@@ -137,9 +144,9 @@ func TestSubscriptionsCRUD(t *testing.T) {
 	}
 
 	body := f.request(t, "POST", collection, `{"url":"https://example.com/feed"}`, http.StatusCreated)
-	id := jsonBody[catalog.Subscription](t, body).ID
+	id := jsonBody[catalog.Feed](t, body).ID
 	if id == "" {
-		t.Fatal("missing subscription ID")
+		t.Fatal("missing feed ID")
 	}
 
 	detailPath := collection + "/" + id
@@ -157,18 +164,24 @@ func TestSubscriptionsCRUD(t *testing.T) {
 
 func TestScriptsStatsAndPublicOutput(t *testing.T) {
 	f := newRouteFixture(t, nil)
-	saved := f.request(t, "POST", "/api/scripts", `{"name":"Example","code":"return {}","subscription_ids":[]}`, http.StatusCreated)
+	feed := f.request(t, "POST", "/api/feeds", `{"url":"https://example.com/feed"}`, http.StatusCreated)
+	feedID := jsonBody[catalog.Feed](t, feed).ID
+	saved := f.request(t, "POST", "/api/scripts", `{"name":"Example","code":"return {}","feed_ids":["`+feedID+`"],`+
+		`"interval_min":30,"timeout_sec":90,"memory_mib":32,"cache_mib":8}`, http.StatusCreated)
 	id := jsonBody[catalog.ScriptDetail](t, saved).ID
 	if id == "" {
 		t.Fatal("missing script ID")
 	}
 
 	path := "/rss/" + id + ".xml"
-	summary := `{"id":"` + id + `","name":"Example","interval_min":null,"status":"never","last_started_at":null,"last_finished_at":null,"last_success_at":null,"last_error":"","output_url":"` + testOrigin + path + `","subscription_ids":[]`
+	summary := `{"id":"` + id + `","name":"Example","interval_min":30,"timeout_sec":90,"memory_mib":32,"cache_mib":8,` +
+		`"status":"active","state":"idle","started_at":null,"next_run_at":123456,"last_success_at":null,` +
+		`"last_run":null,"output_url":"` + testOrigin + path + `","feed_ids":["` + feedID + `"]`
+	detailPath := "/api/scripts/" + id
 	assertJSON(t, saved, summary+`,"code":"return {}","last_logs":[]}`)
-	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id, "", http.StatusOK), summary+`,"code":"return {}","last_logs":[]}`)
+	assertJSON(t, f.request(t, "GET", detailPath, "", http.StatusOK), summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", "/api/scripts", "", http.StatusOK), `[`+summary+`}]`)
-	assertJSON(t, f.request(t, "GET", "/api/stats", "", http.StatusOK), `{"scripts":{"total":1,"succeeded":0,"failed":0},"subscriptions":0,"running":0,"llm":{"tokens_today":0,"daily_limit":0}}`)
+	assertJSON(t, f.request(t, "GET", "/api/stats", "", http.StatusOK), `{"scripts":{"total":1,"active":1,"paused":0,"succeeded":0,"failed":0},"feeds":1,"running":0,"llm":{"tokens_today":0,"daily_limit":0}}`)
 
 	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id+"/runs", "", http.StatusOK), `[]`)
 	_, err := f.db.Write.ExecContext(t.Context(), `INSERT INTO runs (id, script_id, started_at, finished_at, status, error, logs, item_count)
@@ -182,6 +195,15 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 	assertJSON(t, f.request(t, "GET", "/api/scripts/"+id+"/runs/run-1", "", http.StatusOK), runJSON+`,"logs":["line"]}`)
 	f.request(t, "GET", "/api/scripts/"+id+"/runs/missing", "", http.StatusNotFound)
 	f.request(t, "GET", "/api/scripts/missing/runs", "", http.StatusNotFound)
+
+	paused := strings.Replace(summary, `"status":"active"`, `"status":"paused"`, 1)
+	paused = strings.Replace(paused, `"next_run_at":123456`, `"next_run_at":null`, 1)
+	paused = strings.Replace(paused, `"last_run":null`, `"last_run":`+runJSON+`}`, 1)
+	assertJSON(t, f.request(t, "PATCH", detailPath, `{"status":"paused"}`, http.StatusOK), paused+`,"code":"return {}","last_logs":["line"]}`)
+	assertJSON(t, f.request(t, "GET", "/api/scripts", "", http.StatusOK), `[`+paused+`}]`)
+	assertJSON(t, f.request(t, "GET", "/api/stats", "", http.StatusOK), `{"scripts":{"total":1,"active":0,"paused":1,"succeeded":1,"failed":0},"feeds":1,"running":0,"llm":{"tokens_today":0,"daily_limit":0}}`)
+	reset := strings.Replace(paused, `"timeout_sec":90`, `"timeout_sec":null`, 1)
+	assertJSON(t, f.request(t, "PATCH", detailPath, `{"timeout_sec":null}`, http.StatusOK), reset+`,"code":"return {}","last_logs":["line"]}`)
 
 	assertRSS(t, f, id, path)
 	f.request(t, "DELETE", "/api/scripts/"+id, "", http.StatusNoContent)
@@ -213,9 +235,10 @@ func assertRSS(t *testing.T, f routeFixture, id, path string) {
 }
 
 func TestTrialWireContract(t *testing.T) {
-	want := runner.TrialRequest{ScriptID: "script", Code: "return {}", SubscriptionIDs: []string{"one", "two"}}
+	timeout, memory := 90, 64
+	want := runner.TrialRequest{ScriptID: "script", Code: "return {}", FeedIDs: []string{"one", "two"}, TimeoutSec: &timeout, MemoryMiB: &memory}
 	called := false
-	f := newRouteFixture(t, func(ctx context.Context, got runner.TrialRequest) (runner.TrialResult, error) {
+	f := newRouteFixture(t, trialFunc(func(ctx context.Context, got runner.TrialRequest) (runner.TrialResult, error) {
 		called = true
 		if _, ok := ctx.Deadline(); ok || !reflect.DeepEqual(got, want) {
 			t.Fatalf("unexpected trial context or request: %#v", got)
@@ -225,11 +248,24 @@ func TestTrialWireContract(t *testing.T) {
 			OK: true, Logs: []string{"started"}, XML: "<rss/>", ElapsedMS: 456,
 			Feed: &rss.Channel{Title: "Channel", Link: "link", Description: "channel description", Items: []rss.Item{{GUID: "guid", Title: "Item", Link: "item link", Description: "item description", PubDate: 0}}},
 		}, nil
-	})
-	rec := f.request(t, "POST", "/api/trial", `{"script_id":"script","code":"return {}","subscription_ids":["one","two"]}`, http.StatusOK)
+	}))
+	rec := f.request(t, "POST", "/api/trial", `{"script_id":"script","code":"return {}","feed_ids":["one","two"],"timeout_sec":90,"memory_mib":64}`, http.StatusOK)
 	assertJSON(t, rec, `{"ok":true,"error":"","logs":["started"],"xml":"<rss/>","elapsed_ms":456,"feed":{"title":"Channel","link":"link","description":"channel description","items":[{"guid":"guid","title":"Item","link":"item link","description":"item description","pub_date":0}]}}`)
 	if !called {
 		t.Fatal("trial runner was never called")
+	}
+}
+
+func TestTrialValidation(t *testing.T) {
+	f := newRouteFixture(t, nil)
+	for _, test := range []struct{ name, body, want string }{
+		{"timeout", `{"code":"return {}","feed_ids":[],"timeout_sec":29}`, `{"error":{"code":"validation","field":"timeout_sec","message":"must be at least 30 seconds"}}`},
+		{"memory", `{"code":"return {}","feed_ids":[],"memory_mib":1025}`, `{"error":{"code":"validation","field":"memory_mib","message":"must be at most 1024 MiB"}}`},
+		{"feed", `{"code":"return {}","feed_ids":["unknown"]}`, `{"error":{"code":"validation","field":"feed_ids","message":"unknown feed \"unknown\""}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			assertJSON(t, f.request(t, "POST", "/api/trial", test.body, http.StatusBadRequest), test.want)
+		})
 	}
 }
 
@@ -237,7 +273,12 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 	f := newRouteFixture(t, nil)
 	prefs := f.request(t, "GET", "/api/settings", "", http.StatusOK)
 	assertJSON(t, prefs, defaultSettingsJSON)
-	changed := strings.Replace(prefs.Body.String(), `"concurrency":2`, `"concurrency":3`, 1)
+	changed := strings.NewReplacer(
+		`"concurrency":2`, `"concurrency":3`,
+		`"default_timeout_sec":600`, `"default_timeout_sec":90`,
+		`"default_memory_mib":128`, `"default_memory_mib":64`,
+		`"default_cache_mib":100`, `"default_cache_mib":20`,
+	).Replace(defaultSettingsJSON)
 	updated := f.request(t, "PUT", "/api/settings", changed, http.StatusOK)
 	assertJSON(t, updated, changed)
 	assertJSON(t, f.request(t, "GET", "/api/settings", "", http.StatusOK), changed)
@@ -250,7 +291,10 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 	}
 }
 
-const defaultSettingsJSON = `{"concurrency":2,"min_interval_min":15,"default_interval_min":60,"default_max_items":20,"run_deadline_sec":600,"max_input_bytes":33554432,"max_output_bytes":8388608,"user_agent":"Moonfeed/test","fetch_timeout_sec":30,"max_body_bytes":5242880,"cache_max_entry_bytes":1048576,"cache_max_entries":10000,"cache_max_total_bytes":104857600,"browserless_endpoint":"","browserless_token":"","llm_base_url":"","llm_api_key":"","llm_model":"","llm_timeout_sec":120,"llm_default_max_tokens":1024,"llm_max_tokens_cap":8192,"llm_daily_token_limit":0}`
+const defaultSettingsJSON = `{"concurrency":2,"default_interval_min":60,"default_max_items":20,` +
+	`"default_timeout_sec":600,"default_memory_mib":128,"default_cache_mib":100,"user_agent":"Moonfeed/test",` +
+	`"browserless_endpoint":"","browserless_token":"","llm_base_url":"","llm_api_key":"","llm_model":"",` +
+	`"llm_timeout_sec":120,"llm_daily_token_limit":0}`
 
 func TestSettingsMaskAndKeepSecrets(t *testing.T) {
 	for _, field := range []string{"browserless_token", "llm_api_key"} {

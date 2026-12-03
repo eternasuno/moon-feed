@@ -54,6 +54,7 @@ func TestRunsAreRecordedInHistory(t *testing.T) {
 	failed.RunID, failed.StartedAt = r.NewID(), fake.Now().UnixMilli()
 	failed.Code = `ctx.log("before") error("broken", 0)`
 	fake.Advance(time.Second)
+	claimJob(t, r, failed)
 	run(t, r, failed)
 
 	finished := fake.Now().UnixMilli()
@@ -71,6 +72,7 @@ func TestHistoryKeepsTheNewestRuns(t *testing.T) {
 	var newest []string
 	for range runner.HistorySize + 2 {
 		claim.RunID, claim.StartedAt = r.NewID(), fake.Now().UnixMilli()
+		claimJob(t, r, claim)
 		run(t, r, claim)
 		newest = append([]string{claim.RunID}, newest...)
 		fake.Advance(time.Minute)

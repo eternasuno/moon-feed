@@ -5,43 +5,29 @@ import type { Settings, SettingsUpdate } from '../src/api/types';
 import { deferred, makeSettings } from './fixtures';
 import { renderApp } from './render';
 
-test('prefills settings and previews the response size', async () => {
-  const { user } = renderApp('/settings');
-  const size = await screen.findByRole('spinbutton', {
-    name: 'Maximum response size',
-  });
+test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
+  renderApp('/settings');
+  expect(
+    await screen.findByRole('heading', { name: 'Scheduling and defaults' })
+  ).toBeVisible();
 
   const numberFields = [
-    ['Minimum run interval', 15],
     ['Default run interval', 60],
     ['Default maximum items', 20],
     ['Concurrent workers', 2],
-    ['Request timeout', 30],
-    ['Run deadline', 600],
-    ['Maximum input size', 33_554_432],
-    ['Maximum output size', 8_388_608],
-    ['Maximum cache entry size', 1_048_576],
-    ['Maximum cache entries', 10_000],
-    ['Maximum total cache size', 104_857_600],
+    ['Default run timeout', 600],
+    ['Default memory limit', 128],
+    ['Default cache limit', 100],
+    ['LLM request timeout', 120],
+    ['Daily token limit', 0],
   ] as const;
+  expect(screen.getAllByRole('spinbutton')).toHaveLength(numberFields.length);
   for (const [name, value] of numberFields) {
     expect(screen.getByRole('spinbutton', { name })).toHaveValue(value);
   }
 
   expect(screen.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/test'
-  );
-  expect(size).toHaveValue(5242880);
-  expect(size).toHaveAccessibleDescription(
-    'bytes 64 KiB–50 MiB. Currently 5 MiB.'
-  );
-
-  await user.clear(size);
-  await user.type(size, '65536');
-
-  expect(size).toHaveValue(65536);
-  expect(size).toHaveAccessibleDescription(
-    'bytes 64 KiB–50 MiB. Currently 64 KiB.'
   );
 });
 
@@ -139,7 +125,12 @@ test('clears a saved Browserless token', async () => {
 
 test('clears the field validation error after input', async () => {
   vi.mocked(updateSettings).mockRejectedValue(
-    new ApiError('validation', 'must be at least 15', 400, 'min_interval_min')
+    new ApiError(
+      'validation',
+      'must be at least 15',
+      400,
+      'default_interval_min'
+    )
   );
   const { user } = renderApp('/settings');
   await user.click(
@@ -147,16 +138,16 @@ test('clears the field validation error after input', async () => {
   );
 
   const message = 'Check the information you entered. must be at least 15';
-  const minimum = screen.getByRole('spinbutton', {
-    name: 'Minimum run interval',
+  const interval = screen.getByRole('spinbutton', {
+    name: 'Default run interval',
   });
   expect(await screen.findByText(message)).toBeVisible();
-  expect(minimum).toHaveAttribute('aria-invalid', 'true');
-  expect(minimum).toHaveAccessibleDescription(`min ${message}`);
+  expect(interval).toHaveAttribute('aria-invalid', 'true');
+  expect(interval).toHaveAccessibleDescription(`min ${message}`);
 
   await user.type(screen.getByRole('textbox', { name: 'User agent' }), '2');
 
-  expect(minimum).not.toHaveAttribute('aria-invalid');
+  expect(interval).not.toHaveAttribute('aria-invalid');
   expect(screen.queryByText(message)).not.toBeInTheDocument();
 });
 
@@ -190,7 +181,7 @@ test('disables the save button and fields while saving', async () => {
       ...screen.getAllByRole('spinbutton'),
       screen.getByRole('textbox', { name: 'User agent' }),
     ];
-    expect(fields).toHaveLength(17);
+    expect(fields).toHaveLength(9);
     for (const field of fields) {
       expect(field).toBeDisabled();
     }

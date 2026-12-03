@@ -24,7 +24,6 @@
   scripts.build.exec = "pnpm --dir web build && go build ./cmd/moonfeed";
   scripts.check.exec = "go tool golangci-lint run ./... && pnpm --dir web check";
   scripts.tests.exec = "go test -race -timeout=30s ./... && pnpm --dir web test";
-  scripts.lua-test.exec = "go test -race -timeout=30s -count=1 -v ./internal/luaprobe";
 
   profiles.e2e.module = {
     env = {

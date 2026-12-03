@@ -3,6 +3,7 @@ package llm
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,7 +38,6 @@ type responseFormat struct {
 type chatRequest struct {
 	Model          string          `json:"model"`
 	Messages       []message       `json:"messages"`
-	MaxTokens      int             `json:"max_tokens"`
 	ResponseFormat *responseFormat `json:"response_format,omitempty"`
 }
 
@@ -45,60 +45,58 @@ type chatResponse struct {
 	Choices []struct {
 		Message message `json:"message"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int64 `json:"prompt_tokens"`
-		CompletionTokens int64 `json:"completion_tokens"`
-	} `json:"usage"`
+	Usage *tokenCounts `json:"-"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
-// Chat returns the reply text and the tokens the API reported. Tokens may be
-// positive even when err is set, for example when the reply has no choices.
-func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, tokens int64, err error) {
+type tokenCounts struct {
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+}
+
+// Chat returns the reply and usage of a dispatched request, even when the reply fails.
+func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, usage model.LLMUsage, err error) {
 	cfg := c.Settings.Get()
-	body, err := chatBody(req, cfg)
-	if err != nil {
-		return "", 0, err
+	defer func() {
+		if err != nil {
+			text := err.Error()
+			if redacted := cfg.Redact(text); redacted != text {
+				err = errors.New(redacted)
+			}
+		}
+	}()
+
+	modelName := cmp.Or(req.Model, cfg.LLMModel)
+	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || modelName == "" {
+		return "", usage, errors.New("llm not configured")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.LLMTimeoutSec)*time.Second)
 	defer cancel()
 
-	res, err := c.post(ctx, body, cfg)
+	httpReq, err := newChatRequest(ctx, req, cfg, modelName)
 	if err != nil {
-		return "", 0, err
+		return "", usage, err
 	}
 
-	if res.Error != nil {
-		return "", 0, fmt.Errorf("llm error: %s", res.Error.Message)
+	res, err := c.post(httpReq)
+	usage.Model = modelName
+	if res.Usage != nil {
+		usage.InputTokens = &res.Usage.PromptTokens
+		usage.OutputTokens = &res.Usage.CompletionTokens
 	}
 
-	tokens = res.Usage.PromptTokens + res.Usage.CompletionTokens
-	if len(res.Choices) == 0 {
-		return "", tokens, errors.New("llm returned no choices")
+	if err != nil {
+		return "", usage, err
 	}
 
-	return res.Choices[0].Message.Content, tokens, nil
+	return res.Choices[0].Message.Content, usage, nil
 }
 
-func chatBody(req model.LLMRequest, cfg settings.Settings) ([]byte, error) {
-	modelName := req.Model
-	if modelName == "" {
-		modelName = cfg.LLMModel
-	}
-
-	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || modelName == "" {
-		return nil, errors.New("llm not configured")
-	}
-
-	maxTokens := cfg.LLMDefaultMaxTokens
-	if req.MaxTokens > 0 {
-		maxTokens = min(req.MaxTokens, cfg.LLMMaxTokensCap)
-	}
-
-	chat := chatRequest{Model: modelName, MaxTokens: maxTokens}
+func newChatRequest(ctx context.Context, req model.LLMRequest, cfg settings.Settings, modelName string) (*http.Request, error) {
+	chat := chatRequest{Model: modelName}
 	if req.System != "" {
 		chat.Messages = append(chat.Messages, message{Role: "system", Content: req.System})
 	}
@@ -108,18 +106,24 @@ func chatBody(req model.LLMRequest, cfg settings.Settings) ([]byte, error) {
 		chat.ResponseFormat = &responseFormat{Type: "json_object"}
 	}
 
-	return json.Marshal(chat)
-}
+	body, err := json.Marshal(chat)
+	if err != nil {
+		return nil, err
+	}
 
-func (c *Client) post(ctx context.Context, body []byte, cfg settings.Settings) (chatResponse, error) {
 	endpoint := strings.TrimRight(cfg.LLMBaseURL, "/") + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return chatResponse{}, errors.New("invalid llm base URL")
+		return nil, errors.New("invalid llm base URL")
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+cfg.LLMAPIKey)
+
+	return httpReq, nil
+}
+
+func (c *Client) post(httpReq *http.Request) (chatResponse, error) {
 	res, err := c.HTTP.Do(httpReq)
 	if err != nil {
 		var requestErr *url.Error
@@ -144,18 +148,34 @@ func (c *Client) post(ctx context.Context, body []byte, cfg settings.Settings) (
 }
 
 func decodeReply(status int, data []byte) (chatResponse, error) {
+	var reported struct {
+		Usage *tokenCounts `json:"usage"`
+	}
+	usageErr := json.Unmarshal(data, &reported)
 	var reply chatResponse
 	decodeErr := json.Unmarshal(data, &reply)
-	if status < 200 || status >= 300 {
-		if decodeErr == nil && reply.Error != nil && reply.Error.Message != "" {
-			return chatResponse{}, fmt.Errorf("llm returned HTTP %d: %s", status, reply.Error.Message)
-		}
-
-		return chatResponse{}, fmt.Errorf("llm returned HTTP %d", status)
+	if usageErr == nil {
+		reply.Usage = reported.Usage
 	}
 
-	if decodeErr != nil {
-		return chatResponse{}, errors.New("llm returned an invalid response")
+	if status < 200 || status >= 300 {
+		if decodeErr == nil && reply.Error != nil && reply.Error.Message != "" {
+			return reply, fmt.Errorf("llm returned HTTP %d: %s", status, reply.Error.Message)
+		}
+
+		return reply, fmt.Errorf("llm returned HTTP %d", status)
+	}
+
+	if decodeErr != nil || usageErr != nil {
+		return reply, errors.New("llm returned an invalid response")
+	}
+
+	if reply.Error != nil {
+		return reply, fmt.Errorf("llm error: %s", reply.Error.Message)
+	}
+
+	if len(reply.Choices) == 0 {
+		return reply, errors.New("llm returned no choices")
 	}
 
 	return reply, nil

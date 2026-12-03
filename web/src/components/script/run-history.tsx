@@ -5,7 +5,7 @@ import { formatDateTime } from '../../format';
 import { useI18n } from '../../i18n';
 import { withAbort } from '../../resources';
 import { AsyncBoundary } from '../feedback';
-import { ScriptStatus } from './script-header';
+import { RunStatus } from './script-header';
 import { ScriptLogs } from './script-trial';
 
 export const RunHistory = (props: { scriptId: string }) => {
@@ -61,7 +61,7 @@ const RunRow = (props: { scriptId: string; run: RunSummary }) => {
     <li class="rounded-box border border-base-300">
       <details onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary class="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm">
-          <ScriptStatus status={props.run.status} />
+          <RunStatus status={props.run.status} />
           <time datetime={new Date(props.run.started_at).toISOString()}>
             {formatDateTime(props.run.started_at, locale())}
           </time>

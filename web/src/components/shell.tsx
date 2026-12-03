@@ -115,7 +115,7 @@ const MobileHeader = () => {
 };
 
 const sectionOf = (pathname: string) => {
-  if (pathname === '/subscriptions') return 'subscriptions';
+  if (pathname === '/feeds') return 'feeds';
   if (pathname === '/settings') return 'settings';
 
   return 'home';
@@ -150,10 +150,10 @@ const Sidebar = (props: { class?: string; onNavigate: () => void }) => {
             onNavigate={props.onNavigate}
           />
           <NavLink
-            href="/subscriptions"
+            href="/feeds"
             icon="rss"
-            label={t('nav.subscriptions')}
-            active={section() === 'subscriptions'}
+            label={t('nav.feeds')}
+            active={section() === 'feeds'}
             onNavigate={props.onNavigate}
           />
           <NavLink

@@ -30,7 +30,7 @@ func (run *execution) luaFeeds(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	return c.PushingNext1(t.Runtime, luavalue.ToLua(value)), nil
 }
 
-func feedValue(feed model.Feed) map[string]any {
+func feedValue(feed model.FeedData) map[string]any {
 	items := make([]any, len(feed.Items))
 	for i, item := range feed.Items {
 		value := map[string]any{"id": item.ID}

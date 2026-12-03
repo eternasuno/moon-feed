@@ -51,12 +51,10 @@ type xmlGUID struct {
 	IsPermaLink bool   `xml:"isPermaLink,attr"`
 }
 
-// Render encodes the channel as RSS 2.0 within maxBytes, including the XML header.
-func Render(ch Channel, selfURL string, built time.Time, maxBytes int) ([]byte, error) {
-	output := &xmlOutput{maxBytes: maxBytes}
-	if _, err := output.Write([]byte(xml.Header)); err != nil {
-		return nil, err
-	}
+// Render encodes the channel as RSS 2.0, including the XML header.
+func Render(ch Channel, selfURL string, built time.Time) ([]byte, error) {
+	var output bytes.Buffer
+	output.WriteString(xml.Header)
 
 	doc := document{
 		Version: "2.0",
@@ -70,12 +68,12 @@ func Render(ch Channel, selfURL string, built time.Time, maxBytes int) ([]byte, 
 			Items:         renderItems(ch.Items),
 		},
 	}
-	encoder := xml.NewEncoder(output)
+	encoder := xml.NewEncoder(&output)
 	if err := encoder.Encode(doc); err != nil {
 		return nil, fmt.Errorf("encode RSS: %w", err)
 	}
 
-	return output.buffer.Bytes(), nil
+	return output.Bytes(), nil
 }
 
 func renderItems(items []Item) []xmlItem {
@@ -101,19 +99,6 @@ func cleanXML(text string) string {
 
 		return r
 	}, text)
-}
-
-type xmlOutput struct {
-	buffer   bytes.Buffer
-	maxBytes int
-}
-
-func (out *xmlOutput) Write(data []byte) (int, error) {
-	if len(data) > out.maxBytes-out.buffer.Len() {
-		return 0, fmt.Errorf("RSS output exceeds %d bytes", out.maxBytes)
-	}
-
-	return out.buffer.Write(data)
 }
 
 // ETag returns the lowercase hexadecimal SHA-256 digest of the rendered XML.

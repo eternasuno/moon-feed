@@ -22,7 +22,7 @@ func TestOpenCreatesStrictSchema(t *testing.T) {
 
 	defer rows.Close()
 	want := []string{
-		"cache_entries", "llm_usage", "outputs", "runs", "script_subscriptions", "scripts", "settings", "subscriptions",
+		"cache_entries", "feeds", "jobs", "llm_calls", "outputs", "runs", "script_feeds", "scripts", "settings",
 	}
 	var names []string
 	for rows.Next() {

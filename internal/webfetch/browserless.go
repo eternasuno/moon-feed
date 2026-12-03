@@ -48,7 +48,7 @@ func (c *Client) render(ctx context.Context, target *url.URL, req model.FetchReq
 		return model.FetchResponse{}, fmt.Errorf("browserless returned HTTP %d", res.StatusCode)
 	}
 
-	data, err := readBody(res.Body, cfg.MaxBodyBytes)
+	data, err := readBody(res.Body)
 	if err != nil {
 		return model.FetchResponse{}, err
 	}

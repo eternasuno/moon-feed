@@ -1,11 +1,14 @@
 import { expect, test, vi } from 'vitest';
 import { translateError } from '../src/i18n';
-import { makeSettings } from './fixtures';
+import { makeFeed, makeSettings } from './fixtures';
 
 const { ApiError, getSession, login, request, updateSettings } =
   await vi.importActual<typeof import('../src/api/client')>(
     '../src/api/client'
   );
+
+const feeds =
+  await vi.importActual<typeof import('../src/api/feeds')>('../src/api/feeds');
 
 const { getScriptDocs, trial } =
   await vi.importActual<typeof import('../src/api/scripts')>(
@@ -34,7 +37,7 @@ test('maps the server error envelope to an ApiError', async () => {
         error: {
           code: 'validation',
           message: 'Timeout must be positive',
-          field: 'fetch_timeout_sec',
+          field: 'default_timeout_sec',
         },
       },
       422
@@ -48,7 +51,7 @@ test('maps the server error envelope to an ApiError', async () => {
     code: 'validation',
     message: 'Timeout must be positive',
     status: 422,
-    field: 'fetch_timeout_sec',
+    field: 'default_timeout_sec',
   });
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
     '/api/settings',
@@ -220,8 +223,31 @@ test('reads a Markdown response as text', async () => {
   );
 });
 
+test('lists and updates feeds through the feeds API', async () => {
+  const feed = makeFeed({ id: 'feed/1', max_items: null });
+  const patch = { max_items: null };
+  const fetchMock = stubFetch()
+    .mockResolvedValueOnce(json([feed]))
+    .mockResolvedValueOnce(json(feed));
+
+  await expect(feeds.list()).resolves.toEqual([feed]);
+  await expect(feeds.update(feed.id, patch)).resolves.toEqual(feed);
+
+  expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/feeds', expect.anything());
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    2,
+    '/api/feeds/feed%2F1',
+    expect.objectContaining({ method: 'PATCH', body: JSON.stringify(patch) })
+  );
+});
+
 test('posts the trial wire payload and reads the trial envelope', async () => {
-  const input = { code: 'return nil', subscription_ids: ['subscription-1'] };
+  const input = {
+    code: 'return nil',
+    feed_ids: ['feed-1'],
+    timeout_sec: 90,
+    memory_mib: 64,
+  };
   const outcome = {
     ok: false,
     error: 'invalid return value',

@@ -14,11 +14,9 @@ func TestLoadInsertsDefaults(t *testing.T) {
 	db := openSettingsStore(t)
 	svc := loadSettings(t, db, ids.Sequence(), "1.2.3")
 	want := settings.Settings{
-		Concurrency: 2, MinIntervalMin: 15, DefaultIntervalMin: 60, DefaultMaxItems: 20,
-		RunDeadlineSec: 600, MaxInputBytes: 32 << 20, MaxOutputBytes: 8 << 20,
-		UserAgent: "Moonfeed/1.2.3", FetchTimeoutSec: 30, MaxBodyBytes: 5 << 20,
-		CacheMaxEntryBytes: 1 << 20, CacheMaxEntries: 10_000, CacheMaxTotalBytes: 100 << 20,
-		LLMTimeoutSec: 120, LLMDefaultMaxTokens: 1024, LLMMaxTokensCap: 8192,
+		Concurrency: 2, DefaultIntervalMin: 60, DefaultMaxItems: 20,
+		DefaultTimeoutSec: 600, DefaultMemoryMiB: 128, DefaultCacheMiB: 100,
+		UserAgent: "Moonfeed/1.2.3", LLMTimeoutSec: 120,
 	}
 	assertSettings(t, svc.Get(), want)
 	assertStoredSettings(t, readSettingsRows(t, db), want)
@@ -28,7 +26,7 @@ func TestLoadOverlaysStoredJSON(t *testing.T) {
 	db := openSettingsStore(t)
 	newID := ids.Sequence()
 	_, err := db.Write.ExecContext(t.Context(), `INSERT INTO settings (id, key, value) VALUES (?, ?, ?), (?, ?, ?)`,
-		newID(), "concurrency", "7", newID(), "fetch_timeout_sec", "42")
+		newID(), "concurrency", "7", newID(), "default_timeout_sec", "42")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +35,7 @@ func TestLoadOverlaysStoredJSON(t *testing.T) {
 	svc := loadSettings(t, db, newID, "current")
 	want := settings.Defaults("current")
 	want.Concurrency = 7
-	want.FetchTimeoutSec = 42
+	want.DefaultTimeoutSec = 42
 	assertSettings(t, svc.Get(), want)
 	after := readSettingsRows(t, db)
 	assertStoredSettings(t, after, want)
@@ -71,7 +69,7 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 	before := readSettingsRows(t, db)
 	want := svc.Get()
 	want.DefaultMaxItems = 100
-	want.FetchTimeoutSec = 90
+	want.DefaultTimeoutSec = 90
 	if err := svc.Save(t.Context(), want); err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +97,8 @@ func TestSaveRejectsInvalidSettings(t *testing.T) {
 	before := readSettingsRows(t, db)
 	want := svc.Get()
 	invalid := want
-	invalid.FetchTimeoutSec = 301
-	assertValidationField(t, svc.Save(t.Context(), invalid), "fetch_timeout_sec")
+	invalid.DefaultTimeoutSec = 3601
+	assertValidationField(t, svc.Save(t.Context(), invalid), "default_timeout_sec")
 	assertSettings(t, svc.Get(), want)
 	assertSameRows(t, readSettingsRows(t, db), before)
 }
@@ -118,7 +116,7 @@ func TestSaveKeepsSnapshotOnWriteFailure(t *testing.T) {
 	}
 
 	changed := want
-	changed.FetchTimeoutSec++
+	changed.DefaultTimeoutSec++
 	changed.UserAgent = "different"
 	if err := svc.Save(t.Context(), changed); err == nil {
 		t.Fatal("Save() succeeded despite the rejected update")

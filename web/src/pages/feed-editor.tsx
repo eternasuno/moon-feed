@@ -6,8 +6,8 @@ import {
   onSettled,
   Show,
 } from 'solid-js';
-import { create, update } from '../api/subscriptions';
-import type { Subscription, SubscriptionInput } from '../api/types';
+import { create, update } from '../api/feeds';
+import type { Feed, FeedInput } from '../api/types';
 import { ErrorAlert } from '../components/feedback';
 import {
   fieldError,
@@ -19,13 +19,13 @@ import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 
 type EditorProps = {
-  subscription?: Subscription;
+  feed?: Feed;
   defaultMaxItems: number;
   onClose: () => void;
   onSaved: () => void;
 };
 
-const readInput = (data: FormData): SubscriptionInput => {
+const readInput = (data: FormData): FeedInput => {
   const url = String(data.get('url')).trim();
   const name = String(data.get('name')).trim();
   const maxItems = data.get('max_items');
@@ -37,23 +37,23 @@ const readInput = (data: FormData): SubscriptionInput => {
   };
 };
 
-const useSaveSubscription = (props: EditorProps) => {
+const useSaveFeed = (props: EditorProps) => {
   const { t } = useI18n();
   const toast = useToast();
   const [pending, setPending] = createSignal(false, {
-    name: 'saving subscription',
+    name: 'saving feed',
   });
   const [error, setError] = createSignal<unknown>(null, {
-    name: 'save subscription error',
+    name: 'save feed error',
   });
   const controller = new AbortController();
   onCleanup(() => controller.abort());
-  const saveInput = async (input: SubscriptionInput) => {
-    const subscription = props.subscription;
+  const saveInput = async (input: FeedInput) => {
+    const feed = props.feed;
     setPending(true);
     setError(null);
-    const save = subscription
-      ? update(subscription.id, input, controller.signal)
+    const save = feed
+      ? update(feed.id, input, controller.signal)
       : create(input, controller.signal);
     try {
       await save;
@@ -68,7 +68,7 @@ const useSaveSubscription = (props: EditorProps) => {
     if (controller.signal.aborted) return;
 
     props.onClose();
-    toast.show(t('subscriptions.saved'));
+    toast.show(t('feeds.saved'));
     props.onSaved();
   };
 
@@ -82,12 +82,12 @@ const useSaveSubscription = (props: EditorProps) => {
   return { pending, error, clearError: () => setError(null), submit };
 };
 
-export const SubscriptionEditor = (props: EditorProps) => {
+export const FeedEditor = (props: EditorProps) => {
   const { t } = useI18n();
   const titleId = createUniqueId();
   let dialog: HTMLDialogElement | undefined;
   let form: HTMLFormElement | undefined;
-  const save = useSaveSubscription(props);
+  const save = useSaveFeed(props);
   onSettled(() => {
     dialog?.showModal();
 
@@ -111,13 +111,13 @@ export const SubscriptionEditor = (props: EditorProps) => {
         onInput={save.clearError}
       >
         <h2 id={titleId} class="text-lg font-semibold">
-          {t(props.subscription ? 'subscriptions.edit' : 'subscriptions.add')}
+          {t(props.feed ? 'feeds.edit' : 'feeds.add')}
         </h2>
         <Show when={formError(save.error(), form)}>
           {(error) => <ErrorAlert error={error()} />}
         </Show>
-        <SubscriptionFields
-          subscription={props.subscription}
+        <FeedFields
+          feed={props.feed}
           defaultMaxItems={props.defaultMaxItems}
           error={save.error()}
           pending={save.pending()}
@@ -136,7 +136,7 @@ export const SubscriptionEditor = (props: EditorProps) => {
             class="btn btn-primary"
             disabled={save.pending()}
           >
-            {t(save.pending() ? 'subscriptions.saving' : 'subscriptions.save')}
+            {t(save.pending() ? 'feeds.saving' : 'feeds.save')}
           </button>
         </div>
       </form>
@@ -144,8 +144,8 @@ export const SubscriptionEditor = (props: EditorProps) => {
   );
 };
 
-const SubscriptionFields = (props: {
-  subscription?: Subscription;
+const FeedFields = (props: {
+  feed?: Feed;
   defaultMaxItems: number;
   error: unknown;
   pending: boolean;
@@ -157,21 +157,21 @@ const SubscriptionFields = (props: {
       <TextField
         type="url"
         name="url"
-        label={t('subscriptions.url')}
-        value={props.subscription?.url ?? ''}
+        label={t('feeds.url')}
+        value={props.feed?.url ?? ''}
         error={fieldError(props.error, 'url')}
         required
       />
       <TextField
         name="name"
-        label={t('subscriptions.name')}
-        value={props.subscription?.name ?? ''}
+        label={t('feeds.name')}
+        value={props.feed?.name ?? ''}
         error={fieldError(props.error, 'name')}
       />
       <OverridableNumberField
         name="max_items"
-        label={t('subscriptions.maxItems')}
-        value={props.subscription?.max_items ?? null}
+        label={t('feeds.maxItems')}
+        value={props.feed?.max_items ?? null}
         global={props.defaultMaxItems}
         unit={t('settings.unit.items')}
         min={1}

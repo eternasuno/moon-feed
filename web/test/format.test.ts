@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { formatBytes, formatRelative, safeHttpUrl } from '../src/format';
+import { formatRelative, safeHttpUrl } from '../src/format';
 import { now } from './fixtures';
 
 const minute = 60_000;
@@ -27,15 +27,6 @@ test.each([
     expect(formatRelative(now + offset, now, 'en')).toBe(expected);
   }
 );
-
-test.each([
-  { bytes: 5_242_880, expected: '5 MiB' },
-  { bytes: 65_536, expected: '64 KiB' },
-  { bytes: 1_536, expected: '1.5 KiB' },
-  { bytes: 512, expected: '512 B' },
-])('formats $bytes bytes as "$expected"', ({ bytes, expected }) => {
-  expect(formatBytes(bytes)).toBe(expected);
-});
 
 test.each([
   { source: 'http://example.com/rss', url: 'http://example.com/rss' },

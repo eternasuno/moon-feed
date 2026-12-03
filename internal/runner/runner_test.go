@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -15,14 +16,16 @@ import (
 	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const valid = `return {title="result", link="https://example.test", description="", items={}}`
 
-type fetchFunc func(context.Context, model.Subscription) (model.Feed, error)
+type fetchFunc func(context.Context, model.Feed) (model.FeedData, error)
 
-func (f fetchFunc) Fetch(ctx context.Context, sub model.Subscription) (model.Feed, error) {
-	return f(ctx, sub)
+func (f fetchFunc) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	return f(ctx, feed)
 }
 
 func fixture(t *testing.T) (*runner.Runner, *clock.Fake, runner.Claim) {
@@ -41,16 +44,31 @@ func fixture(t *testing.T) (*runner.Runner, *clock.Fake, runner.Claim) {
 	}
 
 	r := &runner.Runner{DB: db, Clock: fake, NewID: newID, Settings: prefs, Gate: runner.NewGate(2), AppURL: "https://moon.test"}
-	r.Cache = &cache.Store{DB: db, Clock: fake, NewID: newID, Settings: prefs}
-	claim := runner.Claim{ScriptID: newID(), RunID: newID(), Code: valid}
+	r.Cache = &cache.Store{DB: db, Clock: fake, NewID: newID}
 	now := fake.Now().UnixMilli()
+	cfg := prefs.Get()
+	claim := runner.Claim{ScriptID: newID(), RunID: newID(), Code: valid, StartedAt: now,
+		Limits: runner.Limits{Timeout: time.Duration(cfg.DefaultTimeoutSec) * time.Second, MemoryBytes: uint64(settings.MiB(cfg.DefaultMemoryMiB)), CacheBytes: settings.MiB(cfg.DefaultCacheMiB)}}
 	if _, err := db.Write.ExecContext(t.Context(), `INSERT INTO scripts
-		(id, name, code, interval_min, last_started_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		claim.ScriptID, "script", valid, 60, now, now, now); err != nil {
+		(id, name, code, status, interval_min, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?, ?)`,
+		claim.ScriptID, "script", valid, 60, now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.Write.ExecContext(t.Context(), `INSERT INTO jobs
+  (id, script_id, state, run_id, started_at) VALUES (?, ?, 'running', ?, ?)`, newID(), claim.ScriptID, claim.RunID, now); err != nil {
 		t.Fatal(err)
 	}
 
 	return r, fake, claim
+}
+
+func claimJob(t *testing.T, r *runner.Runner, claim runner.Claim) {
+	t.Helper()
+	if _, err := r.DB.Write.ExecContext(t.Context(), `UPDATE jobs SET state = 'running', run_id = ?, started_at = ?, next_run_at = NULL WHERE script_id = ?`,
+		claim.RunID, claim.StartedAt, claim.ScriptID); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func run(t *testing.T, r *runner.Runner, claim runner.Claim) {
@@ -74,9 +92,10 @@ func output(t *testing.T, r *runner.Runner, id string) string {
 	return xml
 }
 
-func state(t *testing.T, r *runner.Runner, id string) (status, reason, logs string, finished, next int64) {
+func state(t *testing.T, r *runner.Runner, id string) (status, reason, logs string, finished int64, next sql.NullInt64) {
 	t.Helper()
-	err := r.DB.Read.QueryRowContext(t.Context(), `SELECT last_status, last_error, last_logs, last_finished_at, next_run_at FROM scripts WHERE id = ?`, id).
+	err := r.DB.Read.QueryRowContext(t.Context(), `SELECT runs.status, runs.error, runs.logs, runs.finished_at, jobs.next_run_at
+  FROM jobs JOIN runs ON runs.script_id = jobs.script_id WHERE jobs.script_id = ? ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1`, id).
 		Scan(&status, &reason, &logs, &finished, &next)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +106,7 @@ func state(t *testing.T, r *runner.Runner, id string) (status, reason, logs stri
 
 func seedCache(t *testing.T, r *runner.Runner, id, key string) {
 	t.Helper()
-	stored, err := r.Cache.Insert(t.Context(), id, r.NewID(), key, []byte(`"stored"`))
+	stored, err := r.Cache.Insert(t.Context(), id, r.NewID(), key, []byte(`"stored"`), settings.MiB(1))
 	if err != nil || !stored {
 		t.Fatalf("seed cache %s: stored=%v, err=%v", key, stored, err)
 	}
@@ -105,7 +124,7 @@ func TestRunPublishesAndSweepsOnlyUntouchedCache(t *testing.T) {
 	r, fake, claim := fixture(t)
 	seedCache(t, r, claim.ScriptID, "keep")
 	seedCache(t, r, claim.ScriptID, "sweep")
-	claim.Subscriptions = []model.Subscription{{Name: "unused"}}
+	claim.Feeds = []model.Feed{{Name: "unused"}}
 	claim.Code = `local v = ctx.cache("keep", function() error("expected hit") end)
 		ctx.log(v)
 		ctx.cache("new", function() return false end)
@@ -118,8 +137,8 @@ func TestRunPublishesAndSweepsOnlyUntouchedCache(t *testing.T) {
 	}
 
 	status, reason, logs, finished, next := state(t, r, claim.ScriptID)
-	if status != "succeeded" || reason != "" || logs != `["stored"]` || finished != fake.Now().UnixMilli() || next != fake.Now().Add(time.Hour).UnixMilli() {
-		t.Fatalf("status=%s error=%s logs=%s finish=%d next=%d", status, reason, logs, finished, next)
+	if status != "succeeded" || reason != "" || logs != `["stored"]` || finished != fake.Now().UnixMilli() || !next.Valid || next.Int64 != fake.Now().Add(time.Hour).UnixMilli() {
+		t.Fatalf("status=%s error=%s logs=%s finish=%d next=%v", status, reason, logs, finished, next)
 	}
 
 	assertCache(t, r, claim.ScriptID, "keep", `"stored"`)
@@ -133,27 +152,28 @@ func TestFailedRunKeepsOutputAndCacheWrites(t *testing.T) {
 	previous := output(t, r, claim.ScriptID)
 	seedCache(t, r, claim.ScriptID, "old")
 	claim.RunID = r.NewID()
+	claimJob(t, r, claim)
 	started, stopped := make(chan struct{}), make(chan struct{})
-	r.Fetcher = fetchFunc(func(ctx context.Context, sub model.Subscription) (model.Feed, error) {
-		if sub.Name == "blocked" {
+	r.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+		if feed.Name == "blocked" {
 			close(started)
 			<-ctx.Done()
 			close(stopped)
 
-			return model.Feed{}, ctx.Err()
+			return model.FeedData{}, ctx.Err()
 		}
 
 		<-started
 
-		return model.Feed{}, errors.New("subscription failing: upstream unavailable")
+		return model.FeedData{}, errors.New("feed failing: upstream unavailable")
 	})
-	claim.Subscriptions = []model.Subscription{{Name: "blocked"}, {Name: "failing"}}
+	claim.Feeds = []model.Feed{{Name: "blocked"}, {Name: "failing"}}
 	claim.Code = `ctx.cache("new", function() return 42 end); ctx.log("before"); ctx.feeds(); ` + strings.Replace(valid, `"result"`, `"replacement"`, 1)
 	run(t, r, claim)
 	<-stopped
 
 	status, reason, logs, _, _ := state(t, r, claim.ScriptID)
-	if status != "failed" || !strings.Contains(reason, "subscription failing: upstream unavailable") || logs != `["before"]` {
+	if status != "failed" || !strings.Contains(reason, "feed failing: upstream unavailable") || logs != `["before"]` {
 		t.Fatalf("status=%s error=%s logs=%s", status, reason, logs)
 	}
 
@@ -165,6 +185,101 @@ func TestFailedRunKeepsOutputAndCacheWrites(t *testing.T) {
 	assertCache(t, r, claim.ScriptID, "new", "42")
 }
 
+func TestRunSQLiteTooBigKeepsPreviousOutputAndReschedules(t *testing.T) {
+	r, fake, claim := fixture(t)
+	run(t, r, claim)
+	previous := output(t, r, claim.ScriptID)
+	seedCache(t, r, claim.ScriptID, "old")
+	lastSuccess := fake.Now().UnixMilli()
+	fake.Advance(time.Minute)
+	claim.RunID, claim.StartedAt = r.NewID(), fake.Now().UnixMilli()
+	claim.Code = `ctx.log("before publish"); return {title="replacement", link="", description=string.rep("x", 2048), items={}}`
+	claimJob(t, r, claim)
+
+	// The writer has one connection. Return it to the pool with the lower limit.
+	conn, err := r.DB.Write.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, limitErr := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_LENGTH, 1024)
+	if closeErr := conn.Close(); limitErr != nil || closeErr != nil {
+		t.Fatalf("set SQLite length limit: %v, close connection: %v", limitErr, closeErr)
+	}
+
+	run(t, r, claim)
+	status, reason, logs, finished, next := state(t, r, claim.ScriptID)
+	if status != "failed" || reason != "rendered RSS is too large to store" || logs != `["before publish"]` || !next.Valid || next.Int64 != finished+time.Hour.Milliseconds() {
+		t.Fatalf("status=%q error=%q logs=%s finished=%d next=%v", status, reason, logs, finished, next)
+	}
+
+	var job string
+	var success int64
+	err = r.DB.Read.QueryRowContext(t.Context(), `SELECT state, last_success_at FROM jobs WHERE script_id = ?`, claim.ScriptID).Scan(&job, &success)
+	if err != nil || job != "idle" || success != lastSuccess {
+		t.Fatalf("job=%q last success=%d, want idle at %d, error=%v", job, success, lastSuccess, err)
+	}
+
+	if got := output(t, r, claim.ScriptID); got != previous {
+		t.Fatalf("output changed to %s", got)
+	}
+
+	assertCache(t, r, claim.ScriptID, "old", `"stored"`)
+}
+
+func TestRunBoundsCombinedFeedData(t *testing.T) {
+	for _, tc := range []struct {
+		memoryMiB int
+		status    string
+	}{
+		{1, "failed"},
+		{2, "succeeded"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			r, _, claim := fixture(t)
+			claim.Limits.MemoryBytes = uint64(settings.MiB(tc.memoryMiB))
+			claim.Feeds = []model.Feed{{ID: "first"}, {ID: "second"}}
+			claim.Code = `assert(#ctx.feeds() == 2); ` + valid
+			text := strings.Repeat("é", 300*1024)
+			r.Fetcher = fetchFunc(func(_ context.Context, feed model.Feed) (model.FeedData, error) {
+				return model.FeedData{ID: feed.ID, Items: []model.Item{{Content: &text}}}, nil
+			})
+
+			run(t, r, claim)
+			status, reason, _, _, _ := state(t, r, claim.ScriptID)
+			if status != tc.status || (tc.status == "failed" && !strings.Contains(reason, "feed data exceeds the memory limit (1 MiB)")) {
+				t.Fatalf("status=%q, error=%q, want %s", status, reason, tc.status)
+			}
+		})
+	}
+}
+
+func TestRunBoundsCacheHitByClaimMemory(t *testing.T) {
+	r, _, claim := fixture(t)
+	data := []byte(`"` + strings.Repeat("x", 1024*1024) + `"`)
+	stored, err := r.Cache.Insert(t.Context(), claim.ScriptID, r.NewID(), "cached", data, int64(len(data)))
+	if err != nil || !stored {
+		t.Fatalf("seed cache: stored=%v, err=%v", stored, err)
+	}
+
+	claim.Code = `local value = ctx.cache("cached", function() error("cache miss") end); assert(#value == 1024 * 1024); ` + valid
+	claim.Limits.MemoryBytes = uint64(settings.MiB(1))
+	run(t, r, claim)
+	status, reason, _, _, _ := state(t, r, claim.ScriptID)
+	if status != "failed" || !strings.Contains(reason, "cache entry for key exceeds the memory limit (1 MiB)") {
+		t.Fatalf("status=%q error=%q", status, reason)
+	}
+
+	claim.RunID = r.NewID()
+	claim.Limits.MemoryBytes = uint64(settings.MiB(2))
+	claimJob(t, r, claim)
+	run(t, r, claim)
+	status, reason, _, _, _ = state(t, r, claim.ScriptID)
+	if status != "succeeded" {
+		t.Fatalf("status=%q error=%q", status, reason)
+	}
+}
+
 func TestInvalidReturnReportsFieldPath(t *testing.T) {
 	r, _, claim := fixture(t)
 	claim.Code = `return {title="t",link="",description="",items={{guid="x",title="",link="",description="",pubDate="invalid"}}}`
@@ -173,4 +288,29 @@ func TestInvalidReturnReportsFieldPath(t *testing.T) {
 	if status != "failed" || !strings.Contains(reason, "items[1].pubDate") {
 		t.Fatalf("status=%s error=%s", status, reason)
 	}
+}
+
+func TestRunAppliesClaimMemoryLimit(t *testing.T) {
+	r, _, claim := fixture(t)
+	claim.Limits.MemoryBytes = uint64(settings.MiB(settings.MinMemoryMiB))
+	claim.Code = `local large = string.rep("x", 20 * 1024 * 1024); ctx.log(#large); ` + valid
+	run(t, r, claim)
+	status, reason, _, _, _ := state(t, r, claim.ScriptID)
+	if status != "failed" || !strings.Contains(reason, "memory limit exceeded") {
+		t.Fatalf("status=%s error=%s", status, reason)
+	}
+}
+
+func TestRunPassesClaimCacheLimit(t *testing.T) {
+	r, _, claim := fixture(t)
+	claim.Limits.CacheBytes = settings.MiB(settings.MinCacheMiB)
+	claim.Code = `for _, key in ipairs({"first", "second"}) do ctx.cache(key, function() return string.rep("x", 600 * 1024) end) end; ` + valid
+	run(t, r, claim)
+	status, reason, _, _, _ := state(t, r, claim.ScriptID)
+	if status != "succeeded" {
+		t.Fatalf("status=%s error=%s", status, reason)
+	}
+
+	assertCache(t, r, claim.ScriptID, "first", `"`+strings.Repeat("x", 600*1024)+`"`)
+	assertCache(t, r, claim.ScriptID, "second", "")
 }

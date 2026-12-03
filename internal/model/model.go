@@ -1,22 +1,22 @@
-// Package model defines subscriptions, the feed data supplied to scripts and ctx.fetch messages.
+// Package model defines feeds, the feed data supplied to scripts, and ctx.fetch and ctx.llm messages.
 package model
 
 import "time"
 
-// Subscription describes an upstream feed and its effective item limit (the global default when unset).
-type Subscription struct {
+// Feed describes a configured upstream feed and its effective item limit (the global default when unset).
+type Feed struct {
 	ID, Name, URL string
 	MaxItems      int
 }
 
-// Feed contains fetched data. ID and URL come from the subscription.
-type Feed struct {
+// FeedData contains fetched data. ID and URL come from the feed.
+type FeedData struct {
 	ID, URL                  string
 	Title, Link, Description *string
 	Items                    []Item
 }
 
-// FetchRequest is a validated ctx.fetch call. A zero Timeout uses the fetch timeout setting.
+// FetchRequest is a validated ctx.fetch call. A zero Timeout uses the default fetch timeout.
 type FetchRequest struct {
 	URL, Method string
 	Headers     map[string]string
@@ -33,11 +33,17 @@ type FetchResponse struct {
 	URL     string
 }
 
-// LLMRequest is a validated ctx.llm call. Empty Model and zero MaxTokens use the settings defaults.
+// LLMRequest is a validated ctx.llm call. An empty Model uses the configured default model.
 type LLMRequest struct {
 	Prompt, System, Model string
-	MaxTokens             int
 	JSON                  bool
+}
+
+// LLMUsage describes one dispatched LLM request: the effective model and the token counts the API
+// reported. Token counts are nil when the API reported no usage.
+type LLMUsage struct {
+	Model                     string
+	InputTokens, OutputTokens *int64
 }
 
 // Item has a fingerprint ID and an optional publication time in UTC Unix milliseconds.

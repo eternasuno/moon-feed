@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createSubscription } from './records';
+import { createFeed } from './records';
 
 const trialCode = `local items = {}
 for _, feed in ipairs(ctx.feeds()) do
@@ -13,7 +13,7 @@ for _, feed in ipairs(ctx.feeds()) do
     }
   end
 end
-return {title = '合并订阅', link = '${fixtureURL}', description = '', items = items}`;
+return {title = '合并订阅源', link = '${fixtureURL}', description = '', items = items}`;
 
 const invalidReturn = `
 return {
@@ -37,10 +37,10 @@ const enterCode = async (page: Page, code: string) => {
 test('Trial-run a draft', async ({ page, request }) => {
   const rss = `新闻 ${randomUUID()}`;
   const atom = `期刊 ${randomUUID()}`;
-  await createSubscription(request, rss, 'rss.xml');
-  await createSubscription(request, atom, 'atom.xml');
+  await createFeed(request, rss, 'rss.xml');
+  await createFeed(request, atom, 'atom.xml');
 
-  const name = `合并订阅 ${randomUUID()}`;
+  const name = `合并订阅源 ${randomUUID()}`;
   await openNewScript(page, name);
   await page.getByRole('checkbox', { name: rss, exact: true }).check();
   await page.getByRole('checkbox', { name: atom, exact: true }).check();
@@ -72,6 +72,32 @@ test('Trial-run a draft', async ({ page, request }) => {
   await expect(
     page.getByText('草稿 新闻 RSS 1\n草稿 期刊 Atom 1', { exact: true })
   ).toBeVisible();
+});
+
+test('Pause and resume a saved script', async ({ page }) => {
+  const name = `暂停与恢复 ${randomUUID()}`;
+  await openNewScript(page, name);
+  await enterCode(page, trialCode);
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+
+  const pause = page.getByRole('button', { name: '暂停脚本', exact: true });
+  const resume = page.getByRole('button', { name: '恢复脚本', exact: true });
+  const paused = page.getByText('已暂停', { exact: true });
+
+  await pause.click();
+  await expect(paused).toBeVisible();
+  await page.reload();
+  await expect(resume).toBeVisible();
+  await expect(paused).toBeVisible();
+
+  await resume.click();
+  await expect(pause).toBeVisible();
+  await expect(paused).toHaveCount(0);
+  await page.reload();
+  await expect(pause).toBeVisible();
+  await expect(paused).toHaveCount(0);
 });
 
 test('An invalid return value fails the whole run', async ({ page }) => {

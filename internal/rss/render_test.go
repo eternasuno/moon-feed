@@ -37,7 +37,7 @@ func TestRenderRSS(t *testing.T) {
 	}
 	selfURL := "https://example.com/rss/id.xml?x=1&y=2"
 	built := time.Date(2026, 12, 2, 4, 0, 0, 0, time.FixedZone("UTC+1", 3600))
-	body, err := rss.Render(ch, selfURL, built, 4096)
+	body, err := rss.Render(ch, selfURL, built)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,25 +95,6 @@ func assertRenderedItems(t *testing.T, items []renderedItem) {
 
 	if items[1].GUID.Value != "two" {
 		t.Errorf("second item guid = %q, want two", items[1].GUID.Value)
-	}
-}
-
-func TestRenderSizeLimit(t *testing.T) {
-	ch := rss.Channel{Title: "Feed", Description: "café & tea"}
-	body, err := rss.Render(ch, "", time.Time{}, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	exact, err := rss.Render(ch, "", time.Time{}, len(body))
-	if err != nil || string(exact) != string(body) {
-		t.Fatalf("Render at exactly %d bytes = (%q, %v)", len(body), exact, err)
-	}
-
-	limit := len(body) - 1
-	tooLarge, err := rss.Render(ch, "", time.Time{}, limit)
-	if err == nil || tooLarge != nil {
-		t.Fatalf("Render at %d bytes = (%q, %v), want error and no XML", limit, tooLarge, err)
 	}
 }
 

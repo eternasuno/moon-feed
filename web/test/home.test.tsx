@@ -2,14 +2,17 @@ import { screen, within } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
 import { list, stats } from '../src/api/scripts';
-import { makeScript, makeStats, now } from './fixtures';
+import { makeRun, makeScript, makeStats, now } from './fixtures';
 import { renderApp } from './render';
 
 const failed = makeScript({
   id: 'broken',
   name: 'Broken script',
-  status: 'failed',
-  last_error: 'upstream timeout',
+  last_run: makeRun({
+    status: 'failed',
+    error: 'upstream timeout',
+    item_count: null,
+  }),
   last_success_at: null,
   output_url: '/rss/broken.xml',
 });
@@ -17,14 +20,31 @@ const failed = makeScript({
 const running = makeScript({
   id: 'running',
   name: 'Live headlines',
-  status: 'running',
+  status: 'paused',
+  state: 'running',
+  started_at: now,
+  next_run_at: null,
 });
+
+const expectCounts = (statsPanel: ReturnType<typeof within>) => {
+  for (const [label, count] of [
+    ['Total scripts', 3],
+    ['Succeeded last run', 2],
+    ['Paused scripts', 1],
+    ['Feeds', 2],
+    ['Running now', 1],
+  ] as const) {
+    expect(statsPanel.getByText(label).parentElement).toHaveTextContent(
+      String(count)
+    );
+  }
+};
 
 test('shows run counts and toggles the failed script filter', async () => {
   vi.mocked(list).mockResolvedValue([makeScript(), failed, running]);
   vi.mocked(stats).mockResolvedValue({
-    scripts: { total: 3, succeeded: 1, failed: 1 },
-    subscriptions: 2,
+    scripts: { total: 3, active: 2, paused: 1, succeeded: 2, failed: 1 },
+    feeds: 2,
     running: 1,
     llm: { tokens_today: 0, daily_limit: 0 },
   });
@@ -32,16 +52,7 @@ test('shows run counts and toggles the failed script filter', async () => {
   const statsPanel = within(
     await screen.findByRole('region', { name: 'Run statistics' })
   );
-  for (const [label, count] of [
-    ['Total scripts', 3],
-    ['Succeeded last run', 1],
-    ['Subscriptions', 2],
-    ['Running now', 1],
-  ] as const) {
-    expect(statsPanel.getByText(label).parentElement).toHaveTextContent(
-      String(count)
-    );
-  }
+  expectCounts(statsPanel);
   const filter = statsPanel.getByRole('button', { name: 'Failed last run 1' });
   const scripts = within(screen.getByRole('list', { name: 'Scripts' }));
   expect(scripts.getAllByRole('listitem')).toHaveLength(3);
@@ -96,4 +107,22 @@ test.each([
   const label = await screen.findByText('LLM tokens today');
 
   expect(label.parentElement).toHaveTextContent(text);
+});
+
+test('shows both running and paused badges and falls back to never run', async () => {
+  const never = makeScript({
+    id: 'never',
+    name: 'New headlines',
+    last_run: null,
+    last_success_at: null,
+  });
+  vi.mocked(list).mockResolvedValue([running, never]);
+  renderApp('/');
+
+  const runningLink = await screen.findByRole('link', { name: running.name });
+  expect(runningLink.closest('li')).toHaveTextContent('Running');
+  expect(runningLink.closest('li')).toHaveTextContent('Paused');
+  expect(runningLink.closest('li')).not.toHaveTextContent('Succeeded');
+  const neverLink = screen.getByRole('link', { name: never.name });
+  expect(neverLink.closest('li')).toHaveTextContent('Never run');
 });

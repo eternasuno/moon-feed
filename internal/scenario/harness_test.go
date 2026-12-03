@@ -17,6 +17,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/config"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
 	"github.com/eternasuno/moon-feed/internal/ids"
+	"github.com/eternasuno/moon-feed/internal/llm"
 	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
@@ -30,7 +31,7 @@ import (
 const (
 	origin       = "https://moonfeed.test"
 	scriptsPath  = "/api/scripts"
-	subsPath     = "/api/subscriptions"
+	feedsPath    = "/api/feeds"
 	pollInterval = 5 * time.Minute
 )
 
@@ -88,21 +89,22 @@ func newFixture(t *testing.T) *fixture {
 	client.Transport = transport
 	fetcher := &upstream.Fetcher{Client: client, Settings: prefs}
 	service := &catalog.Service{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: fetcher}
-	caches := &cache.Store{DB: db, Settings: prefs, NewID: newID, Clock: c.Fake}
+	caches := &cache.Store{DB: db, NewID: newID, Clock: c.Fake}
+	usage := &llm.Usage{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs}
 	logger := slog.New(slog.DiscardHandler)
 	gate := runner.NewGate(prefs.Get().Concurrency)
 	runs := &runner.Runner{
 		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Fetcher: fetcher,
-		Cache: caches, Gate: gate, AppURL: origin,
+		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, AppURL: origin,
 	}
-	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate}
+	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate, LLMCalls: usage}
 	if err := schedule.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
 	handler := httpapi.New(httpapi.Deps{
 		Config: config.Config{AppURL: &url.URL{Scheme: "https", Host: "moonfeed.test"}, Password: "fixture", SessionSecret: []byte("fixture session secret")},
-		Clock:  c.Fake, Subscriptions: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
+		Clock:  c.Fake, Feeds: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
 	})
 	f := &fixture{db: db, clock: c, transport: transport, cache: caches, prefs: prefs, scheduler: schedule, api: handler}
 	login := f.request(t, http.MethodPost, "/api/login", map[string]string{"password": "fixture"}, http.StatusNoContent)
@@ -158,9 +160,9 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return result
 }
 
-func (f *fixture) createScript(t *testing.T, name, code string, subscriptions ...string) string {
+func (f *fixture) createScript(t *testing.T, name, code string, feedIDs ...string) string {
 	t.Helper()
-	input := catalog.ScriptInput{Name: name, Code: code, SubscriptionIDs: subscriptions}
+	input := catalog.ScriptInput{Name: name, Code: code, FeedIDs: feedIDs}
 	rec := f.request(t, http.MethodPost, scriptsPath, input, http.StatusCreated)
 
 	return decode[catalog.ScriptDetail](t, rec).ID
@@ -177,11 +179,11 @@ func (f *fixture) patchScript(t *testing.T, id string, patch catalog.ScriptPatch
 	f.request(t, http.MethodPatch, scriptsPath+"/"+id, patch, http.StatusOK)
 }
 
-func (f *fixture) subscribe(t *testing.T, name, address string, maxItems *int) catalog.Subscription {
+func (f *fixture) createFeed(t *testing.T, name, address string, maxItems *int) catalog.Feed {
 	t.Helper()
-	input := catalog.SubscriptionInput{Name: name, URL: address, MaxItems: maxItems}
+	input := catalog.FeedInput{Name: name, URL: address, MaxItems: maxItems}
 
-	return decode[catalog.Subscription](t, f.request(t, http.MethodPost, subsPath, input, http.StatusCreated))
+	return decode[catalog.Feed](t, f.request(t, http.MethodPost, feedsPath, input, http.StatusCreated))
 }
 
 func (f *fixture) output(t *testing.T, id string, status int) *httptest.ResponseRecorder {
@@ -257,7 +259,7 @@ func (f *fixture) runDue(t *testing.T) {
 func (f *fixture) nextRun(t *testing.T, id string) *int64 {
 	t.Helper()
 	var next *int64
-	err := f.db.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM scripts WHERE id = ?`, id).Scan(&next)
+	err := f.db.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM jobs WHERE script_id = ?`, id).Scan(&next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +269,13 @@ func (f *fixture) nextRun(t *testing.T, id string) *int64 {
 
 func (f *fixture) assertDueAt(t *testing.T, id string, at time.Time) {
 	t.Helper()
-	if next := f.nextRun(t, id); next == nil || *next != at.UnixMilli() {
-		t.Fatalf("next run = %v, want %s", next, at)
+	next := f.nextRun(t, id)
+	if next == nil {
+		t.Fatalf("no next run, want %s", at)
+	}
+
+	if got := time.UnixMilli(*next); !got.Equal(at) {
+		t.Fatalf("next run = %s, want %s", got, at)
 	}
 }
 
@@ -284,14 +291,14 @@ func (f *fixture) nextVersion(t *testing.T, id, code string) {
 	f.runDue(t)
 }
 
-func (f *fixture) assertFailure(t *testing.T, id string, fragments ...string) catalog.ScriptDetail {
+func (f *fixture) assertFailure(t *testing.T, id string, fragments ...string) *catalog.RunSummary {
 	t.Helper()
-	state := f.script(t, id)
-	if state.Status != "failed" {
-		t.Fatalf("script status = %q, want failed (error %q)", state.Status, state.LastError)
+	lastRun := f.script(t, id).LastRun
+	if lastRun == nil || lastRun.Status != "failed" {
+		t.Fatalf("last run = %+v, want failed", lastRun)
 	}
 
-	assertContains(t, state.LastError, fragments...)
+	assertContains(t, lastRun.Error, fragments...)
 
-	return state
+	return lastRun
 }

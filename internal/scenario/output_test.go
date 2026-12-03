@@ -143,20 +143,20 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 	f.transport.set(addedURL, upstreamResponse{body: emptyRSS})
 	twoItems := rssHeader + rssItem + `<item><title>Another</title></item>` + rssFooter
 	f.transport.set(alternateURL, upstreamResponse{body: twoItems})
-	sub := f.subscribe(t, "Edited", rssURL, new(1))
-	removed := f.subscribe(t, "Removed", removedURL, nil)
-	added := f.subscribe(t, "Added", addedURL, nil)
+	feed := f.createFeed(t, "Edited", rssURL, new(1))
+	removed := f.createFeed(t, "Removed", removedURL, nil)
+	added := f.createFeed(t, "Added", addedURL, nil)
 	oldCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 1 and f[2].id == %q); `, rssURL, removed.ID)
-	id := f.createScript(t, "P", oldCode+emptyChannel, sub.ID, removed.ID)
+	id := f.createScript(t, "P", oldCode+emptyChannel, feed.ID, removed.ID)
 	blocked := f.transport.block(rssURL, twoItems)
 	f.startScheduler(t)
 	<-blocked.entered
 	<-f.clock.ready
 
-	f.request(t, http.MethodPatch, subsPath+"/"+sub.ID, catalog.SubscriptionPatch{URL: new(alternateURL), MaxItems: catalog.Some(2)}, http.StatusOK)
+	f.request(t, http.MethodPatch, feedsPath+"/"+feed.ID, catalog.FeedPatch{URL: new(alternateURL), MaxItems: catalog.Some(2)}, http.StatusOK)
 	newCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 2 and f[2].id == %q); `, alternateURL, added.ID)
 	newCode += strings.Replace(emptyChannel, `"Empty"`, `"Reconfigured"`, 1)
-	f.patchScript(t, id, catalog.ScriptPatch{Code: &newCode, IntervalMin: catalog.Some(15), SubscriptionIDs: &[]string{sub.ID, added.ID}})
+	f.patchScript(t, id, catalog.ScriptPatch{Code: &newCode, IntervalMin: catalog.Some(15), FeedIDs: &[]string{feed.ID, added.ID}})
 	close(blocked.release)
 	f.drainRuns(t)
 	f.published(t, id, "Empty")
@@ -165,8 +165,8 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 	f.clock.Advance(15 * time.Minute)
 	<-f.clock.ready
 	f.drainRuns(t)
-	if state := f.script(t, id); state.Status != "succeeded" {
-		t.Fatalf("reconfigured script failed: %s", state.LastError)
+	if run := f.script(t, id).LastRun; run == nil || run.Status != "succeeded" {
+		t.Fatalf("reconfigured script did not succeed: %+v", run)
 	}
 
 	f.published(t, id, "Reconfigured")
@@ -175,9 +175,9 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 func TestReturnValueAndOutput_ScriptDeletedDuringARun(t *testing.T) {
 	f := newFixture(t)
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-	sub := f.subscribe(t, "S", rssURL, nil)
+	feed := f.createFeed(t, "S", rssURL, nil)
 	code := `ctx.feeds(); ctx.cache("after-delete", function() return "value" end); ` + emptyChannel
-	id := f.createScript(t, "P", code, sub.ID)
+	id := f.createScript(t, "P", code, feed.ID)
 	blocked := f.transport.block(rssURL, oneRSS)
 	f.startScheduler(t)
 	<-blocked.entered

@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -14,8 +15,6 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/luavalue"
 )
-
-const maxSelected = 1000
 
 var contentPolicy = bluemonday.UGCPolicy()
 
@@ -82,7 +81,7 @@ func nonEmpty(text string) *string {
 	return &text
 }
 
-func luaSelect(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
+func (run *execution) luaSelect(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	if err := c.CheckNArgs(2); err != nil {
 		return nil, err
 	}
@@ -94,17 +93,19 @@ func luaSelect(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	}
 
 	t.RequireCPU(1 + uint64(len(document))/16)
-	elements, err := selectElements(document, css)
+	elements, err := selectElements(run.ctx, t, document, css)
+	if ctxErr := run.ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+
 	if err != nil {
 		return failure(t, c, err), nil
 	}
 
-	chargeLuaValue(t, elements)
-
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(elements)), nil
+	return c.PushingNext1(t.Runtime, lua.TableValue(elements)), nil
 }
 
-func selectElements(document, css string) ([]any, error) {
+func selectElements(ctx context.Context, t *lua.Thread, document, css string) (*lua.Table, error) {
 	matcher, err := cascadia.Compile(css)
 	if err != nil {
 		return nil, fmt.Errorf("invalid selector: %w", err)
@@ -116,23 +117,46 @@ func selectElements(document, css string) ([]any, error) {
 	}
 
 	selection := doc.FindMatcher(matcher)
-	elements := make([]any, 0, min(selection.Length(), maxSelected))
-	for i := range min(selection.Length(), maxSelected) {
-		element := selection.Eq(i)
-		inner, err := element.Html()
+	elements := t.NewTable()
+	for i := range selection.Nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		element, err := selectElement(t, selection.Eq(i))
 		if err != nil {
-			return nil, fmt.Errorf("render element: %w", err)
+			return nil, err
 		}
 
-		attrs := make(map[string]any)
-		for _, attr := range element.Get(0).Attr {
-			if _, seen := attrs[attr.Key]; !seen {
-				attrs[attr.Key] = attr.Val
-			}
-		}
-
-		elements = append(elements, map[string]any{"text": element.Text(), "html": inner, "attrs": attrs})
+		t.SetTable(elements, lua.IntValue(int64(i+1)), lua.TableValue(element))
 	}
 
 	return elements, nil
+}
+
+func selectElement(t *lua.Thread, element *goquery.Selection) (*lua.Table, error) {
+	inner, err := element.Html()
+	if err != nil {
+		return nil, fmt.Errorf("render element: %w", err)
+	}
+
+	t.RequireBytes(len(inner))
+	text := element.Text()
+	t.RequireBytes(len(text))
+
+	attrs := t.NewTable()
+	for _, attr := range element.Get(0).Attr {
+		key := lua.StringValue(attr.Key)
+		if attrs.Get(key).IsNil() {
+			t.RequireBytes(len(attr.Key) + len(attr.Val))
+			t.SetTable(attrs, key, lua.StringValue(attr.Val))
+		}
+	}
+
+	result := t.NewTable()
+	t.SetTable(result, lua.StringValue("text"), lua.StringValue(text))
+	t.SetTable(result, lua.StringValue("html"), lua.StringValue(inner))
+	t.SetTable(result, lua.StringValue("attrs"), lua.TableValue(attrs))
+
+	return result, nil
 }

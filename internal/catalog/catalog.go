@@ -1,4 +1,4 @@
-// Package catalog manages feed subscriptions and script configuration.
+// Package catalog manages feeds and script configuration.
 package catalog
 
 import (
@@ -32,10 +32,10 @@ type Service struct {
 }
 
 type Stats struct {
-	Scripts       ScriptCounts `json:"scripts"`
-	Subscriptions int          `json:"subscriptions"`
-	Running       int          `json:"running"`
-	LLM           LLMUsage     `json:"llm"`
+	Scripts ScriptCounts `json:"scripts"`
+	Feeds   int          `json:"feeds"`
+	Running int          `json:"running"`
+	LLM     LLMUsage     `json:"llm"`
 }
 
 // LLMUsage is today's token usage (UTC) and the daily limit; a zero limit means unlimited.
@@ -46,21 +46,28 @@ type LLMUsage struct {
 
 type ScriptCounts struct {
 	Total     int `json:"total"`
+	Active    int `json:"active"`
+	Paused    int `json:"paused"`
 	Succeeded int `json:"succeeded"`
 	Failed    int `json:"failed"`
 }
 
 func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	var stats Stats
+	midnight := s.Clock.Now().UTC().Truncate(24 * time.Hour)
 	err := s.DB.Read.QueryRowContext(ctx, `SELECT
 		COUNT(*),
-		COUNT(*) FILTER (WHERE last_status = 'succeeded'),
-		COUNT(*) FILTER (WHERE last_status = 'failed' AND next_run_at IS NOT NULL),
-		(SELECT COUNT(*) FROM subscriptions),
-		COUNT(*) FILTER (WHERE next_run_at IS NULL AND last_started_at IS NOT NULL),
-		COALESCE((SELECT tokens FROM llm_usage WHERE day = ?), 0)
-		FROM scripts`, s.Clock.Now().UTC().Format(time.DateOnly)).Scan(&stats.Scripts.Total, &stats.Scripts.Succeeded,
-		&stats.Scripts.Failed, &stats.Subscriptions, &stats.Running, &stats.LLM.TokensToday)
+		COUNT(*) FILTER (WHERE scripts.status = 'active'),
+		COUNT(*) FILTER (WHERE scripts.status = 'paused'),
+		COUNT(*) FILTER (WHERE latest.status = 'succeeded'),
+		COUNT(*) FILTER (WHERE latest.status = 'failed'),
+		(SELECT COUNT(*) FROM feeds),
+		(SELECT COUNT(*) FROM jobs WHERE state = 'running'),
+		COALESCE((SELECT SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0))
+			FROM llm_calls WHERE called_at >= ? AND called_at < ?), 0)
+		FROM scripts`+joinLatestRun, midnight.UnixMilli(), midnight.AddDate(0, 0, 1).UnixMilli()).
+		Scan(&stats.Scripts.Total, &stats.Scripts.Active, &stats.Scripts.Paused, &stats.Scripts.Succeeded,
+			&stats.Scripts.Failed, &stats.Feeds, &stats.Running, &stats.LLM.TokensToday)
 	if err != nil {
 		return Stats{}, fmt.Errorf("read catalog stats: %w", err)
 	}

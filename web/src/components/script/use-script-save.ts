@@ -63,3 +63,30 @@ export const useScriptSave = (setSaved: (script: ScriptDetail) => void) => {
 
   return { saving, error, save };
 };
+
+export const useScriptStatus = (setSaved: (script: ScriptDetail) => void) => {
+  const [pending, setPending] = createSignal(false, {
+    name: 'updating script status',
+  });
+  const [error, setError] = createSignal<unknown>(null, {
+    name: 'script status error',
+  });
+  const controller = new AbortController();
+  const { signal } = controller;
+  onCleanup(() => controller.abort());
+  const toggleStatus = async (script: ScriptDetail) => {
+    const status = script.status === 'active' ? 'paused' : 'active';
+    setPending(true);
+    setError(null);
+    try {
+      const updated = await update(script.id, { status }, signal);
+      if (!signal.aborted) setSaved(updated);
+    } catch (failure) {
+      if (!signal.aborted) setError(failure);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return { pending, error, toggleStatus };
+};

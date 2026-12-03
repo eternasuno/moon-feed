@@ -23,7 +23,7 @@ func replying(reply string, err error, seen *[]model.LLMRequest) *fakeHost {
 func TestLLMMapsRequestAndText(t *testing.T) {
 	var seen []model.LLMRequest
 	code := `
-		local a = ctx.llm("Summarize", {system = "Be brief", model = "m1", max_tokens = 50})
+		local a = ctx.llm("Summarize", {system = "Be brief", model = "m1"})
 		local b = ctx.llm("Plain")
 		return {a = a, b = b}`
 	result := sandbox.Run(t.Context(), code, replying("short", nil, &seen), sandbox.DefaultLimits)
@@ -32,7 +32,7 @@ func TestLLMMapsRequestAndText(t *testing.T) {
 	}
 
 	want := []model.LLMRequest{
-		{Prompt: "Summarize", System: "Be brief", Model: "m1", MaxTokens: 50},
+		{Prompt: "Summarize", System: "Be brief", Model: "m1"},
 		{Prompt: "Plain"},
 	}
 	if !reflect.DeepEqual(seen, want) {
@@ -96,8 +96,7 @@ func TestLLMRejectsInvalidArguments(t *testing.T) {
 		`ctx.llm()`:                         "bad argument",
 		`ctx.llm(1)`:                        "prompt must be a string",
 		`ctx.llm("p", true)`:                "options must be a table",
-		`ctx.llm("p", {max_tokens = 0})`:    `invalid option "max_tokens"`,
-		`ctx.llm("p", {max_tokens = 1.5})`:  `invalid option "max_tokens"`,
+		`ctx.llm("p", {max_tokens = 50})`:   `unknown option "max_tokens"`,
 		`ctx.llm("p", {json = "yes"})`:      `invalid option "json"`,
 		`ctx.llm("p", {temperature = 0.2})`: `unknown option "temperature"`,
 	}

@@ -4,6 +4,7 @@ package scheduler
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -15,12 +16,18 @@ import (
 
 const pollInterval = 5 * time.Minute
 
+// LLMCalls removes expired call records.
+type LLMCalls interface {
+	Prune(ctx context.Context) error
+}
+
 // Scheduler polls the database and dispatches runs under the shared gate.
 type Scheduler struct {
-	DB     *store.DB
-	Clock  clock.Clock
-	Runner *runner.Runner
-	Gate   *runner.Gate
+	DB       *store.DB
+	Clock    clock.Clock
+	Runner   *runner.Runner
+	Gate     *runner.Gate
+	LLMCalls LLMCalls
 }
 
 const interruptedReason = "interrupted by restart"
@@ -34,17 +41,9 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `UPDATE scripts SET last_status = ?, last_error = ?, last_logs = '[]',
-			last_finished_at = ?, next_run_at = ? + coalesce(interval_min, ?) * ?
-			WHERE next_run_at IS NULL AND last_started_at IS NOT NULL`,
-			"failed", interruptedReason, now, now, s.Runner.Settings.Get().DefaultIntervalMin, time.Minute.Milliseconds())
-		if err != nil {
-			return err
-		}
-
+		cause := errors.New(interruptedReason)
 		for _, run := range interrupted {
-			run.ID, run.FinishedAt = s.Runner.NewID(), now
-			if err := runner.RecordRun(ctx, tx, run); err != nil {
+			if err := s.Runner.FinishFailed(ctx, tx, run.ScriptID, run.RunID, run.StartedAt, now, cause); err != nil {
 				return err
 			}
 		}
@@ -58,18 +57,22 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	return nil
 }
 
-func interruptedRuns(ctx context.Context, tx *sql.Tx) ([]runner.RunRecord, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, last_started_at FROM scripts
-		WHERE next_run_at IS NULL AND last_started_at IS NOT NULL`)
+type interruptedRun struct {
+	ScriptID, RunID string
+	StartedAt       int64
+}
+
+func interruptedRuns(ctx context.Context, tx *sql.Tx) ([]interruptedRun, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT script_id, run_id, started_at FROM jobs WHERE state = 'running'`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	var runs []runner.RunRecord
+	var runs []interruptedRun
 	for rows.Next() {
-		run := runner.RunRecord{Status: "failed", Error: interruptedReason, Logs: "[]"}
-		if err := rows.Scan(&run.ScriptID, &run.StartedAt); err != nil {
+		var run interruptedRun
+		if err := rows.Scan(&run.ScriptID, &run.RunID, &run.StartedAt); err != nil {
 			return nil, err
 		}
 
@@ -109,6 +112,10 @@ func (s *Scheduler) Run(ctx context.Context) error {
 }
 
 func (s *Scheduler) poll(ctx context.Context, cancel context.CancelCauseFunc, active *sync.WaitGroup) error {
+	if err := s.LLMCalls.Prune(ctx); err != nil {
+		return fmt.Errorf("prune LLM calls: %w", err)
+	}
+
 	due, err := s.dueScripts(ctx)
 	if err != nil {
 		return err

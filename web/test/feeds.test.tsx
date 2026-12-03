@@ -2,26 +2,23 @@ import { screen, waitFor, within } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
 import { ApiError } from '../src/api/client';
-import { create, list, remove, update } from '../src/api/subscriptions';
-import { makeSubscription } from './fixtures';
+import { create, list, remove, update } from '../src/api/feeds';
+import { makeFeed } from './fixtures';
 import { renderApp } from './render';
 
-test('adds a subscription with a server-provided name', async () => {
-  const subscription = makeSubscription({ max_items: 12 });
-  vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([subscription]);
-  vi.mocked(create).mockResolvedValue(subscription);
-  const { user } = renderApp('/subscriptions');
+test('adds a feed with a server-provided name', async () => {
+  const feed = makeFeed({ max_items: 12 });
+  vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([feed]);
+  vi.mocked(create).mockResolvedValue(feed);
+  const { user } = renderApp('/feeds');
 
-  expect(await screen.findByText('No subscriptions yet')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Add subscription' }));
+  expect(await screen.findByText('No feeds yet')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Add feed' }));
   const dialog = await screen.findByRole('dialog', {
-    name: 'Add subscription',
+    name: 'Add feed',
   });
   const editor = within(dialog);
-  await user.type(
-    editor.getByRole('textbox', { name: 'Subscription URL' }),
-    subscription.url
-  );
+  await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
   await user.click(
     editor.getByRole('checkbox', {
       name: 'Use the global setting (20 items)',
@@ -31,24 +28,22 @@ test('adds a subscription with a server-provided name', async () => {
   expect(maxItems).toHaveValue(20);
   await user.clear(maxItems);
   await user.type(maxItems, '12');
-  await user.click(editor.getByRole('button', { name: 'Save subscription' }));
+  await user.click(editor.getByRole('button', { name: 'Save feed' }));
 
-  expect(
-    await screen.findByRole('heading', { name: subscription.name })
-  ).toBeVisible();
-  expect(screen.getByText(subscription.url)).toBeVisible();
+  expect(await screen.findByRole('heading', { name: feed.name })).toBeVisible();
+  expect(screen.getByText(feed.url)).toBeVisible();
   expect(screen.getByText('12 items')).toBeVisible();
-  expect(screen.getByText('Subscription saved.')).toBeVisible();
+  expect(screen.getByText('Feed saved.')).toBeVisible();
   expect(dialog).not.toBeInTheDocument();
   expect(create).toHaveBeenCalledExactlyOnceWith(
-    { url: subscription.url, max_items: 12 },
+    { url: feed.url, max_items: 12 },
     expect.any(AbortSignal)
   );
 });
 
-test('edits a subscription and keeps the draft on field validation errors', async () => {
-  const initial = makeSubscription();
-  const changed = makeSubscription({
+test('edits a feed and keeps the draft on field validation errors', async () => {
+  const initial = makeFeed();
+  const changed = makeFeed({
     name: 'Renamed',
     url: 'https://example.com/updated.xml',
   });
@@ -58,14 +53,14 @@ test('edits a subscription and keeps the draft on field validation errors', asyn
       new ApiError('validation', 'Feed is unavailable', 400, 'url')
     )
     .mockResolvedValueOnce(changed);
-  const { user } = renderApp('/subscriptions');
+  const { user } = renderApp('/feeds');
   await user.click(
     await screen.findByRole('button', { name: 'Edit Example News' })
   );
   const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
   const name = editor.getByRole('textbox', { name: 'Name (optional)' });
-  const url = editor.getByRole('textbox', { name: 'Subscription URL' });
-  const save = editor.getByRole('button', { name: 'Save subscription' });
+  const url = editor.getByRole('textbox', { name: 'Feed URL' });
+  const save = editor.getByRole('button', { name: 'Save feed' });
   expect(editor.getByRole('spinbutton')).toHaveValue(initial.max_items);
 
   await user.clear(name);
@@ -94,16 +89,16 @@ test('edits a subscription and keeps the draft on field validation errors', asyn
 });
 
 test('lists affected scripts and the output timing before deleting', async () => {
-  const subscription = makeSubscription({
+  const feed = makeFeed({
     max_items: null,
     used_by: [
       { id: 'first', name: 'Daily headlines' },
       { id: 'second', name: 'Evening digest' },
     ],
   });
-  vi.mocked(list).mockResolvedValueOnce([subscription]).mockResolvedValue([]);
+  vi.mocked(list).mockResolvedValueOnce([feed]).mockResolvedValue([]);
   vi.mocked(remove).mockResolvedValue(undefined);
-  const { user } = renderApp('/subscriptions');
+  const { user } = renderApp('/feeds');
   expect(
     await screen.findByRole('link', { name: 'Daily headlines' })
   ).toHaveAttribute('href', '/scripts/first');
@@ -130,25 +125,23 @@ test('lists affected scripts and the output timing before deleting', async () =>
     await screen.findByRole('dialog', { name: 'Delete Example News' })
   );
   await user.click(reopened.getByRole('button', { name: 'Delete' }));
-  expect(await screen.findByText('No subscriptions yet')).toBeVisible();
-  expect(screen.getByText('Subscription deleted.')).toBeVisible();
+  expect(await screen.findByText('No feeds yet')).toBeVisible();
+  expect(screen.getByText('Feed deleted.')).toBeVisible();
   expect(remove).toHaveBeenCalledExactlyOnceWith(
-    subscription.id,
+    feed.id,
     expect.any(AbortSignal)
   );
 });
 
-test('retries a failed subscription list request', async () => {
-  const subscription = makeSubscription();
+test('retries a failed feed list request', async () => {
+  const feed = makeFeed();
   vi.mocked(list)
     .mockRejectedValueOnce(new ApiError('internal', 'List failed', 500))
-    .mockResolvedValueOnce([subscription]);
-  const { user } = renderApp('/subscriptions');
+    .mockResolvedValueOnce([feed]);
+  const { user } = renderApp('/feeds');
 
   expect(await screen.findByText('Could not load')).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(
-    await screen.findByRole('heading', { name: subscription.name })
-  ).toBeVisible();
+  expect(await screen.findByRole('heading', { name: feed.name })).toBeVisible();
   expect(list).toHaveBeenCalledTimes(2);
 });

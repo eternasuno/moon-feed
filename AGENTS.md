@@ -16,7 +16,6 @@ Moonfeed: a self-hosted, single-user RSS post-processing service. Go + SQLite ba
 | Fast tests: Go (`-race`, 30 s timeout) and Vitest | `devenv shell -- tests` |
 | End-to-end tests: Playwright against the built binary (opt-in profile) | `devenv --profile e2e shell -- e2e` |
 | Frontend tests only | `pnpm --dir web test` |
-| golua prototype tests | `devenv shell -- lua-test` |
 | Development: Go service (:8080) + Vite HMR (:5173) | `devenv up` |
 | Frontend lint autofix | `pnpm --dir web exec biome check --write` |
 
@@ -32,7 +31,7 @@ Put each behavior in the cheapest layer that proves it (details in the `moonfeed
 ## Layout
 
 - `cmd/moonfeed/`: entry point (composition root: config, store, services, HTTP server).
-- `internal/`: Go packages; `internal/luaprobe/` holds the golua regression tests.
+- `internal/`: Go packages; `internal/luaprobe/` holds the golua regression tests (run by `tests`).
 - `web/`: SolidJS app; `src/` must not import from `test/` or `e2e/`, and `src/api/` (request modules and wire types) must not import Solid or UI code. `web/test/` holds Vitest + happy-dom behaviour tests that render the whole app via `test/render.tsx` with API modules mocked in `web/test/setup.ts`; `web/e2e/` holds the Playwright tests.
 - Module path: `github.com/eternasuno/moon-feed`.
 
@@ -48,7 +47,7 @@ Put each behavior in the cheapest layer that proves it (details in the `moonfeed
 - Every table is `STRICT` with a UUID v7 `TEXT` primary key; timestamps are explicit `INTEGER` UTC milliseconds.
 - No `CHECK` constraints: business validation belongs in Go. The database only enforces primary keys, NOT NULL, foreign keys and uniqueness.
 - Data read and written as a whole goes into JSON `TEXT` columns.
-- Multi-step writes run in one transaction. Forward-only schema migrations are Goose Go migrations: one numbered file per migration in `internal/store/migrations/` (raw SQL constant + `RunTx` function), listed in order in `migrations.All()`.
+- Multi-step writes run in one transaction. During early development, edit the initial Goose schema in `internal/store/migrations/001_init.go` and recreate the database after a schema change.
 
 ## Frontend conventions
 

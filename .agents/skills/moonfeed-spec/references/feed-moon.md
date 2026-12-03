@@ -4,7 +4,7 @@ Describes the implemented behavior. Business rules with acceptance scenarios are
 
 ## 1. Overview
 
-Moonfeed is a self-hosted, single-user RSS post-processing service. The user saves upstream RSS/Atom subscriptions, writes Lua scripts that each select any number of them, and every script publishes its own RSS URL for a feed reader.
+Moonfeed is a self-hosted, single-user RSS post-processing service. The user saves upstream RSS/Atom feeds, writes Lua scripts that each select any number of them, and every script publishes its own RSS URL for a feed reader.
 
 **Problem**: many feeds carry only summaries, have poor titles, mix in unwanted items, or are more useful merged or summarized. The user writes scripts, usually with the help of an LLM.
 
@@ -32,7 +32,7 @@ Go and SQLite on the backend, golua (Lua 5.5) for scripts, SolidJS 2 for the fro
 | --- | --- | --- |
 | Backend | Go (latest stable, currently 1.27) | Single binary, low idle memory |
 | Database | SQLite (WAL, pure Go driver) | No deployment |
-| Script runtime | arnodel/golua (latest, currently v0.4.1, Lua 5.5) | VM step, memory and time limits (alpha) |
+| Script runtime | arnodel/golua (latest, currently v0.4.1, Lua 5.5) | VM memory and time limits (alpha) |
 | Feed parsing | gofeed | RSS and Atom |
 | Readability | readeck/go-readability | Pure Go; the go-shiori version is archived |
 | Frontend | SolidJS 2, Tailwind CSS 4 + daisyUI 5 | Small output; built-in daisyUI classes instead of custom CSS; Chinese and English UI |
@@ -43,22 +43,22 @@ golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long st
 
 ## 3. Architecture
 
-- **Subscriptions** are configuration: name, URL, N. Nothing is fetched on a timer and no upstream item is stored.
-- **Scripts** have a name, code, an interval and a set of selected subscriptions; a subscription may be selected by many scripts. A script's interval and a subscription's N either follow the global default setting or override it; following values pick up changes to the default.
-- The **scheduler** starts each script's run on its interval. A run executes the saved code once in the Lua sandbox; the script fetches its selected subscriptions live through `ctx.feeds()`. The returned feed is validated, rendered and committed as the output.
+- **Feeds** configure upstream sources by name, URL and maximum item count N. Scripts fetch feed data on demand and upstream items are never stored.
+- **Scripts** have a name, code, status, interval, timeout, VM memory limit, cache size and selected feeds. A feed can be selected by many scripts. A script’s interval and limits and a feed’s item limit can each override or follow the corresponding global default.
+- The **scheduler** schedules runs for active scripts. A run executes the saved code once in the Lua sandbox; the script fetches its selected feeds live through `ctx.feeds()`. The returned feed is validated, rendered and committed as the output.
 - The **RSS endpoint** only reads the stored output of each script.
-- The **web UI** manages subscriptions, scripts and settings, and runs drafts (trial runs) through the same executor.
+- The **web UI** manages feeds, scripts and settings, and runs drafts (trial runs) through the same executor.
 
 ## 4. Processing flow
 
-1. **Schedule**. The scheduler polls for due scripts every 5 minutes; times are not exact. A new script is due immediately. After that, each run's next run is set when it finishes: finish time plus the script's interval (its override, else the global default read at that moment; minimum 15 minutes). Changing the global default does not move runs already scheduled. Nothing is scheduled while a run executes, so at most one run per script executes at a time. Changing the interval of an idle script moves its next run to the last finish time plus the new interval, or now if that has passed. Runs and trial runs share a global concurrency limit (default 2). After a restart, a run that was in progress is recorded as failed, finishing at the restart time.
-2. **Snapshot**. A scheduled run reads the script code and its selected subscriptions (URL and effective N) inside the same transaction that claims it; a trial run reads the requested subscriptions in one read transaction. Nothing is held open while fetching or running Lua. Configuration changes made during the run take effect at the next run.
+1. **Schedule**. The scheduler polls for due scripts every 5 minutes. A new script defaults to active and is due immediately. Pausing clears its schedule and lets any current run finish. At finish, an active script is due again at the finish time plus the effective interval read at that moment. While a scheduled run executes, the script has no next run time. Resuming an idle script or changing an active idle script’s effective interval schedules the later of now and the latest finish plus the effective interval, or now if it has never run. A paused script stays unscheduled when its interval changes. Changing the global default interval leaves existing due times in place. Scheduled runs and trials share a global concurrency limit (default 2). On restart, an interrupted run finishes as a failure at the restart time and schedules another run only if the script is active.
+2. **Snapshot**. A scheduled run reads code, selected feeds (URL and effective N) and effective execution limits in the transaction that claims its job. A trial reads the requested feeds in one read transaction. Transactions close before fetching or running Lua. Changes to the execution snapshot apply to subsequent runs.
 3. **Execute**. Run the script file once as the entry point, with `ctx` as its only global.
-4. **Fetch on demand**. The first `ctx.feeds()` call fetches every selected subscription in the snapshot with a plain GET through the egress policy, within the run deadline and the response size limit. A fetch succeeds only if the body parses as RSS or Atom; a valid feed with no items succeeds. Any failed fetch makes `ctx.feeds()` raise an error, which fails the run. A run that never calls `ctx.feeds()` fetches nothing; later calls return the same data.
-5. **Build input**. For each subscription: take the first N upstream items in list order, compute fingerprints, keep the first occurrence of each fingerprint. Subscriptions are ordered by creation time, then id. The total decoded input of a run is bounded.
+4. **Fetch on demand**. The first `ctx.feeds()` call fetches every selected feed in the snapshot with a plain GET through the egress policy, within the run deadline and the response size limit. A fetch succeeds only if the body parses as RSS or Atom; a valid feed with no items succeeds. Any failed fetch makes `ctx.feeds()` raise an error, which fails the run. A run that never calls `ctx.feeds()` fetches nothing; later calls return the same data.
+5. **Build input**. For each feed: take the first N upstream items in list order, compute fingerprints, keep the first occurrence of each fingerprint. Feeds are ordered by creation time, then id.
 6. **Validate and render**. Validate the return value (section 5) and render the RSS document before committing anything.
-7. **Commit**. One write transaction replaces the output, records success and sweeps the cache, even if the configuration changed during the run. If the script was deleted meanwhile, the commit writes nothing.
-8. **Failure**. Fetch failures, Lua errors, resource limits and invalid return values fail the run. The previous output stays; the script shows the latest failure reason. Failures are not retried before the next tick. Only the latest status and reason are kept, with a bounded reason length.
+7. **Commit**. One write transaction checks that the job still owns the run ID, updates the schedule and records the result in run history. On success it also replaces the output and sweeps the cache, even if the configuration changed during the run. If the job is gone or belongs to another run, the commit writes nothing.
+8. **Failure**. Fetch failures, Lua errors, resource limits and invalid return values fail the run. The previous output stays and the script shows the latest failure reason. Failed runs follow the same scheduling rules as successful runs. The newest 50 scheduled runs are kept with bounded error messages.
 
 **Fingerprint**: lowercase hex SHA-256 over upstream `title`, `description`, `content`, `link` in that order, each encoded as a presence byte plus length-prefixed UTF-8. A missing or empty upstream field is nil (feed parsers cannot tell them apart). Changing any of the four fields produces a new fingerprint. `ctx.hash` uses the same framing and does distinguish nil from the empty string.
 
@@ -75,7 +75,7 @@ A script is a Lua 5.5 file executed top to bottom as the entry point. Its only g
 
 ```lua
 {
-  { id, url, title, link, description,          -- subscription and upstream channel
+  { id, url, title, link, description,          -- configured feed ID and URL, then upstream channel fields
     items = { { id, title, link, description, content, pub_date }, ... } },
   ...
 }
@@ -89,9 +89,9 @@ A script is a Lua 5.5 file executed top to bottom as the entry point. Its only g
 | `content` | `<content:encoded>` | `<content>` |
 | `pub_date` | `<pubDate>` | `<published>`, else `<updated>` |
 
-- `id` is the fingerprint, unique within a subscription. Items keep upstream order.
+- `id` is the fingerprint, unique within a feed. Items keep upstream order.
 - Text fields may be nil. `pub_date` is integer UTC milliseconds, nil when missing or unparsable.
-- A script without subscriptions gets an empty array.
+- A script without feeds gets an empty array.
 
 **Return value** (identical for runs and trial runs)
 
@@ -107,9 +107,9 @@ return {
 - Unknown fields or wrong types are invalid, and so is ending without returning a table. Any invalid value fails the whole run, naming the item index and field.
 - There is no history: each run returns the complete feed.
 
-**Limits** (per run): CPU steps, metered VM memory, a total run deadline starting when the run starts (default 10 minutes), bounded input and rendered output size. LLM calls are not limited per run; they share the global daily token limit.
+**Limits** (per run). The script’s effective VM memory limit (`memory_mib`) and total timeout bound each scheduled run. LLM calls share the global daily token limit.
 
-**Trial run**. The editor runs the current draft once with the selected subscriptions fetched live, the same validation and rendering, and shows the rendered result, logs and errors. It never writes the output, run state or cache, and never saves the draft; LLM usage still counts toward the daily limit. Its cache access is read-only: stored values are returned, misses run `fn` and keep the result only in memory for the rest of that trial, and no entry is written or marked as used. Trial runs and real runs of the same script run independently.
+**Trial run**. The editor runs the current draft once with the selected feeds fetched live, the same validation and rendering, and shows the rendered result, logs and errors. A trial works while the script is paused. It uses the draft’s timeout and memory options, or the global defaults. It leaves the output, job state and persisted cache untouched and does not save the draft. Its LLM calls still count toward the daily limit. Its cache access is read-only: stored values are returned, misses run `fn` and keep the result only in memory for the rest of that trial, and no entry is written or marked as used. Trial runs and real runs of the same script run independently.
 
 ## 6. Injected function API
 
@@ -117,27 +117,27 @@ Ordinary failures of external functions return `nil, err`.
 
 | Function | Returns | Notes |
 | --- | --- | --- |
-| `ctx.feeds()` | array | Selected subscriptions, fetched live on the first call and reused for the run; raises an error if any fetch fails |
+| `ctx.feeds()` | array | Feed data for the selected sources, fetched live on the first call and reused for the run. Fetch failures raise an error. If the decoded feed data exceeds the memory limit, the run fails with `feed data exceeds the memory limit` |
 | `ctx.log(...)` | nothing | Shown in trial runs; real runs keep the latest run's lines and show them on the script page |
 | `ctx.now()` | integer | Current UTC milliseconds (injected clock) |
 | `ctx.hash(...)` | string | Lowercase hex SHA-256; arguments are strings or nil, framed like the fingerprint |
 | `ctx.cache(key, fn)` | value | See below |
 | `ctx.fetch(url, opts?)` | `{status, headers, body, url}` | opts: `method`, `headers`, `body`, `timeout`, `browser`. `browser = true` only uses Browserless. `url` is the final URL |
 | `ctx.extract(html, base_url)` | `{title, content, text, byline}` | Readability extraction without requests; `content` is sanitized HTML |
-| `ctx.html.select(html, css)` | element list | Each element: `text`, `html`, `attrs` |
-| `ctx.llm(prompt, opts?)` | string or table | opts: `system`, `model`, `max_tokens`, `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
+| `ctx.html.select(html, css)` | element list | All matching elements in document order, each with `text`, `html`, and `attrs`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded` |
+| `ctx.llm(prompt, opts?)` | string or table | opts: `system`, `model`, `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
 
 **`ctx.cache(key, fn)`**
 
 - Per-script store; `key` is a non-empty string (usually built with `ctx.hash`).
-- A stored key returns its value without calling `fn`; presence decides a hit, so `false` is a valid value.
-- On a miss, `fn` runs: an error propagates and nothing is stored; `nil` is returned and not stored; any other value is stored immediately and returned.
+- A stored key returns its value without calling `fn`, including when the value is `false`. A hit raises a Lua error before loading the value if its stored size exceeds the current memory limit.
+- On a miss, `fn` runs: an error propagates and nothing is stored; `nil` is returned and not stored; an eligible value is stored immediately and returned.
 - Storable values: strings (valid UTF-8), booleans, finite numbers (integers preserved exactly), and tables of these that are either dense arrays or string-keyed maps, without cycles. Anything else raises an error. A returned value equals what a later hit returns.
-- Entry size, entry count and total bytes per script are bounded. At capacity, the value is returned without being stored.
+- The script’s effective `cache_mib` caps total stored bytes. If a value would exceed that budget or is too large for SQLite to store, `ctx.cache` returns it without storing it. The scheduler continues.
 - Every read or write marks the entry with the current run id. After a successful run, entries not marked by that run are deleted in the commit. Failed runs delete nothing, and their writes stay.
 - Saving new code keeps the cache. Deleting the script deletes it.
 
-**Daily token limit**: one global limit shared by all scripts and trial runs, reset at 00:00 UTC. Usage is the input plus output tokens reported by the LLM API. Calls already in flight complete, so a day may slightly exceed the limit.
+**Daily token limit**. All scripts and trials share one limit, with 0 disabling the quota. Moonfeed logs every dispatched LLM request, including failures. The daily total sums reported input and output tokens from calls logged since 00:00 UTC. Calls without usage data add zero tokens. Calls already in flight complete, so a day may exceed the limit. The scheduler prunes calls older than 30 days.
 
 **Handled by the host**: response size limits, timeouts and the egress policy for `ctx.fetch`; encodings such as Shift\_JIS, EUC-JP and GBK are converted to UTF-8; `browser = true` without Browserless configured returns `nil, "browserless not configured"`.
 
@@ -147,31 +147,34 @@ Ordinary failures of external functions return `nil, err`.
 
 - Each script serves RSS 2.0 at a URL based on its immutable id, without login. Renaming or editing the script keeps the URL.
 - The output is the rendered result of the latest successful run, replaced as a whole. Before any success, and after the script is deleted, the URL returns 404.
+- If SQLite cannot store the rendered RSS because of its size, the run fails with `rendered RSS is too large to store`. The previous output stays and the scheduler continues.
 - Channel `title`, `link`, `description` come from the return value. Items keep the returned order.
 - `guid` is emitted with `isPermaLink="false"`; `pubDate` is RFC 822; `description` is sanitized HTML rendered as `<description>`. Text is escaped and characters forbidden in XML are removed from every field except `guid`.
-- Removing a subscription from a script, or deleting it, leaves the published output unchanged until the next successful run.
+- Removing a feed from a script, or deleting it, leaves the published output unchanged until the next successful run.
 - No output authentication in this version. Deploy on a private network or behind a reverse proxy with access control.
 
 ## 8. Settings
 
 | Group | Items |
 | --- | --- |
-| Global | concurrency, minimum and default script interval, default N, run deadline |
-| Fetching | User-Agent, timeout, response size limit |
-| Cache | entry size, entry count and total bytes per script |
-| Browserless | endpoint, token; empty means disabled |
-| LLM | base URL, API key, default model, timeout, daily token limit |
+| Scheduling defaults | `concurrency`, `default_interval_min`, `default_max_items`, `default_timeout_sec`, `default_memory_mib`, `default_cache_mib` |
+| Fetching | `user_agent` |
+| Browserless | `browserless_endpoint`, `browserless_token` |
+| LLM | `llm_base_url`, `llm_api_key`, `llm_model`, `llm_timeout_sec`, `llm_daily_token_limit` |
+
+Each script can override its interval, timeout, VM memory and total cache size. The initial global defaults are 60 minutes, 600 seconds, 128 MiB and 100 MiB, respectively. Each feed can override the global maximum item count (initially 20). Validation ranges are in section 13 of the [detailed design](design.md).
 
 The LLM client targets the OpenAI-compatible API without per-vendor adapters. Secrets are stored in plain text in the database; the database file has mode 0600, and the UI and logs only show masks.
 
 ## 9. Resources and security
 
 - The service should idle at a few dozen MB.
-- Run input, rendered output, HTTP responses, script CPU steps, metered VM memory, cache size and total run time are bounded. Host calls use the remaining run time as their deadline, covering redirects and body reads.
+- The script’s effective `memory_mib` and `timeout_sec` bound each run. The memory limit also budgets Go-side conversion of return and cache values. `memory_mib` precisely bounds Lua VM allocations; Go-side processing (HTML parsing, feed decoding, JSON decoding, RSS rendering) can use a further constant multiple of the data size, but never grows without bound. `GOMEMLIMIT` is the process-wide backstop. Host calls are bounded by the remaining run time, including redirects and body reads.
+- Fixed limits include a 15-minute minimum interval, a 30-second default fetch timeout, 5 MiB per HTTP response body for feed fetches and `ctx.fetch` (including Browserless), and 8 MiB per LLM reply. LLM call records are retained for 30 days.
 - Web UI: single-user password login, password from an environment variable; the service refuses to start without it. Output URLs need no login.
-- Subscription fetches and `ctx.fetch` share one egress policy: HTTP(S) only, private and loopback targets rejected, every redirect re-validated, connections made to the validated address. The admin-configured LLM base URL and Browserless endpoint are not checked against private ranges; target URLs sent to Browserless are.
+- Upstream feed fetches and `ctx.fetch` share one egress policy: HTTP(S) only, private and loopback targets rejected, every redirect re-validated, connections made to the validated address. The admin-configured LLM base URL and Browserless endpoint are not checked against private ranges; target URLs sent to Browserless are.
 - Data directory mode 0700, database files 0600. Credentials are hidden in logs, previews and errors.
-- Fail fast: database errors are not retried or worked around. Background work logs the error and exits the process; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
+- Fail fast: database errors are not retried or worked around, except values too large for SQLite to store (an oversized RSS output fails the run and keeps the previous output; an oversized cache value is not stored). Background work logs other database errors and exits the process; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
 
 ## 10. Not implemented
 
@@ -179,7 +182,7 @@ These are deliberately absent; each row names the need that would justify it.
 
 | Feature | Would be needed when |
 | --- | --- |
-| Coalescing concurrent fetches of the same URL | Several scripts share a subscription and upstreams rate-limit |
+| Coalescing concurrent fetches of the same URL | Several scripts share a feed and upstreams rate-limit |
 | Conditional requests (ETag / Last-Modified) | Full fetches cost too much bandwidth |
 | Output authentication (token in URL or Basic auth) | Output URLs must be public |
 | Time-based statistics on the home page (runs in the last 24 h, success rate) | Trends across runs matter more than the per-script history |

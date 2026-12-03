@@ -3,6 +3,7 @@ package upstream_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -34,8 +35,8 @@ func TestFetchMapsRSSAndAtom(t *testing.T) {
 <content type="html">&lt;p&gt;Body&lt;/p&gt;</content>
 <published>2024-01-02T06:04:05+03:00</published><updated>2024-01-03T06:04:05Z</updated></entry></feed>`
 	title, summary, content, link := "Story", "Summary", "<p>Body</p>", "https://example.test/story"
-	want := model.Feed{
-		ID: "sub-id", URL: feedURL, Title: new("News"), Link: new("https://example.test/"), Description: new("About"),
+	want := model.FeedData{
+		ID: "feed-id", URL: feedURL, Title: new("News"), Link: new("https://example.test/"), Description: new("About"),
 		Items: []model.Item{{
 			ID: fingerprint.Hash(&title, &summary, &content, &link), Title: &title, Link: &link,
 			Description: &summary, Content: &content, PubDate: new(int64(1704164645000)),
@@ -44,7 +45,7 @@ func TestFetchMapsRSSAndAtom(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{{"RSS", rss}, {"Atom", atom}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFetcher(t, respond(http.StatusOK, tc.body))
-			got, err := f.Fetch(t.Context(), subscription(10))
+			got, err := f.Fetch(t.Context(), configuredFeed(10))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +62,7 @@ func TestFetchLimitsBeforeDeduplicating(t *testing.T) {
 <item><title>A</title><pubDate>Tue, 02 Jan 2024 03:04:05 GMT</pubDate></item>
 <item><title>A</title></item><item><title>B</title></item></channel></rss>`
 	f := newFetcher(t, respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), subscription(2))
+	got, err := f.Fetch(t.Context(), configuredFeed(2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,12 +79,12 @@ func TestFetchEmptyAndMissingFields(t *testing.T) {
 <item><title></title><description></description><content:encoded></content:encoded><link></link><pubDate>invalid</pubDate></item>
 <item/></channel></rss>`
 	f := newFetcher(t, respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), subscription(10))
+	got, err := f.Fetch(t.Context(), configuredFeed(10))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := model.Feed{ID: "sub-id", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
+	want := model.FeedData{ID: "feed-id", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, items %+v, want nil text and date fields and a single fingerprint", got, got.Items)
 	}
@@ -100,12 +101,12 @@ func TestFetchIgnoresRSSFieldFallbacks(t *testing.T) {
  <item><itunes:summary>Second</itunes:summary></item>
  <item><itunes:summary>Third</itunes:summary></item></channel></rss>`
 	f := newFetcher(t, respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), subscription(10))
+	got, err := f.Fetch(t.Context(), configuredFeed(10))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := model.Feed{ID: "sub-id", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
+	want := model.FeedData{ID: "feed-id", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, items %+v, want one item with no mapped fields", got, got.Items)
 	}
@@ -116,7 +117,7 @@ func TestFetchUsesUpdatedAndAllowsMissingDates(t *testing.T) {
 <entry><title>Updated</title><updated>2024-01-02T03:04:05.123Z</updated></entry>
 <entry><title>Undated</title></entry></feed>`
 	f := newFetcher(t, respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), subscription(10))
+	got, err := f.Fetch(t.Context(), configuredFeed(10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,9 +133,9 @@ func TestFetchUsesUpdatedAndAllowsMissingDates(t *testing.T) {
 }
 
 func TestFetchAcceptsEmptyFeedAtSizeLimit(t *testing.T) {
-	body := emptyRSS + strings.Repeat(" ", (64<<10)-len(emptyRSS))
+	body := emptyRSS + strings.Repeat(" ", settings.MaxBodyBytes-len(emptyRSS))
 	f := newFetcher(t, respond(http.StatusAccepted, body))
-	got, err := f.Fetch(t.Context(), subscription(10))
+	got, err := f.Fetch(t.Context(), configuredFeed(10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,13 +155,13 @@ func TestFetchRejectsInvalidResponses(t *testing.T) {
 		{"HTTP error", http.StatusNotFound, emptyRSS, "HTTP 404"},
 		{"JSON Feed", http.StatusOK, `{"version":"https://jsonfeed.org/version/1.1","title":"News","items":[]}`, "unsupported feed type"},
 		{"HTML", http.StatusOK, `<html><title>News</title></html>`, "parse feed"},
-		{"oversized", http.StatusOK, emptyRSS + strings.Repeat(" ", (64<<10)-len(emptyRSS)+1), "exceeds 65536 bytes"},
+		{"oversized", http.StatusOK, emptyRSS + strings.Repeat(" ", settings.MaxBodyBytes-len(emptyRSS)+1), fmt.Sprintf("exceeds %d bytes", settings.MaxBodyBytes)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFetcher(t, respond(tc.status, tc.body))
-			_, err := f.Fetch(t.Context(), subscription(10))
-			if err == nil || !strings.HasPrefix(err.Error(), `subscription "News source": `) || !strings.Contains(err.Error(), tc.reason) {
-				t.Fatalf("error = %v, want subscription name and %q", err, tc.reason)
+			_, err := f.Fetch(t.Context(), configuredFeed(10))
+			if err == nil || !strings.HasPrefix(err.Error(), `feed "News source": `) || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("error = %v, want feed name and %q", err, tc.reason)
 			}
 		})
 	}
@@ -175,8 +176,8 @@ func TestCheckUsesSettingsAndReturnsChannelTitle(t *testing.T) {
 		}
 
 		deadline, ok := req.Context().Deadline()
-		if !ok || time.Until(deadline) > time.Second {
-			t.Fatalf("request deadline = %v, want the one-second fetch timeout", deadline)
+		if !ok || time.Until(deadline) > settings.FetchTimeout {
+			t.Fatalf("request deadline = %v, want within %s", deadline, settings.FetchTimeout)
 		}
 
 		return respond(http.StatusOK, emptyRSS)(req)
@@ -198,14 +199,14 @@ func TestFetchPreservesEarlierDeadlineAndTransportError(t *testing.T) {
 
 		return nil, transportErr
 	})
-	sub := subscription(10)
-	sub.URL += "?token=private-token"
+	feed := configuredFeed(10)
+	feed.URL += "?token=private-token"
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	wantDeadline, _ = ctx.Deadline()
-	_, err := f.Fetch(ctx, sub)
-	if !errors.Is(err, transportErr) || !strings.HasPrefix(err.Error(), `subscription "News source": `) {
-		t.Fatalf("Fetch error = %v, want wrapped transport error with subscription name", err)
+	_, err := f.Fetch(ctx, feed)
+	if !errors.Is(err, transportErr) || !strings.HasPrefix(err.Error(), `feed "News source": `) {
+		t.Fatalf("Fetch error = %v, want wrapped transport error with feed name", err)
 	}
 
 	if strings.Contains(err.Error(), "private-token") {
@@ -213,8 +214,8 @@ func TestFetchPreservesEarlierDeadlineAndTransportError(t *testing.T) {
 	}
 }
 
-func subscription(maxItems int) model.Subscription {
-	return model.Subscription{ID: "sub-id", Name: "News source", URL: feedURL, MaxItems: maxItems}
+func configuredFeed(maxItems int) model.Feed {
+	return model.Feed{ID: "feed-id", Name: "News source", URL: feedURL, MaxItems: maxItems}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -249,8 +250,6 @@ func newFetcher(t *testing.T, transport roundTripFunc) *upstream.Fetcher {
 
 	cfg := svc.Get()
 	cfg.UserAgent = "Upstream-test/1.0"
-	cfg.FetchTimeoutSec = 1
-	cfg.MaxBodyBytes = 64 << 10
 	if err := svc.Save(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}

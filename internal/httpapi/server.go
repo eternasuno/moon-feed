@@ -18,12 +18,12 @@ import (
 
 const requestTimeout = 30 * time.Second
 
-type subscriptions interface {
-	ListSubscriptions(context.Context) ([]catalog.Subscription, error)
-	GetSubscription(context.Context, string) (catalog.Subscription, error)
-	CreateSubscription(context.Context, catalog.SubscriptionInput) (catalog.Subscription, error)
-	UpdateSubscription(context.Context, string, catalog.SubscriptionPatch) (catalog.Subscription, error)
-	DeleteSubscription(context.Context, string) error
+type feeds interface {
+	ListFeeds(context.Context) ([]catalog.Feed, error)
+	GetFeed(context.Context, string) (catalog.Feed, error)
+	CreateFeed(context.Context, catalog.FeedInput) (catalog.Feed, error)
+	UpdateFeed(context.Context, string, catalog.FeedPatch) (catalog.Feed, error)
+	DeleteFeed(context.Context, string) error
 }
 
 type scripts interface {
@@ -52,15 +52,15 @@ type outputReader interface {
 
 // Deps are the services the API uses.
 type Deps struct {
-	Config        config.Config
-	Subscriptions subscriptions
-	Scripts       scripts
-	Settings      preferences
-	Trial         trialRunner
-	Outputs       outputReader
-	Clock         clock.Clock
-	Static        fs.FS // Root of the built SPA (contains index.html).
-	Logger        *slog.Logger
+	Config   config.Config
+	Feeds    feeds
+	Scripts  scripts
+	Settings preferences
+	Trial    trialRunner
+	Outputs  outputReader
+	Clock    clock.Clock
+	Static   fs.FS // Root of the built SPA (contains index.html).
+	Logger   *slog.Logger
 }
 
 // Server holds the dependencies of the handlers.
@@ -89,11 +89,11 @@ func (s *Server) routes() *http.ServeMux {
 	}
 	api("POST /api/logout", s.handleLogout)
 	api("GET /api/session", s.handleSession)
-	api("GET /api/subscriptions", s.handleListSubscriptions)
-	api("GET /api/subscriptions/{id}", s.handleGetSubscription)
-	api("DELETE /api/subscriptions/{id}", s.handleDeleteSubscription)
-	mux.Handle("POST /api/subscriptions", s.subscriptionWrite(s.handleCreateSubscription))
-	mux.Handle("PATCH /api/subscriptions/{id}", s.subscriptionWrite(s.handleUpdateSubscription))
+	api("GET /api/feeds", s.handleListFeeds)
+	api("GET /api/feeds/{id}", s.handleGetFeed)
+	api("DELETE /api/feeds/{id}", s.handleDeleteFeed)
+	mux.Handle("POST /api/feeds", s.feedWrite(s.handleCreateFeed))
+	mux.Handle("PATCH /api/feeds/{id}", s.feedWrite(s.handleUpdateFeed))
 	api("GET /api/stats", s.handleStats)
 	api("GET /api/scripts", s.handleListScripts)
 	api("POST /api/scripts", s.handleCreateScript)
@@ -118,10 +118,9 @@ func (s *Server) routes() *http.ServeMux {
 	return mux
 }
 
-func (s *Server) subscriptionWrite(h http.HandlerFunc) http.Handler {
+func (s *Server) feedWrite(h http.HandlerFunc) http.Handler {
 	return s.requireSession(s.checkCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		timeout := time.Duration(s.Settings.Get().FetchTimeoutSec) * time.Second
-		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		ctx, cancel := context.WithTimeout(r.Context(), settings.FetchTimeout)
 		defer cancel()
 
 		// Allow the handler to send the upstream error after the fetch deadline.

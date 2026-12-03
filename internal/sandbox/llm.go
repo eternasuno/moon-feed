@@ -82,11 +82,6 @@ func setLLMOption(req *model.LLMRequest, name string, value lua.Value) error {
 		req.System, ok = value.TryString()
 	case "model":
 		req.Model, ok = value.TryString()
-	case "max_tokens":
-		var tokens int64
-		tokens, ok = value.TryInt()
-		ok = ok && tokens > 0 && tokens <= 1<<20
-		req.MaxTokens = int(tokens)
 	case "json":
 		req.JSON, ok = value.TryBool()
 	default:

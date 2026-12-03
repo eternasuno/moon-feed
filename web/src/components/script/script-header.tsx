@@ -1,7 +1,7 @@
 import { Show } from 'solid-js';
-import type { ScriptDetail, ScriptSummary } from '../../api/types';
+import type { RunSummary, ScriptDetail, ScriptSummary } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { CopyButton } from '../feedback';
+import { CopyButton, ErrorAlert } from '../feedback';
 import { PageHeader } from '../page-header';
 
 const statusClasses = {
@@ -9,9 +9,11 @@ const statusClasses = {
   running: 'badge-info',
   succeeded: 'badge-success',
   failed: 'badge-error',
-} satisfies Record<ScriptSummary['status'], string>;
+};
 
-export const ScriptStatus = (props: { status: ScriptSummary['status'] }) => {
+export const RunStatus = (props: {
+  status: RunSummary['status'] | 'running' | 'never';
+}) => {
   const { t } = useI18n();
 
   return (
@@ -21,7 +23,31 @@ export const ScriptStatus = (props: { status: ScriptSummary['status'] }) => {
   );
 };
 
-export const ScriptHeader = (props: { script: ScriptDetail | null }) => {
+export const ScriptStatus = (props: { script: ScriptSummary }) => {
+  const { t } = useI18n();
+  const outcome = () =>
+    props.script.state === 'running'
+      ? 'running'
+      : (props.script.last_run?.status ?? 'never');
+
+  return (
+    <>
+      <RunStatus status={outcome()} />
+      <Show when={props.script.status === 'paused'}>
+        <span class="badge badge-soft badge-warning">
+          {t('scripts.status.paused')}
+        </span>
+      </Show>
+    </>
+  );
+};
+
+export const ScriptHeader = (props: {
+  script: ScriptDetail | null;
+  saving: boolean;
+  error: unknown;
+  onStatusChange: (script: ScriptDetail) => void;
+}) => {
   const { t } = useI18n();
 
   return (
@@ -30,10 +56,29 @@ export const ScriptHeader = (props: { script: ScriptDetail | null }) => {
         title={props.script?.name ?? t('scripts.new')}
         action={
           <Show when={props.script}>
-            {(script) => <ScriptStatus status={script().status} />}
+            {(script) => (
+              <div class="flex flex-wrap items-center gap-2">
+                <ScriptStatus script={script()} />
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={props.saving}
+                  onClick={() => props.onStatusChange(script())}
+                >
+                  {t(
+                    script().status === 'paused'
+                      ? 'script.resume'
+                      : 'script.pause'
+                  )}
+                </button>
+              </div>
+            )}
           </Show>
         }
       />
+      <Show when={props.error}>
+        {(error) => <ErrorAlert error={error()} />}
+      </Show>
       <Show when={props.script}>
         {(script) => <OutputDetails script={script()} />}
       </Show>
@@ -60,7 +105,7 @@ const OutputDetails = (props: { script: ScriptDetail }) => {
           </div>
         )}
       </Show>
-      <Show when={props.script.last_error}>
+      <Show when={props.script.last_run?.error}>
         {(error) => (
           <div>
             <dt class="text-base-content/70">{t('scripts.lastError')}</dt>

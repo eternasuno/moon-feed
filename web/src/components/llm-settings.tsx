@@ -55,20 +55,6 @@ const LLMLimits = (props: SectionProps) => {
         min={0}
         hint={t('settings.llm_daily_token_limitHint')}
       />
-      <SettingNumber
-        {...props}
-        name="llm_default_max_tokens"
-        unit="tokens"
-        min={1}
-        max={65536}
-      />
-      <SettingNumber
-        {...props}
-        name="llm_max_tokens_cap"
-        unit="tokens"
-        min={1}
-        max={65536}
-      />
     </div>
   );
 };

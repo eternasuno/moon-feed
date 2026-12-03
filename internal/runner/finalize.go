@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,40 +14,14 @@ import (
 	"github.com/eternasuno/moon-feed/internal/rss"
 )
 
+var errOutputTooLarge = errors.New("rendered RSS is too large to store")
+
 func (r *Runner) finalize(ctx context.Context, host *scriptHost, result execution) error {
 	logs, _ := json.Marshal(host.logs)
-	id := host.claim.ScriptID
-	err := r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		finished := r.Clock.Now().UnixMilli()
-		if result.err != nil {
-			_, err := tx.ExecContext(ctx, `UPDATE scripts SET last_status = ?, last_error = ?, last_logs = ? WHERE id = ?`,
-				"failed", errorMessage(result.err), string(logs), id)
-			if err != nil {
-				return err
-			}
-		} else if err := r.publish(ctx, tx, host, result, finished, string(logs)); err != nil {
-			return err
-		}
-
-		_, err := tx.ExecContext(ctx, `UPDATE scripts SET last_finished_at = ?, next_run_at = ? + coalesce(interval_min, ?) * ?
-			WHERE id = ?`, finished, finished, r.Settings.Get().DefaultIntervalMin, time.Minute.Milliseconds(), id)
-		if err != nil {
-			return err
-		}
-
-		return RecordRun(ctx, tx, runRecord(host.claim, result, finished, string(logs)))
-	})
-	if err != nil {
-		return fmt.Errorf("finalize script %s: %w", id, err)
-	}
-
-	return nil
-}
-
-func runRecord(claim Claim, result execution, finished int64, logs string) RunRecord {
-	run := RunRecord{
-		ID: claim.RunID, ScriptID: claim.ScriptID, Status: "succeeded", Logs: logs,
-		StartedAt: claim.StartedAt, FinishedAt: finished,
+	claim := host.claim
+	run := runRecord{
+		ID: claim.RunID, ScriptID: claim.ScriptID, Status: "succeeded", Logs: string(logs),
+		StartedAt: claim.StartedAt, FinishedAt: r.Clock.Now().UnixMilli(),
 	}
 	if result.err != nil {
 		run.Status, run.Error = "failed", errorMessage(result.err)
@@ -54,24 +29,70 @@ func runRecord(claim Claim, result execution, finished int64, logs string) RunRe
 		run.ItemCount = new(len(result.feed.Items))
 	}
 
-	return run
+	err := r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		return r.finish(ctx, tx, run, result, host.touched)
+	})
+	if errors.Is(err, errOutputTooLarge) {
+		run.Status, run.Error, run.ItemCount = "failed", errOutputTooLarge.Error(), nil
+		err = r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+			return r.finish(ctx, tx, run, execution{}, nil)
+		})
+	}
+
+	if err != nil {
+		return fmt.Errorf("finalize script %s: %w", claim.ScriptID, err)
+	}
+
+	return nil
 }
 
-func (r *Runner) publish(ctx context.Context, tx *sql.Tx, host *scriptHost, result execution, finished int64, logs string) error {
-	id := host.claim.ScriptID
-	_, err := tx.ExecContext(ctx, `UPDATE scripts SET last_status = ?, last_success_at = ?, last_error = ?, last_logs = ? WHERE id = ?`,
-		"succeeded", finished, "", logs, id)
+// FinishFailed finishes a failed run in the caller's write transaction without publishing output.
+func (r *Runner) FinishFailed(ctx context.Context, tx *sql.Tx, scriptID, runID string, startedAt, finishedAt int64, cause error) error {
+	run := runRecord{
+		ID: runID, ScriptID: scriptID, StartedAt: startedAt, FinishedAt: finishedAt,
+		Status: "failed", Error: errorMessage(cause), Logs: "[]",
+	}
+
+	return r.finish(ctx, tx, run, execution{}, nil)
+}
+
+func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, result execution, touched map[string]struct{}) error {
+	succeeded := run.Status == "succeeded"
+	update, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'idle', run_id = NULL, started_at = NULL,
+		next_run_at = (SELECT CASE WHEN status = 'active' THEN ? + coalesce(interval_min,
+			(SELECT value FROM settings WHERE key = 'default_interval_min')) * ? END FROM scripts WHERE id = jobs.script_id),
+		last_success_at = CASE WHEN ? THEN ? ELSE last_success_at END
+		WHERE script_id = ? AND state = 'running' AND run_id = ?`,
+		run.FinishedAt, time.Minute.Milliseconds(), succeeded, run.FinishedAt, run.ScriptID, run.ID)
 	if err != nil {
 		return err
 	}
 
-	_, err = tx.ExecContext(ctx, `INSERT INTO outputs (id, script_id, xml, etag, built_at)
-		SELECT ?, id, ?, ?, ? FROM scripts WHERE id = ?
+	matched, err := update.RowsAffected()
+	if err != nil || matched == 0 {
+		return err
+	}
+
+	if succeeded {
+		if err := r.publish(ctx, tx, run, result, touched); err != nil {
+			return err
+		}
+	}
+
+	return recordRun(ctx, tx, run)
+}
+
+func (r *Runner) publish(ctx context.Context, tx *sql.Tx, run runRecord, result execution, touched map[string]struct{}) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (script_id) DO UPDATE SET xml = excluded.xml, etag = excluded.etag, built_at = excluded.built_at`,
-		r.NewID(), string(result.xml), rss.ETag(result.xml), result.built.UnixMilli(), id)
+		r.NewID(), run.ScriptID, string(result.xml), rss.ETag(result.xml), result.built.UnixMilli())
+	if cache.IsSQLiteTooBig(err) {
+		return errOutputTooLarge
+	}
+
 	if err != nil {
 		return err
 	}
 
-	return cache.MarkAndSweep(ctx, tx, id, host.claim.RunID, slices.Collect(maps.Keys(host.touched)))
+	return cache.MarkAndSweep(ctx, tx, run.ScriptID, run.ID, slices.Collect(maps.Keys(touched)))
 }

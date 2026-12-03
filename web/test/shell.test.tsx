@@ -148,15 +148,13 @@ test('navigates across the three sidebar destinations', async () => {
   const { user } = renderApp('/');
   const nav = within(await mainNavigation());
   const home = nav.getByRole('link', { name: 'Home' });
-  const subscriptions = nav.getByRole('link', { name: 'Subscriptions' });
+  const feeds = nav.getByRole('link', { name: 'Feeds' });
   const settings = nav.getByRole('link', { name: 'Settings' });
   expect(home).toHaveAttribute('aria-current', 'page');
 
-  await user.click(subscriptions);
-  expect(
-    await screen.findByRole('heading', { name: 'Subscriptions' })
-  ).toBeVisible();
-  expect(subscriptions).toHaveAttribute('aria-current', 'page');
+  await user.click(feeds);
+  expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeVisible();
+  expect(feeds).toHaveAttribute('aria-current', 'page');
   expect(home).not.toHaveAttribute('aria-current');
 
   await user.click(settings);
@@ -164,7 +162,7 @@ test('navigates across the three sidebar destinations', async () => {
     await screen.findByRole('heading', { name: 'Settings' })
   ).toBeVisible();
   expect(settings).toHaveAttribute('aria-current', 'page');
-  expect(subscriptions).not.toHaveAttribute('aria-current');
+  expect(feeds).not.toHaveAttribute('aria-current');
 
   await user.click(home);
   expect(await screen.findByRole('heading', { name: 'Home' })).toBeVisible();

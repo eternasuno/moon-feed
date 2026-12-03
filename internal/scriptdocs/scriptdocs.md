@@ -4,16 +4,16 @@ Write a Lua 5.5 file that runs top to bottom once per run. `ctx` is the only Moo
 
 ## Input from `ctx.feeds()`
 
-The first call fetches the selected subscriptions live. Each call returns a fresh Lua table built from the same fetched data. Any fetch failure raises an error and fails the run. With no subscriptions, the result is an empty array.
+The first call fetches the selected feeds live. Each call returns a fresh Lua table built from the same fetched feed data. Any fetch failure raises an error and fails the run. Feed fetches default to a 30-second timeout and cap each response body at 5 MiB. The decoded feed data counts against the script’s memory limit. Exceeding it fails the run with `feed data exceeds the memory limit`. With no feeds, the result is an empty array.
 
-Each element has `id` (subscription ID), `url` (subscription URL), `title`, `link`, `description`, and `items`. Each item has `id` (a fingerprint unique within that subscription), `title`, `link`, `description`, `content`, and `pub_date`. Channel and item text fields from upstream may be `nil`. `pub_date` is an integer in UTC milliseconds since the Unix epoch, or `nil` when missing or unparseable. RSS uses `<pubDate>` and Atom uses `<published>` with `<updated>` as a fallback. The first configured number of upstream items are considered and deduplicated in upstream order.
+Each element has `id` (feed ID), `url` (feed URL), `title`, `link`, `description`, and `items`. Each item has `id` (a fingerprint unique within that feed), `title`, `link`, `description`, `content`, and `pub_date`. Channel and item text fields from upstream may be `nil`. `pub_date` is an integer in UTC milliseconds since the Unix epoch, or `nil` when missing or unparseable. RSS uses `<pubDate>` and Atom uses `<published>` with `<updated>` as a fallback. The first configured number of upstream items are considered and deduplicated in upstream order.
 
 ## Other `ctx` functions
 
-- `ctx.hash(...)` returns lowercase hexadecimal SHA-256. Pass strings or `nil`. Arguments are framed so boundaries and `nil` values are preserved. Include both subscription ID and item ID when making a GUID across subscriptions.
+- `ctx.hash(...)` returns lowercase hexadecimal SHA-256. Pass strings or `nil`. Arguments are framed so boundaries and `nil` values are preserved. Include both feed ID and item ID when making a GUID across feeds.
 - `ctx.now()` returns the current UTC time as integer Unix milliseconds.
 - `ctx.log(...)` converts each argument with `tostring`, joins them with spaces, and records one log line. Logs appear in the trial result, the script's latest run, and its run history (the newest 50 scheduled runs). It returns no values.
-- `ctx.cache(key, fn)` uses a per-script cache. `key` is a nonempty string of at most 1 KiB. Always pass a function as `fn`. On a hit it returns the value without calling `fn`, including when the value is `false`. On a miss it calls `fn` with no arguments. Errors propagate and `nil` is returned without storing it. The other supported values are UTF-8 strings, booleans, finite numbers, and acyclic tables of these with dense array indices or string keys. Cache values can contain at most 64 levels of tables. Unsupported values raise an error. A value that exceeds the cache's size or capacity limits is still returned.
+- `ctx.cache(key, fn)` uses a per-script cache. `key` is a nonempty string of at most 1 KiB. Always pass a function as `fn`. On a hit it returns the value without calling `fn`, including when the value is `false`. If the stored size exceeds the current memory limit, a hit raises a Lua error before loading the value. On a miss it calls `fn` with no arguments. Errors propagate and `nil` is returned without storing it. The other supported values are UTF-8 strings, booleans, finite numbers, and acyclic tables of these with dense array indices or string keys. Cache values can contain at most 64 levels of tables. Unsupported values raise an error. The script’s total cache budget (`cache_mib`) defaults to 100 MiB. Cache value conversion uses the run’s memory limit as its budget. `ctx.cache` returns a value without storing it if it exceeds the conversion budget, would exceed the total cache budget, or is too large for SQLite to store. The scheduler continues.
 
 Cache writes happen during a scheduled run. A successful run removes entries it did not use. Failed runs keep their writes and remove nothing. Saving new code retains the cache. Deleting the script removes it. A trial for an existing script can read its cache and memoize eligible misses for that trial only. Trials never write or mark entries or update the published feed.
 
@@ -21,10 +21,10 @@ Cache writes happen during a scheduled run. A successful run removes entries it 
 
 These functions return `nil, err` (a string) for ordinary failures such as network errors, blocked addresses, timeouts, oversized responses or unparseable input; check the second value. Wrong argument types or invalid options raise an error.
 
-- `ctx.fetch(url, opts?)` requests an absolute `http` or `https` URL and returns `{status, headers, body, url}`. `status` is an integer; non-2xx responses are returned normally. `headers` maps lowercase names to values, with repeated headers joined by `, `. `url` is the final URL after at most 5 redirects. Textual bodies (`text/*`, JSON, XML, JavaScript) are converted to UTF-8 from the declared or detected encoding, such as Shift_JIS, EUC-JP or GBK; other bodies are returned as raw bytes. Options: `method` (`"GET"`, `"POST"` or `"HEAD"`; default `"GET"`), `headers` (string keys and values; the configured User-Agent is sent unless you set one), `body` (string), `timeout` (positive seconds; default the fetch timeout setting, always bounded by the run deadline), and `browser` (boolean). Private, loopback and link-local addresses are rejected, including after redirects. The response size limit setting applies.
+- `ctx.fetch(url, opts?)` requests an absolute `http` or `https` URL and returns `{status, headers, body, url}`. `status` is an integer; non-2xx responses are returned normally. `headers` maps lowercase names to values, with repeated headers joined by `, `. `url` is the final URL after at most 5 redirects. Textual bodies (`text/*`, JSON, XML, JavaScript) are converted to UTF-8 from the declared or detected encoding, such as Shift_JIS, EUC-JP or GBK; other bodies are returned as raw bytes. Options: `method` (`"GET"`, `"POST"` or `"HEAD"`; default `"GET"`), `headers` (string keys and values; the configured User-Agent is sent unless you set one), `body` (string), `timeout` (positive seconds; default 30 seconds, always bounded by the run deadline), and `browser` (boolean). Private, loopback and link-local addresses are rejected, including after redirects. Each response body is capped at 5 MiB, including responses from Browserless.
 - With `browser = true` the page is rendered by the configured Browserless service, so JavaScript-built content is available. Only `GET` without a body is supported; `headers` are sent by the browser. `body` is the rendered HTML, `status` and `url` are the target page's, and `headers` contains only `content-type`. Without a configured service it returns `nil, "browserless not configured"`. Browser rendering is slower; use it only for pages that need it.
 - `ctx.extract(html, base_url)` finds the main article with Readability, without making requests, and returns `{title, byline, content, text}`. `content` is sanitized HTML with links and images resolved against `base_url`; `text` is plain text. `title` and `byline` are `nil` when not found. It returns `nil, "no readable content found"` for pages without an article.
-- `ctx.html.select(html, selector)` returns an array of the elements matching a CSS selector, in document order and at most 1000. Each element has `text` (its text content), `html` (its inner HTML) and `attrs` (a table of attribute names to values). An invalid selector returns `nil, err`.
+- `ctx.html.select(html, selector)` returns an array of all elements matching a CSS selector in document order. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded`. Each element has `text` (its text content), `html` (its inner HTML) and `attrs` (a table of attribute names to values). An invalid selector returns `nil, err`.
 
 Cache fetched pages with `ctx.cache` so each item is fetched once instead of on every run:
 
@@ -44,14 +44,14 @@ A `nil` result is not cached, so a failed fetch is retried in the next run.
 
 ## Language model
 
-`ctx.llm(prompt, opts?)` sends `prompt` as the user message to the configured OpenAI-compatible chat API and returns the reply text. Options: `system` (string system message), `model` (string; default the configured model), `max_tokens` (positive integer; default the configured value, capped by the configured cap) and `json` (boolean). With `json = true` the API is asked for a JSON object and the reply is parsed into a Lua table (a surrounding Markdown code fence is removed first); JSON `null` becomes `nil`. Ordinary failures return `nil, err`: `"llm not configured"`, `"daily token limit exceeded"`, HTTP or network errors, timeouts, and replies that are not valid JSON when `json = true`. Wrong argument types or unknown options raise an error.
+`ctx.llm(prompt, opts?)` sends `prompt` as the user message to the configured OpenAI-compatible chat API and returns the reply text. Options: `system` (string system message), `model` (string; default the configured model), and `json` (boolean). With `json = true` the API is asked for a JSON object and the reply is parsed into a Lua table (a surrounding Markdown code fence is removed first); JSON `null` becomes `nil`. Ordinary failures return `nil, err`: `"llm not configured"`, `"daily token limit exceeded"`, HTTP or network errors, timeouts, and replies that are not valid JSON when `json = true`. Wrong argument types or unknown options raise an error. LLM replies are limited to 8 MiB.
 
-All scripts and trial runs share one daily token limit that resets at 00:00 UTC. Every call that the API answers counts its reported prompt and completion tokens, even in trial runs and failed runs. Calls already in flight finish, so a day can slightly exceed the limit. Wrap calls in `ctx.cache` so each item is processed once:
+All scripts and trial runs share one daily token limit that resets at 00:00 UTC. A limit of zero disables the quota. Moonfeed logs every dispatched call, including failed calls and calls made during trials, and retains the records for 30 days. The daily total sums the prompt and completion tokens reported for those calls. Calls without usage data add zero tokens. Calls already in flight finish, so a day can slightly exceed the limit. Wrap calls in `ctx.cache` so each item is processed once:
 
 ```lua
 local summary = ctx.cache(ctx.hash("summary", item.id), function()
   local text, err = ctx.llm("Summarize in two sentences:\n" .. (item.content or item.description or ""),
-    {system = "You write concise English summaries.", max_tokens = 200})
+    {system = "You write concise English summaries."})
   if not text then ctx.log("llm failed", err) end
   return text
 end)
@@ -61,13 +61,13 @@ end)
 
 Return a table with exactly `title`, `link`, `description`, and `items`. The first three fields are strings. `items` is a dense array with keys `1` through its length. For an empty feed, set `items = {}` and still supply `title`, `link`, and `description`. Every item has exactly `guid`, `title`, `link`, `description`, and `pubDate`. The first four fields are strings. Strings must be valid UTF-8. Each `guid` must be nonempty, unique across the feed, and contain only XML-legal characters. `pubDate` is a required integer in UTC Unix milliseconds, with a UTC year from 1 through 9999. Input uses `pub_date` while output uses `pubDate`.
 
-A missing return, missing or extra fields, incorrect types, or an invalid item fail the run. Errors identify the invalid field and item index when applicable. A successful scheduled run replaces the entire output, preserves the returned item order, and sanitizes HTML in descriptions. The previous output stays available if a run fails.
+A missing return, missing or extra fields, incorrect types, or an invalid item fail the run. Errors identify the invalid field and item index when applicable. A successful scheduled run replaces the entire output, preserves the returned item order, and sanitizes HTML in descriptions. Return value conversion uses the script’s memory limit as its budget. If SQLite cannot store the rendered RSS because of its size, the run fails with `rendered RSS is too large to store` and the scheduler continues. The previous output stays available if a run fails.
 
 ## Sandbox and limits
 
 The sandbox includes `string` (excluding `string.dump`), `table`, `math`, `utf8`, and the base functions `assert`, `error`, `ipairs`, `pairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawlen`, `rawget`, and `rawset`. `pcall`, `xpcall`, metatable operations, `print`, coroutines, module loading, and dynamic code loading are unavailable. Scripts have no file, system command, or environment access.
 
-Source is limited to 256 KiB. Each execution has a 500 million CPU step limit, 128 MiB of metered VM memory, and a configurable total deadline (10 minutes by default). Input has a configurable byte limit. The configured output byte limit applies to both the returned Lua value during conversion and the rendered XML. Log messages are capped at 1000 lines and 256 KiB, with a truncation marker added if another message would exceed either cap.
+Source is limited to 256 KiB. Each script run is bounded by its total timeout (`timeout_sec`) and metered VM memory (`memory_mib`), with global defaults of 600 seconds and 128 MiB. Trials use the draft’s timeout and memory options or the global defaults. Log messages are capped at 1000 lines and 256 KiB, with a truncation marker added if another message would exceed either cap.
 
 ## Example
 
@@ -86,9 +86,9 @@ for _, feed in ipairs(ctx.feeds()) do
 end
 
 return {
-  title = "Combined subscriptions",
+  title = "Combined feeds",
   link = "https://example.com/",
-  description = "Recent items from all selected subscriptions",
+  description = "Recent items from all selected feeds",
   items = items,
 }
 ```

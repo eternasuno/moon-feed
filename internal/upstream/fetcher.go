@@ -1,4 +1,4 @@
-// Package upstream reads RSS and Atom feeds from subscription URLs.
+// Package upstream reads RSS and Atom feeds from configured URLs.
 package upstream
 
 import (
@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/mmcdole/gofeed"
 	"github.com/mmcdole/gofeed/rss"
@@ -25,20 +24,20 @@ type Fetcher struct {
 	Settings *settings.Service
 }
 
-// Fetch reads a subscription and maps the first MaxItems entries, keeping the first of each fingerprint.
-func (f *Fetcher) Fetch(ctx context.Context, sub model.Subscription) (model.Feed, error) {
-	feed, err := f.readFeed(ctx, sub.URL)
+// Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each fingerprint.
+func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	parsed, err := f.readFeed(ctx, feed.URL)
 	if err != nil {
-		return model.Feed{}, fmt.Errorf("subscription %q: %w", sub.Name, err)
+		return model.FeedData{}, fmt.Errorf("feed %q: %w", feed.Name, err)
 	}
 
-	return model.Feed{
-		ID:          sub.ID,
-		URL:         sub.URL,
-		Title:       optionalText(feed.Title),
-		Link:        optionalText(feed.Link),
-		Description: optionalText(feed.Description),
-		Items:       mapItems(feed.Items[:min(len(feed.Items), max(0, sub.MaxItems))]),
+	return model.FeedData{
+		ID:          feed.ID,
+		URL:         feed.URL,
+		Title:       optionalText(parsed.Title),
+		Link:        optionalText(parsed.Link),
+		Description: optionalText(parsed.Description),
+		Items:       mapItems(parsed.Items[:min(len(parsed.Items), max(0, feed.MaxItems))]),
 	}, nil
 }
 
@@ -54,7 +53,7 @@ func (f *Fetcher) Check(ctx context.Context, url string) (title string, err erro
 
 func (f *Fetcher) readFeed(ctx context.Context, url string) (*gofeed.Feed, error) {
 	cfg := f.Settings.Get()
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.FetchTimeoutSec)*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, settings.FetchTimeout)
 	defer cancel()
 
 	body, err := f.get(ctx, url, cfg)
@@ -123,13 +122,13 @@ func (f *Fetcher) get(ctx context.Context, feedURL string, cfg settings.Settings
 		return nil, fmt.Errorf("upstream returned HTTP %d", res.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(res.Body, cfg.MaxBodyBytes+1))
+	body, err := io.ReadAll(io.LimitReader(res.Body, settings.MaxBodyBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read feed body: %w", err)
 	}
 
-	if int64(len(body)) > cfg.MaxBodyBytes {
-		return nil, fmt.Errorf("response exceeds %d bytes", cfg.MaxBodyBytes)
+	if len(body) > settings.MaxBodyBytes {
+		return nil, fmt.Errorf("response exceeds %d bytes", settings.MaxBodyBytes)
 	}
 
 	return body, nil

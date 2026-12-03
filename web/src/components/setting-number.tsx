@@ -11,14 +11,7 @@ type NumericSetting = {
 export const SettingNumber = (
   props: SectionProps & {
     name: NumericSetting;
-    unit:
-      | 'minutes'
-      | 'seconds'
-      | 'items'
-      | 'bytes'
-      | 'workers'
-      | 'entries'
-      | 'tokens';
+    unit: 'minutes' | 'seconds' | 'items' | 'mib' | 'workers' | 'tokens';
     min: number;
     max?: number;
     hint?: string;

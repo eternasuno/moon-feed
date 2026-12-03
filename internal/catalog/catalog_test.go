@@ -93,44 +93,67 @@ func exec(t *testing.T, svc *catalog.Service, query string, args ...any) {
 
 func TestStats(t *testing.T) {
 	svc, clock := newService(t)
+	ctx := t.Context()
 	stats := require[catalog.Stats](t)
-	if got := stats(svc.Stats(t.Context())); got != (catalog.Stats{}) {
+	if got := stats(svc.Stats(ctx)); got != (catalog.Stats{}) {
 		t.Fatalf("initial stats = %+v", got)
 	}
 
-	sub := require[catalog.Subscription](t)
-	sub(svc.CreateSubscription(t.Context(), catalog.SubscriptionInput{URL: feedURL}))
-	sub(svc.CreateSubscription(t.Context(), catalog.SubscriptionInput{URL: feedURL}))
-	create := func(name string) string {
-		return require[catalog.ScriptDetail](t)(svc.CreateScript(t.Context(), catalog.ScriptInput{Name: name})).ID
-	}
-	succeeded := create("Succeeded and running")
-	failed := create("Failed")
-	retrying := create("Failed and running")
-	create("Never")
-	create("NULL schedule without a start")
+	feed := require[catalog.Feed](t)
+	feed(svc.CreateFeed(ctx, catalog.FeedInput{URL: feedURL}))
+	feed(svc.CreateFeed(ctx, catalog.FeedInput{URL: feedURL}))
+	create := require[catalog.ScriptDetail](t)
+	succeeded := create(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Succeeded and running"})).ID
+	failed := create(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Failed"})).ID
+	retrying := create(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Failed and running", Status: new("paused")})).ID
+	create(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Never"}))
+	create(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Paused without a run", Status: new("paused")}))
 	now := clock.Now().UnixMilli()
-	exec(t, svc, `UPDATE scripts SET last_status = 'succeeded', last_finished_at = ?,
-		next_run_at = NULL, last_started_at = ? WHERE id = ?`, now, now, succeeded)
-	exec(t, svc, `UPDATE scripts SET last_status = 'failed', last_finished_at = ?, last_started_at = ?
-		WHERE id = ?`, now, now, failed)
-	exec(t, svc, `UPDATE scripts SET last_status = 'failed', last_finished_at = ?,
-		next_run_at = NULL, last_started_at = ? WHERE id = ?`, now, now, retrying)
-	exec(t, svc, `UPDATE scripts SET next_run_at = NULL WHERE name = 'NULL schedule without a start'`)
-	today := clock.Now().UTC()
-	exec(t, svc, `INSERT INTO llm_usage (id, day, tokens) VALUES ('u1', ?, 120), ('u2', ?, 999)`,
-		today.Format(time.DateOnly), today.AddDate(0, 0, -1).Format(time.DateOnly))
+	recordRun(t, svc, succeeded, "failed", now-10, now-9)
+	recordRun(t, svc, succeeded, "succeeded", now-8, now-7)
+	recordRun(t, svc, failed, "failed", now-6, now-5)
+	recordRun(t, svc, retrying, "failed", now-4, now-3)
+	markRunning(t, svc, succeeded, now)
+	markRunning(t, svc, retrying, now)
+	seedLLMStats(t, svc, clock.Now())
+
+	want := catalog.Stats{
+		Scripts: catalog.ScriptCounts{Total: 5, Active: 3, Paused: 2, Succeeded: 1, Failed: 2}, Feeds: 2, Running: 2,
+		LLM: catalog.LLMUsage{TokensToday: 120, DailyLimit: 5000},
+	}
+	if got := stats(svc.Stats(ctx)); got != want {
+		t.Errorf("stats = %+v, want %+v", got, want)
+	}
+}
+
+func seedLLMStats(t *testing.T, svc *catalog.Service, now time.Time) {
+	t.Helper()
+	midnight := now.UTC().Truncate(24 * time.Hour)
+	exec(t, svc, `INSERT INTO llm_calls (id, model, status, error, input_tokens, output_tokens, called_at) VALUES
+		('before', 'test', 'succeeded', '', 999, 0, ?),
+		('start', 'test', 'succeeded', '', 40, 20, ?),
+		('unknown', 'test', 'failed', 'no usage', NULL, NULL, ?),
+		('end', 'test', 'failed', 'with usage', NULL, 60, ?),
+		('after', 'test', 'succeeded', '', 999, 0, ?)`, midnight.UnixMilli()-1, midnight.UnixMilli(),
+		now.UnixMilli(), midnight.AddDate(0, 0, 1).UnixMilli()-1, midnight.AddDate(0, 0, 1).UnixMilli())
 	cfg := svc.Settings.Get()
 	cfg.LLMDailyTokenLimit = 5000
 	if err := svc.Settings.Save(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	want := catalog.Stats{
-		Scripts: catalog.ScriptCounts{Total: 5, Succeeded: 1, Failed: 1}, Subscriptions: 2, Running: 2,
-		LLM: catalog.LLMUsage{TokensToday: 120, DailyLimit: 5000},
-	}
-	if got := stats(svc.Stats(t.Context())); got != want {
-		t.Errorf("stats = %+v, want %+v", got, want)
-	}
+func recordRun(t *testing.T, svc *catalog.Service, scriptID, status string, startedAt, finishedAt int64) {
+	t.Helper()
+	exec(t, svc, `INSERT INTO runs (id, script_id, started_at, finished_at, status, error, logs)
+		VALUES (?, ?, ?, ?, ?, '', '[]')`, svc.NewID(), scriptID, startedAt, finishedAt, status)
+}
+
+func markRunning(t *testing.T, svc *catalog.Service, scriptID string, startedAt int64) string {
+	t.Helper()
+	runID := svc.NewID()
+	exec(t, svc, `UPDATE jobs SET state = 'running', started_at = ?, run_id = ?, next_run_at = NULL WHERE script_id = ?`,
+		startedAt, runID, scriptID)
+
+	return runID
 }

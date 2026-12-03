@@ -1,25 +1,22 @@
 import { EditorView } from '@codemirror/view';
-import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
+import { fireEvent, screen } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../src/api/client';
+import { list } from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
-import { list } from '../src/api/subscriptions';
 import type { TrialResult } from '../src/api/types';
-import { deferred, makeScriptDetail, makeSubscription, now } from './fixtures';
+import { deferred, makeFeed, makeScriptDetail, now } from './fixtures';
 import { cleanupApp, renderApp } from './render';
 
 const detail = makeScriptDetail();
 const route = `/scripts/${detail.id}`;
 const draftKey = `moonfeed.draft.${detail.id}`;
 const changedCode = '-- edited\nreturn { items = {} }';
-const secondSubscription = makeSubscription({
-  id: 'subscription-2',
-  name: 'Other News',
-});
+const secondFeed = makeFeed({ id: 'feed-2', name: 'Other News' });
 
 beforeEach(() => {
   vi.mocked(scripts.get).mockResolvedValue(detail);
-  vi.mocked(list).mockResolvedValue([makeSubscription(), secondSubscription]);
+  vi.mocked(list).mockResolvedValue([makeFeed(), secondFeed]);
   vi.mocked(scripts.update).mockImplementation(async (_id, patch) => ({
     ...detail,
     ...patch,
@@ -95,7 +92,10 @@ test('creates a script with the current settings and opens its detail route', as
       name: created.name,
       code: changedCode,
       interval_min: 30,
-      subscription_ids: ['subscription-1'],
+      timeout_sec: null,
+      memory_mib: null,
+      cache_mib: null,
+      feed_ids: ['feed-1'],
     },
     expect.any(AbortSignal)
   );
@@ -131,7 +131,10 @@ test.each(['button', 'Ctrl+S'])(
         name: detail.name,
         code: changedCode,
         interval_min: detail.interval_min,
-        subscription_ids: ['subscription-1'],
+        timeout_sec: null,
+        memory_mib: null,
+        cache_mib: null,
+        feed_ids: ['feed-1'],
       },
       expect.any(AbortSignal)
     );
@@ -209,13 +212,43 @@ const expectTrialItems = () => {
   expect(screen.getByText('Preview', { selector: 'strong' })).toBeVisible();
 };
 
-test('trials the draft and current selection and renders the result', async () => {
+const expectTrialResult = async () => {
+  expect(
+    await screen.findByRole('heading', { name: 'Trial result' })
+  ).toBeVisible();
+  expectTrialItems();
+  expect(screen.getByText('trial log', { selector: 'pre' })).toBeVisible();
+  expect(screen.getByText(trialSuccess.xml, { selector: 'pre' })).toBeVisible();
+  expect(screen.getByText('Elapsed: 19 ms')).toBeVisible();
+};
+
+const overrideDraftLimits = async (
+  user: ReturnType<typeof renderApp>['user']
+) => {
+  for (const [label, global, override] of [
+    ['Run timeout', '600 s', '90'],
+    ['Memory limit', '128 MiB', '64'],
+  ] as const) {
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: `Use the global setting (${global})`,
+      })
+    );
+    const field = screen.getByRole('spinbutton', { name: label });
+    await user.clear(field);
+    await user.type(field, override);
+  }
+};
+
+test('trials the draft limits and feed selection and renders the result', async () => {
   const run = deferred<TrialResult>();
   vi.mocked(scripts.trial).mockReturnValue(run.promise);
+  vi.mocked(scripts.get).mockResolvedValue({ ...detail, status: 'paused' });
   const { user } = renderApp(route);
   replaceCode(await findEditor(), changedCode);
   await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
   await user.click(screen.getByRole('checkbox', { name: 'Other News' }));
+  await overrideDraftLimits(user);
   const button = screen.getByRole('button', { name: 'Trial run' });
   await user.click(button);
 
@@ -225,18 +258,14 @@ test('trials the draft and current selection and renders the result', async () =
     {
       script_id: detail.id,
       code: changedCode,
-      subscription_ids: [secondSubscription.id],
+      feed_ids: [secondFeed.id],
+      timeout_sec: 90,
+      memory_mib: 64,
     },
     expect.any(AbortSignal)
   );
   run.resolve(trialSuccess);
-  expect(
-    await screen.findByRole('heading', { name: 'Trial result' })
-  ).toBeVisible();
-  expectTrialItems();
-  expect(screen.getByText('trial log', { selector: 'pre' })).toBeVisible();
-  expect(screen.getByText(trialSuccess.xml, { selector: 'pre' })).toBeVisible();
-  expect(screen.getByText('Elapsed: 19 ms')).toBeVisible();
+  await expectTrialResult();
   expect(button).toBeEnabled();
   expect(scripts.update).not.toHaveBeenCalled();
 });
@@ -258,7 +287,7 @@ test('shows the invalid-return error from a new script trial', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
   expect(scripts.trial).toHaveBeenCalledExactlyOnceWith(
-    { code, subscription_ids: [] },
+    { code, feed_ids: [] },
     expect.any(AbortSignal)
   );
   expectLineTwoMarked(editor);
@@ -266,28 +295,4 @@ test('shows the invalid-return error from a new script trial', async () => {
     screen.queryByRole('heading', { name: 'Items' })
   ).not.toBeInTheDocument();
   expect(scripts.create).not.toHaveBeenCalled();
-});
-
-test('requires confirmation before deleting a script', async () => {
-  vi.mocked(scripts.remove).mockResolvedValue(undefined);
-  const { user } = renderApp(route);
-  replaceCode(await findEditor(), changedCode);
-  const button = screen.getByRole('button', { name: 'Delete script' });
-  await user.click(button);
-  const dialog = await screen.findByRole('dialog');
-  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  expect(scripts.remove).not.toHaveBeenCalled();
-
-  await user.click(button);
-  const confirmation = await screen.findByRole('dialog');
-  await user.click(
-    within(confirmation).getByRole('button', { name: 'Delete script' })
-  );
-  expect(await screen.findByRole('heading', { name: 'Home' })).toBeVisible();
-  expect(scripts.remove).toHaveBeenCalledExactlyOnceWith(
-    detail.id,
-    expect.any(AbortSignal)
-  );
-  expect(localStorage.getItem(draftKey)).toBeNull();
 });

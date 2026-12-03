@@ -164,14 +164,53 @@ func TestHTMLSelect(t *testing.T) {
 	}
 }
 
-func TestHTMLSelectLimitsAndFailures(t *testing.T) {
+func TestHTMLSelectNestedMatchesExceedMemory(t *testing.T) {
+	lim := sandbox.DefaultLimits
+	lim.Memory = 64 << 10
+	code := `
+		local html = string.rep("<div>", 300) .. string.rep("x", 4096) .. string.rep("</div>", 300)
+		return { count = #ctx.html.select(html, "div") }
+	`
+	assertError(t, sandbox.Run(t.Context(), code, &fakeHost{}, lim).Err, "memory limit exceeded")
+}
+
+func TestHTMLSelectStopsOnDeadline(t *testing.T) {
+	ctx := &expiringSelectContext{Context: t.Context(), remaining: 20}
+	code := `
+		local elements = ctx.html.select(string.rep("<i>match</i>", 1001), "i")
+		return { count = #elements }
+	`
+	result := sandbox.Run(ctx, code, &fakeHost{}, sandbox.DefaultLimits)
+	assertError(t, result.Err, "run deadline exceeded")
+	if !errors.Is(result.Err, context.DeadlineExceeded) {
+		t.Fatalf("Run error = %v, want context deadline exceeded", result.Err)
+	}
+}
+
+// Expire after execution starts and before selection has visited every match.
+type expiringSelectContext struct {
+	context.Context
+	remaining int
+}
+
+func (ctx *expiringSelectContext) Err() error {
+	if ctx.remaining == 0 {
+		return context.DeadlineExceeded
+	}
+
+	ctx.remaining--
+
+	return nil
+}
+
+func TestHTMLSelectAllMatchesAndInvalidSelector(t *testing.T) {
 	code := `
 		local many = ctx.html.select(string.rep("<i></i>", 1001), "i")
 		local none, err = ctx.html.select("<p></p>", "p[")
 		return { count = #many, missing = none == nil, err = err }`
 	result := sandbox.Run(t.Context(), code, &fakeHost{}, sandbox.DefaultLimits)
 	value, _ := result.Value.(map[string]any)
-	if result.Err != nil || value["count"] != int64(1000) || value["missing"] != true ||
+	if result.Err != nil || value["count"] != int64(1001) || value["missing"] != true ||
 		!strings.HasPrefix(value["err"].(string), "invalid selector") {
 		t.Fatalf("Run = %+v", result)
 	}

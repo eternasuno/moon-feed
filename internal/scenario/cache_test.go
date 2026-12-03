@@ -38,7 +38,7 @@ assert(value.name == "cached" and #value.values == 2 and value.values[1] == 7 an
 
 	f.nextVersion(t, id, code)
 	f.published(t, id, "Empty")
-	if state := f.script(t, id); state.Status != "succeeded" || len(state.LastLogs) != 0 {
+	if state := f.script(t, id); state.LastRun == nil || state.LastRun.Status != "succeeded" || len(state.LastLogs) != 0 {
 		t.Fatalf("later run did not reuse cached value: %+v", state)
 	}
 }
@@ -63,8 +63,8 @@ assert(ctx.cache("k", miss) == nil and ctx.cache("k", miss) == nil and n == 2)
 		f.published(t, id, "Empty")
 		f.assertCache(t, id, "k", "false")
 		f.nextVersion(t, id, `assert(ctx.cache("k", function() error("false miss") end) == false); `+emptyChannel)
-		if state := f.script(t, id); state.Status != "succeeded" {
-			t.Fatalf("false was not reused: %s", state.LastError)
+		if run := f.script(t, id).LastRun; run == nil || run.Status != "succeeded" {
+			t.Fatalf("false was not reused: %+v", run)
 		}
 	})
 	for _, tc := range []struct{ name, fn, reason string }{
@@ -89,28 +89,20 @@ assert(ctx.cache("k", miss) == nil and ctx.cache("k", miss) == nil and n == 2)
 }
 
 func TestCache_CacheAtCapacity(t *testing.T) {
-	for _, limit := range []string{"entries", "bytes"} {
-		t.Run(limit, func(t *testing.T) {
-			f := newFixture(t)
-			prefs := f.prefs.Get()
-			if limit == "entries" {
-				prefs.CacheMaxEntries = 1
-			} else {
-				prefs.CacheMaxTotalBytes = len(`"old"`)
-			}
-
-			f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
-			const code = `
-assert(ctx.cache("existing", function() return "old" end) == "old")
+	f := newFixture(t)
+	prefs := f.prefs.Get()
+	prefs.DefaultCacheMiB = 2
+	f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
+	const code = `
+local full = string.rep("x", 2 * 1024 * 1024 - 2)
+assert(ctx.cache("existing", function() return full end) == full)
 assert(ctx.cache("overflow", function() return "new" end) == "new")
 ` + emptyChannel
-			id := f.createScript(t, "P", code)
-			f.runDue(t)
-			f.published(t, id, "Empty")
-			f.assertCache(t, id, "existing", `"old"`)
-			f.assertCache(t, id, "overflow", "")
-		})
-	}
+	id := f.createScript(t, "P", code)
+	f.runDue(t)
+	f.published(t, id, "Empty")
+	f.assertCache(t, id, "existing", `"`+strings.Repeat("x", (2<<20)-2)+`"`)
+	f.assertCache(t, id, "overflow", "")
 }
 
 func TestCache_SweepAfterASuccessfulRun(t *testing.T) {

@@ -24,21 +24,6 @@ export const formatDateTime = (value: number, locale: string) =>
     timeStyle: 'short',
   }).format(value);
 
-const byteUnits = ['B', 'KiB', 'MiB', 'GiB'] as const;
-
-export const formatBytes = (bytes: number) => {
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < byteUnits.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-
-  const rounded = Number.isInteger(value) ? value : Number(value.toFixed(1));
-
-  return `${rounded} ${byteUnits[unit]}`;
-};
-
 export const safeHttpUrl = (value: string | undefined) => {
   if (!value) return undefined;
 

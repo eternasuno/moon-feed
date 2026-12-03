@@ -3,14 +3,16 @@ package cache_test
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/cache"
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/ids"
-	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func TestInsertAndLookup(t *testing.T) {
@@ -18,40 +20,54 @@ func TestInsertAndLookup(t *testing.T) {
 	scriptID := createScript(t, s)
 	runID := s.NewID()
 	assertLookup(t, s, scriptID, "key", "", false)
-	assertInsert(t, s, scriptID, runID, "key", `false`, true)
+	assertInsert(t, s, scriptID, runID, "key", `false`, 100, true)
 	assertLookup(t, s, scriptID, "key", `false`, true)
 	assertLookup(t, s, createScript(t, s), "key", "", false)
 }
 
-func TestInsertCapacity(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		maxEntries int
-		maxBytes   int
-	}{
-		{name: "entry limit", maxEntries: 1, maxBytes: 100},
-		{name: "byte limit", maxEntries: 10, maxBytes: 4},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := openCache(t)
-			v := s.Settings.Get()
-			v.CacheMaxEntries = tc.maxEntries
-			v.CacheMaxTotalBytes = tc.maxBytes
-			if err := s.Settings.Save(t.Context(), v); err != nil {
-				t.Fatal(err)
-			}
+func TestInsertSQLiteTooBigKeepsPreviousEntry(t *testing.T) {
+	s := openCache(t)
+	scriptID := createScript(t, s)
+	assertInsert(t, s, scriptID, s.NewID(), "key", `false`, 4096, true)
 
-			scriptID := createScript(t, s)
-			runID := s.NewID()
-			assertInsert(t, s, scriptID, runID, "key", `"é"`, true)
-			assertInsert(t, s, scriptID, runID, "new", `0`, false)
-			assertLookup(t, s, scriptID, "new", "", false)
-			assertInsert(t, s, createScript(t, s), runID, "new", `0`, true)
-			assertLookup(t, s, scriptID, "key", `"é"`, true)
-			assertInsert(t, s, scriptID, s.NewID(), "key", `null`, true)
-			assertLookup(t, s, scriptID, "key", `null`, true)
-		})
+	// The writer has one connection. Return it to the pool with the lower limit.
+	conn, err := s.DB.Write.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	_, limitErr := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_LENGTH, 1024)
+	if closeErr := conn.Close(); limitErr != nil || closeErr != nil {
+		t.Fatalf("set SQLite length limit: %v, close connection: %v", limitErr, closeErr)
+	}
+
+	assertInsert(t, s, scriptID, s.NewID(), "key", `"`+strings.Repeat("x", 2048)+`"`, 4096, false)
+	assertLookup(t, s, scriptID, "key", `false`, true)
+	assertInsert(t, s, scriptID, s.NewID(), "key", `true`, 4096, true)
+}
+
+func TestInsertCapacity(t *testing.T) {
+	s := openCache(t)
+	scriptID := createScript(t, s)
+	runID := s.NewID()
+	assertInsert(t, s, scriptID, runID, "key", `"é"`, 5, true)
+	assertInsert(t, s, scriptID, runID, "fits", `0`, 5, true)
+	assertInsert(t, s, scriptID, runID, "new", `0`, 5, false)
+	assertLookup(t, s, scriptID, "new", "", false)
+	assertInsert(t, s, createScript(t, s), runID, "new", `0`, 5, true)
+}
+
+func TestInsertReplacementCapacity(t *testing.T) {
+	s := openCache(t)
+	scriptID := createScript(t, s)
+	runID := s.NewID()
+	assertInsert(t, s, scriptID, runID, "key", `false`, 6, true)
+	assertInsert(t, s, scriptID, runID, "other", `0`, 6, true)
+	assertInsert(t, s, scriptID, s.NewID(), "key", `"nope"`, 6, false)
+	assertLookup(t, s, scriptID, "key", `false`, true)
+	assertInsert(t, s, scriptID, s.NewID(), "key", `null`, 6, true)
+	assertLookup(t, s, scriptID, "key", `null`, true)
+	assertInsert(t, s, scriptID, runID, "new", `0`, 6, true)
 }
 
 func TestInsertAfterScriptDeletion(t *testing.T) {
@@ -59,14 +75,14 @@ func TestInsertAfterScriptDeletion(t *testing.T) {
 	scriptID := createScript(t, s)
 	runID := s.NewID()
 	deleteScript(t, s, scriptID)
-	assertInsert(t, s, scriptID, runID, "key", `0`, false)
+	assertInsert(t, s, scriptID, runID, "key", `0`, 100, false)
 	assertLookup(t, s, scriptID, "key", "", false)
 }
 
 func TestScriptDeletionCascades(t *testing.T) {
 	s := openCache(t)
 	scriptID := createScript(t, s)
-	assertInsert(t, s, scriptID, s.NewID(), "key", `0`, true)
+	assertInsert(t, s, scriptID, s.NewID(), "key", `0`, 100, true)
 	deleteScript(t, s, scriptID)
 	assertLookup(t, s, scriptID, "key", "", false)
 }
@@ -77,10 +93,10 @@ func TestMarkAndSweep(t *testing.T) {
 	otherID := createScript(t, s)
 	oldRunID, runID := s.NewID(), s.NewID()
 	key := `key'with"quotes?`
-	assertInsert(t, s, scriptID, oldRunID, key, `1`, true)
-	assertInsert(t, s, scriptID, oldRunID, "stale", `2`, true)
-	assertInsert(t, s, scriptID, runID, "new", `3`, true)
-	assertInsert(t, s, otherID, oldRunID, "stale", `4`, true)
+	assertInsert(t, s, scriptID, oldRunID, key, `1`, 100, true)
+	assertInsert(t, s, scriptID, oldRunID, "stale", `2`, 100, true)
+	assertInsert(t, s, scriptID, runID, "new", `3`, 100, true)
+	assertInsert(t, s, otherID, oldRunID, "stale", `4`, 100, true)
 
 	touched := make([]string, 2001)
 	for i := range touched {
@@ -111,13 +127,7 @@ func openCache(t *testing.T) *cache.Store {
 			t.Error(err)
 		}
 	})
-	newID := ids.Sequence()
-	service, err := settings.Load(t.Context(), db, newID, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return &cache.Store{DB: db, Settings: service, NewID: newID, Clock: clock.NewFake(time.Unix(100, 0))}
+	return &cache.Store{DB: db, NewID: ids.Sequence(), Clock: clock.NewFake(time.Unix(100, 0))}
 }
 
 func createScript(t *testing.T, s *cache.Store) string {
@@ -125,8 +135,8 @@ func createScript(t *testing.T, s *cache.Store) string {
 	id := s.NewID()
 	now := s.Clock.Now().UnixMilli()
 	_, err := s.DB.Write.ExecContext(t.Context(), `INSERT INTO scripts
-		(id, name, code, interval_min, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		id, "script", "", 5, now, now)
+		(id, name, code, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		id, "script", "", "active", now, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,9 +151,9 @@ func deleteScript(t *testing.T, s *cache.Store, id string) {
 	}
 }
 
-func assertInsert(t *testing.T, s *cache.Store, scriptID, runID, key, data string, want bool) {
+func assertInsert(t *testing.T, s *cache.Store, scriptID, runID, key, data string, maxTotalBytes int64, want bool) {
 	t.Helper()
-	got, err := s.Insert(t.Context(), scriptID, runID, key, []byte(data))
+	got, err := s.Insert(t.Context(), scriptID, runID, key, []byte(data), maxTotalBytes)
 	if err != nil || got != want {
 		t.Fatalf("Insert(%q) = (%t, %v), want (%t, nil)", key, got, err, want)
 	}

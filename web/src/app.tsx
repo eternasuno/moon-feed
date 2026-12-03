@@ -8,11 +8,11 @@ import { onSettled } from 'solid-js';
 import { AuthenticatedLayout } from './components/shell';
 import { ToastProvider } from './components/toast';
 import { I18nProvider } from './i18n';
+import { FeedsPage } from './pages/feeds';
 import { HomePage } from './pages/home';
 import { Login } from './pages/login';
 import { ScriptPage } from './pages/script-page';
 import { SettingsPage } from './pages/settings';
-import { SubscriptionsPage } from './pages/subscriptions';
 import { ThemeProvider } from './theme';
 
 const HomeRedirect = () => {
@@ -31,7 +31,7 @@ const Router = createRouter({
         defineRoute({ path: '/', component: HomePage }),
         defineRoute({ path: '/scripts/new', component: ScriptPage }),
         defineRoute({ path: '/scripts/:id', component: ScriptPage }),
-        defineRoute({ path: '/subscriptions', component: SubscriptionsPage }),
+        defineRoute({ path: '/feeds', component: FeedsPage }),
         defineRoute({ path: '/settings', component: SettingsPage }),
       ]),
     }),

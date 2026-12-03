@@ -1,4 +1,4 @@
-export type Subscription = {
+export type Feed = {
   id: string;
   name: string;
   url: string;
@@ -8,25 +8,35 @@ export type Subscription = {
   used_by: Array<{ id: string; name: string }>;
 };
 
-export type SubscriptionInput = {
+export type FeedInput = {
   name?: string;
   url: string;
   /** Null follows the global `default_max_items`. */
-  max_items: number | null;
+  max_items?: number | null;
 };
 
-export type ScriptSummary = {
+export type FeedPatch = Partial<FeedInput>;
+
+export type ScriptStatus = 'active' | 'paused';
+
+type ScriptLimits = {
+  interval_min: number | null;
+  timeout_sec: number | null;
+  memory_mib: number | null;
+  cache_mib: number | null;
+};
+
+export type ScriptSummary = ScriptLimits & {
   id: string;
   name: string;
-  /** Null follows the global `default_interval_min`. */
-  interval_min: number | null;
-  status: 'never' | 'running' | 'succeeded' | 'failed';
-  last_started_at: number | null;
-  last_finished_at: number | null;
+  status: ScriptStatus;
+  state: 'idle' | 'running';
+  started_at: number | null;
+  next_run_at: number | null;
   last_success_at: number | null;
-  last_error: string;
+  last_run: RunSummary | null;
   output_url: string;
-  subscription_ids: Array<string>;
+  feed_ids: Array<string>;
 };
 
 export type ScriptDetail = ScriptSummary & {
@@ -34,19 +44,24 @@ export type ScriptDetail = ScriptSummary & {
   last_logs: Array<string>;
 };
 
-export type ScriptInput = {
+export type ScriptInput = Partial<ScriptLimits> & {
   name: string;
   code: string;
-  /** Null follows the global `default_interval_min`. */
-  interval_min: number | null;
-  subscription_ids: Array<string>;
+  status?: ScriptStatus;
+  feed_ids: Array<string>;
 };
 
 export type ScriptPatch = Partial<ScriptInput>;
 
 export type Stats = {
-  scripts: { total: number; succeeded: number; failed: number };
-  subscriptions: number;
+  scripts: {
+    total: number;
+    active: number;
+    paused: number;
+    succeeded: number;
+    failed: number;
+  };
+  feeds: number;
   running: number;
   /** Today's tokens (UTC); a zero limit means unlimited. */
   llm: { tokens_today: number; daily_limit: number };
@@ -67,7 +82,9 @@ export type RunDetail = RunSummary & { logs: Array<string> };
 export type TrialRequest = {
   script_id?: string;
   code: string;
-  subscription_ids: Array<string>;
+  feed_ids: Array<string>;
+  timeout_sec?: number | null;
+  memory_mib?: number | null;
 };
 
 export type TrialResult = {
@@ -92,18 +109,12 @@ export type TrialResult = {
 
 export type Settings = {
   concurrency: number;
-  min_interval_min: number;
   default_interval_min: number;
   default_max_items: number;
-  run_deadline_sec: number;
-  max_input_bytes: number;
-  max_output_bytes: number;
+  default_timeout_sec: number;
+  default_memory_mib: number;
+  default_cache_mib: number;
   user_agent: string;
-  fetch_timeout_sec: number;
-  max_body_bytes: number;
-  cache_max_entry_bytes: number;
-  cache_max_entries: number;
-  cache_max_total_bytes: number;
   browserless_endpoint: string;
   /** Masked; empty when no token is set. */
   browserless_token: string;
@@ -112,8 +123,6 @@ export type Settings = {
   llm_api_key: string;
   llm_model: string;
   llm_timeout_sec: number;
-  llm_default_max_tokens: number;
-  llm_max_tokens_cap: number;
   /** Zero means unlimited. */
   llm_daily_token_limit: number;
 };

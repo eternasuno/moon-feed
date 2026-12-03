@@ -1,0 +1,38 @@
+export const zh = {
+  'feeds.add': '添加订阅源',
+  'feeds.edit': '编辑',
+  'feeds.editNamed': '编辑「{name}」',
+  'feeds.delete': '删除',
+  'feeds.deleteNamed': '删除「{name}」',
+  'feeds.deleteNote': '使用此订阅源的脚本只有在下次成功运行后才会更新输出。',
+  'feeds.deleted': '订阅源已删除。',
+  'feeds.empty': '还没有订阅源',
+  'feeds.url': '订阅源网址',
+  'feeds.name': '名称（可选）',
+  'feeds.maxItems': '最多条目数',
+  'feeds.usedBy': '使用此订阅源的脚本',
+  'feeds.unused': '没有脚本使用此订阅源',
+  'feeds.save': '保存订阅源',
+  'feeds.saving': '正在保存…',
+  'feeds.saved': '订阅源已保存。',
+};
+
+export const en = {
+  'feeds.add': 'Add feed',
+  'feeds.edit': 'Edit',
+  'feeds.editNamed': 'Edit {name}',
+  'feeds.delete': 'Delete',
+  'feeds.deleteNamed': 'Delete {name}',
+  'feeds.deleteNote':
+    'Their outputs change only after their next successful run.',
+  'feeds.deleted': 'Feed deleted.',
+  'feeds.empty': 'No feeds yet',
+  'feeds.url': 'Feed URL',
+  'feeds.name': 'Name (optional)',
+  'feeds.maxItems': 'Maximum items',
+  'feeds.usedBy': 'Scripts using this feed',
+  'feeds.unused': 'No scripts use this feed',
+  'feeds.save': 'Save feed',
+  'feeds.saving': 'Saving…',
+  'feeds.saved': 'Feed saved.',
+} satisfies Record<keyof typeof zh, string>;

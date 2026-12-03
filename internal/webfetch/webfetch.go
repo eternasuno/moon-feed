@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"golang.org/x/net/html/charset"
 
@@ -37,7 +36,7 @@ func (c *Client) Fetch(ctx context.Context, req model.FetchRequest) (model.Fetch
 	cfg := c.Settings.Get()
 	timeout := req.Timeout
 	if timeout <= 0 {
-		timeout = time.Duration(cfg.FetchTimeoutSec) * time.Second
+		timeout = settings.FetchTimeout
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -72,7 +71,7 @@ func (c *Client) direct(ctx context.Context, req model.FetchRequest, cfg setting
 	}
 	defer func() { _ = res.Body.Close() }()
 
-	data, err := readBody(res.Body, cfg.MaxBodyBytes)
+	data, err := readBody(res.Body)
 	if err != nil {
 		return model.FetchResponse{}, err
 	}
@@ -88,14 +87,14 @@ func (c *Client) direct(ctx context.Context, req model.FetchRequest, cfg setting
 	}, nil
 }
 
-func readBody(body io.Reader, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+func readBody(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, settings.MaxBodyBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("response exceeds %d bytes", limit)
+	if len(data) > settings.MaxBodyBytes {
+		return nil, fmt.Errorf("response exceeds %d bytes", settings.MaxBodyBytes)
 	}
 
 	return data, nil

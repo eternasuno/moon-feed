@@ -4,19 +4,13 @@ import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { BrowserlessSection } from '../components/browserless-settings';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
-import {
-  fieldError,
-  formError,
-  NumberField,
-  TextField,
-} from '../components/form-fields';
+import { fieldError, formError, TextField } from '../components/form-fields';
 import { Icon } from '../components/icons';
 import { LLMSection } from '../components/llm-settings';
 import { PageHeader, Section } from '../components/page-header';
 import { readSecret } from '../components/secret-field';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
 import { useToast } from '../components/toast';
-import { formatBytes } from '../format';
 import { useI18n } from '../i18n';
 import { useSettings } from '../resources';
 
@@ -42,30 +36,20 @@ const LoadedSettings = () => {
   return <SettingsForm initial={settings()} />;
 };
 
-const mib = 1024 * 1024;
-
 const readSettings = (data: FormData): SettingsUpdate => ({
   concurrency: Number(data.get('concurrency')),
-  min_interval_min: Number(data.get('min_interval_min')),
   default_interval_min: Number(data.get('default_interval_min')),
   default_max_items: Number(data.get('default_max_items')),
-  run_deadline_sec: Number(data.get('run_deadline_sec')),
-  max_input_bytes: Number(data.get('max_input_bytes')),
-  max_output_bytes: Number(data.get('max_output_bytes')),
+  default_timeout_sec: Number(data.get('default_timeout_sec')),
+  default_memory_mib: Number(data.get('default_memory_mib')),
+  default_cache_mib: Number(data.get('default_cache_mib')),
   user_agent: String(data.get('user_agent')),
-  fetch_timeout_sec: Number(data.get('fetch_timeout_sec')),
-  max_body_bytes: Number(data.get('max_body_bytes')),
-  cache_max_entry_bytes: Number(data.get('cache_max_entry_bytes')),
-  cache_max_entries: Number(data.get('cache_max_entries')),
-  cache_max_total_bytes: Number(data.get('cache_max_total_bytes')),
   browserless_endpoint: String(data.get('browserless_endpoint')).trim(),
   browserless_token: readSecret(data, 'browserless_token'),
   llm_base_url: String(data.get('llm_base_url')).trim(),
   llm_api_key: readSecret(data, 'llm_api_key'),
   llm_model: String(data.get('llm_model')).trim(),
   llm_timeout_sec: Number(data.get('llm_timeout_sec')),
-  llm_default_max_tokens: Number(data.get('llm_default_max_tokens')),
-  llm_max_tokens_cap: Number(data.get('llm_max_tokens_cap')),
   llm_daily_token_limit: Number(data.get('llm_daily_token_limit')),
 });
 
@@ -132,7 +116,6 @@ const SettingsForm = (props: { initial: Settings }) => {
             <>
               <GlobalSection settings={values} error={form.error()} />
               <FetchSection settings={values} error={form.error()} />
-              <CacheSection settings={values} error={form.error()} />
               <BrowserlessSection settings={values} error={form.error()} />
               <LLMSection settings={values} error={form.error()} />
             </>
@@ -171,16 +154,10 @@ const GlobalSection = (props: SectionProps) => {
         <SettingNumber
           settings={props.settings}
           error={props.error}
-          name="min_interval_min"
-          unit="minutes"
-          min={1}
-        />
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
           name="default_interval_min"
           unit="minutes"
-          min={1}
+          min={15}
+          max={525600}
         />
         <SettingNumber
           settings={props.settings}
@@ -201,7 +178,7 @@ const ScriptLimits = (props: SectionProps) => (
     <SettingNumber
       settings={props.settings}
       error={props.error}
-      name="run_deadline_sec"
+      name="default_timeout_sec"
       unit="seconds"
       min={30}
       max={3600}
@@ -209,18 +186,18 @@ const ScriptLimits = (props: SectionProps) => (
     <SettingNumber
       settings={props.settings}
       error={props.error}
-      name="max_input_bytes"
-      unit="bytes"
-      min={mib}
-      max={256 * mib}
+      name="default_memory_mib"
+      unit="mib"
+      min={16}
+      max={1024}
     />
     <SettingNumber
       settings={props.settings}
       error={props.error}
-      name="max_output_bytes"
-      unit="bytes"
-      min={mib}
-      max={256 * mib}
+      name="default_cache_mib"
+      unit="mib"
+      min={1}
+      max={1024}
     />
   </>
 );
@@ -237,82 +214,6 @@ const FetchSection = (props: SectionProps) => {
         required
         error={fieldError(props.error, 'user_agent')}
       />
-      <div class="grid gap-4 sm:grid-cols-2">
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="fetch_timeout_sec"
-          unit="seconds"
-          min={1}
-          max={300}
-        />
-        <MaxBodyField
-          value={props.settings.max_body_bytes}
-          error={props.error}
-        />
-      </div>
     </Section>
-  );
-};
-
-const CacheSection = (props: SectionProps) => {
-  const { t } = useI18n();
-
-  return (
-    <Section title={t('settings.cache')} description={t('settings.cacheHint')}>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="cache_max_entry_bytes"
-          unit="bytes"
-          min={1}
-        />
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="cache_max_entries"
-          unit="entries"
-          min={1}
-        />
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="cache_max_total_bytes"
-          unit="bytes"
-          min={1}
-        />
-      </div>
-    </Section>
-  );
-};
-
-const MaxBodyField = (props: { value: number; error: unknown }) => {
-  const { t } = useI18n();
-  const [bytes, setBytes] = createSignal(() => props.value, {
-    name: 'max body bytes preview',
-  });
-
-  return (
-    <div
-      onInput={(event) => {
-        if (event.target instanceof HTMLInputElement)
-          setBytes(event.target.valueAsNumber);
-      }}
-    >
-      <NumberField
-        name="max_body_bytes"
-        label={t('settings.max_body_bytes')}
-        hint={t('settings.max_body_bytesHint', {
-          size: formatBytes(Number.isFinite(bytes()) ? bytes() : props.value),
-        })}
-        unit={t('settings.unit.bytes')}
-        value={props.value}
-        min={64 * 1024}
-        max={50 * mib}
-        required
-        error={fieldError(props.error, 'max_body_bytes')}
-      />
-    </div>
   );
 };

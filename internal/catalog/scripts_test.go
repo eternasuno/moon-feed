@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/catalog"
+	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 func TestScriptCRUD(t *testing.T) {
@@ -17,9 +18,10 @@ func TestScriptCRUD(t *testing.T) {
 	get := require[catalog.ScriptDetail](t)
 	list := require[[]catalog.ScriptSummary](t)
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", Code: "return {}"}))
-	if script.ID == "" || script.Name != "Script" || script.Code != "return {}" || script.Status != "never" ||
+	if script.ID == "" || script.Name != "Script" || script.Code != "return {}" || script.Status != "active" || script.State != "idle" ||
+		script.StartedAt != nil || script.LastRun != nil || !reflect.DeepEqual(script.NextRunAt, new(clock.Now().UnixMilli())) ||
 		script.IntervalMin != nil || !reflect.DeepEqual(script.LastLogs, []string{}) ||
-		!reflect.DeepEqual(script.SubscriptionIDs, []string{}) {
+		!reflect.DeepEqual(script.FeedIDs, []string{}) {
 		t.Fatalf("created script = %+v", script)
 	}
 
@@ -28,10 +30,10 @@ func TestScriptCRUD(t *testing.T) {
 		t.Errorf("listed scripts = %+v", got)
 	}
 
-	sub := require[catalog.Subscription](t)(svc.CreateSubscription(ctx, catalog.SubscriptionInput{Name: "Feed", URL: feedURL}))
-	patch := catalog.ScriptPatch{Name: new("Renamed"), Code: new("return {title = 'updated'}"), SubscriptionIDs: &[]string{sub.ID}}
+	feed := require[catalog.Feed](t)(svc.CreateFeed(ctx, catalog.FeedInput{Name: "Feed", URL: feedURL}))
+	patch := catalog.ScriptPatch{Name: new("Renamed"), Code: new("return {title = 'updated'}"), FeedIDs: &[]string{feed.ID}}
 	want := script
-	want.Name, want.Code, want.SubscriptionIDs = *patch.Name, *patch.Code, *patch.SubscriptionIDs
+	want.Name, want.Code, want.FeedIDs = *patch.Name, *patch.Code, *patch.FeedIDs
 	if got := get(svc.UpdateScript(ctx, script.ID, patch)); !reflect.DeepEqual(got, want) {
 		t.Errorf("updated script = %+v, want %+v", got, want)
 	}
@@ -40,21 +42,27 @@ func TestScriptCRUD(t *testing.T) {
 		t.Errorf("script detail = %+v, want %+v", got, want)
 	}
 
-	cleared := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{SubscriptionIDs: &[]string{}}))
-	if cleared.SubscriptionIDs == nil || len(cleared.SubscriptionIDs) != 0 {
-		t.Errorf("cleared selections = %#v", cleared.SubscriptionIDs)
+	cleared := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{FeedIDs: &[]string{}}))
+	if cleared.FeedIDs == nil || len(cleared.FeedIDs) != 0 {
+		t.Errorf("cleared selections = %#v", cleared.FeedIDs)
 	}
 
-	if err := svc.DeleteScript(ctx, script.ID); err != nil {
+	assertScriptDeleted(t, svc, script.ID)
+}
+
+func assertScriptDeleted(t *testing.T, svc *catalog.Service, id string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := svc.DeleteScript(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := svc.GetScript(ctx, script.ID)
+	_, err := svc.GetScript(ctx, id)
 	assertMissing(t, err)
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{})
+	_, err = svc.UpdateScript(ctx, id, catalog.ScriptPatch{})
 	assertMissing(t, err)
-	assertMissing(t, svc.DeleteScript(ctx, script.ID))
-	if got := list(svc.ListScripts(ctx)); got == nil || len(got) != 0 {
+	assertMissing(t, svc.DeleteScript(ctx, id))
+	if got := require[[]catalog.ScriptSummary](t)(svc.ListScripts(ctx)); got == nil || len(got) != 0 {
 		t.Errorf("list after delete = %#v, want empty array", got)
 	}
 }
@@ -74,23 +82,23 @@ func TestScriptValidationAndRollback(t *testing.T) {
 	assertValidation(t, err, "code", syntaxMessage)
 	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "  "})
 	assertValidation(t, err, "name", "")
-	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", IntervalMin: new(svc.Settings.Get().MinIntervalMin - 1)})
+	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", IntervalMin: new(settings.MinIntervalMin - 1)})
 	assertValidation(t, err, "interval_min", "")
-	sub := require[catalog.Subscription](t)(svc.CreateSubscription(ctx, catalog.SubscriptionInput{URL: feedURL}))
-	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", SubscriptionIDs: []string{sub.ID, "missing"}})
-	assertValidation(t, err, "subscription_ids", `unknown subscription "missing"`)
+	feed := require[catalog.Feed](t)(svc.CreateFeed(ctx, catalog.FeedInput{URL: feedURL}))
+	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", FeedIDs: []string{feed.ID, "missing"}})
+	assertValidation(t, err, "feed_ids", `unknown feed "missing"`)
 	if got := require[[]catalog.ScriptSummary](t)(svc.ListScripts(ctx)); len(got) != 0 {
 		t.Fatalf("rejected creates persisted scripts: %+v", got)
 	}
 
 	get := require[catalog.ScriptDetail](t)
-	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Original", Code: "return {}", SubscriptionIDs: []string{sub.ID}}))
+	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Original", Code: "return {}", FeedIDs: []string{feed.ID}}))
 	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Code: new("broken"), IntervalMin: catalog.Some(0)})
 	assertValidation(t, err, "code", syntaxMessage)
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(svc.Settings.Get().MinIntervalMin - 1)})
+	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(settings.MinIntervalMin - 1)})
 	assertValidation(t, err, "interval_min", "")
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Name: new("Unsaved"), SubscriptionIDs: &[]string{"missing"}})
-	assertValidation(t, err, "subscription_ids", `unknown subscription "missing"`)
+	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Name: new("Unsaved"), FeedIDs: &[]string{"missing"}})
+	assertValidation(t, err, "feed_ids", `unknown feed "missing"`)
 	if got := get(svc.GetScript(ctx, script.ID)); !reflect.DeepEqual(got, script) {
 		t.Errorf("script after rejected patches = %+v, want %+v", got, script)
 	}
@@ -116,12 +124,12 @@ func TestChangingScriptInterval(t *testing.T) {
 	get := require[catalog.ScriptDetail](t)
 	finished := clock.Now()
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script"}))
-	exec(t, svc, `UPDATE scripts SET last_finished_at = ?, last_status = 'succeeded', next_run_at = ? WHERE id = ?`,
-		finished.UnixMilli(), finished.Add(time.Hour).UnixMilli(), script.ID)
+	recordRun(t, svc, script.ID, "succeeded", finished.Add(-time.Minute).UnixMilli(), finished.UnixMilli())
+	exec(t, svc, `UPDATE jobs SET next_run_at = ? WHERE script_id = ?`, finished.Add(time.Hour).UnixMilli(), script.ID)
 	clock.Advance(10 * time.Minute)
 	updated := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(30)}))
 	assertDue(t, svc, script.ID, new(finished.Add(30*time.Minute).UnixMilli()))
-	if *updated.IntervalMin != 30 || updated.Status != "succeeded" {
+	if *updated.IntervalMin != 30 || updated.LastRun == nil || updated.LastRun.Status != "succeeded" {
 		t.Errorf("idle script = %+v", updated)
 	}
 
@@ -129,10 +137,10 @@ func TestChangingScriptInterval(t *testing.T) {
 	get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(15)}))
 	assertDue(t, svc, script.ID, new(clock.Now().UnixMilli()))
 
-	exec(t, svc, `UPDATE scripts SET next_run_at = NULL, last_started_at = ? WHERE id = ?`, clock.Now().UnixMilli(), script.ID)
+	markRunning(t, svc, script.ID, clock.Now().UnixMilli())
 	updated = get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(45)}))
 	assertDue(t, svc, script.ID, nil)
-	if *updated.IntervalMin != 45 || updated.Status != "running" {
+	if *updated.IntervalMin != 45 || updated.State != "running" {
 		t.Errorf("running script = %+v", updated)
 	}
 }
@@ -151,7 +159,7 @@ func TestChangingIntervalBeforeFirstRun(t *testing.T) {
 func assertDue(t *testing.T, svc *catalog.Service, id string, want *int64) {
 	t.Helper()
 	var got *int64
-	if err := svc.DB.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM scripts WHERE id = ?`, id).Scan(&got); err != nil {
+	if err := svc.DB.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM jobs WHERE script_id = ?`, id).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 
@@ -175,32 +183,50 @@ func TestScriptRunDetailsAndCacheLifecycle(t *testing.T) {
 	get := require[catalog.ScriptDetail](t)
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script"}))
 	now := clock.Now().UnixMilli()
-	exec(t, svc, `UPDATE scripts SET last_started_at = ?, last_finished_at = ?, last_success_at = ?, last_status = 'failed',
-		last_error = 'bad run', last_logs = '["first", "second"]' WHERE id = ?`, now, now, now-1, script.ID)
-	exec(t, svc, `INSERT INTO cache_entries (id, script_id, key, value, size, last_run_id, created_at)
+	recordRun(t, svc, script.ID, "succeeded", now-2, now-1)
+	exec(t, svc, `INSERT INTO runs (id, script_id, started_at, finished_at, status, error, logs, item_count) VALUES
+		('older-tie', ?, ?, ?, 'succeeded', '', '[]', NULL),
+		('run', ?, ?, ?, 'failed', 'bad run', '["first", "second"]', 0)`, script.ID, now, now, script.ID, now, now)
+	exec(t, svc, `UPDATE jobs SET last_success_at = ? WHERE script_id = ?`, now-1, script.ID)
+	exec(t, svc, `INSERT INTO cache_entries (id, script_id, key, value, size_bytes, last_run_id, created_at)
 		VALUES (?, ?, 'k', '42', 2, 'run', ?)`, svc.NewID(), script.ID, now)
 	exec(t, svc, `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, '<rss/>', 'etag', ?)`, svc.NewID(), script.ID, now)
 
 	updated := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Code: new("return {} changed")}))
 	want := script.ScriptSummary
-	want.Status, want.LastError = "failed", "bad run"
-	want.LastStartedAt, want.LastFinishedAt, want.LastSuccessAt = &now, &now, new(now-1)
+	want.LastRun = &catalog.RunSummary{ID: "run", StartedAt: now, FinishedAt: now, Status: "failed", Error: "bad run", ItemCount: new(0)}
+	want.LastSuccessAt = new(now - 1)
 	if !reflect.DeepEqual(updated.ScriptSummary, want) || !slices.Equal(updated.LastLogs, []string{"first", "second"}) {
 		t.Errorf("run details after edit = %+v", updated)
 	}
 
+	if got := get(svc.GetScript(ctx, script.ID)); !reflect.DeepEqual(got, updated) {
+		t.Errorf("get after edit = %+v, want %+v", got, updated)
+	}
+
+	if got := require[[]catalog.ScriptSummary](t)(svc.ListScripts(ctx)); !reflect.DeepEqual(got, []catalog.ScriptSummary{want}) {
+		t.Errorf("list after edit = %+v", got)
+	}
+
+	assertScriptCacheLifecycle(t, svc, script.ID)
+}
+
+func assertScriptCacheLifecycle(t *testing.T, svc *catalog.Service, id string) {
+	t.Helper()
+	ctx := t.Context()
 	var value string
-	if err := svc.DB.Read.QueryRowContext(ctx, `SELECT value FROM cache_entries WHERE script_id = ?`, script.ID).Scan(&value); err != nil || value != "42" {
+	if err := svc.DB.Read.QueryRowContext(ctx, `SELECT value FROM cache_entries WHERE script_id = ?`, id).Scan(&value); err != nil || value != "42" {
 		t.Errorf("cache after edit = %q, err = %v", value, err)
 	}
 
-	if err := svc.DeleteScript(ctx, script.ID); err != nil {
+	if err := svc.DeleteScript(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 
 	var remaining int
 	if err := svc.DB.Read.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM cache_entries WHERE script_id = ?) +
-		(SELECT COUNT(*) FROM outputs WHERE script_id = ?)`, script.ID, script.ID).Scan(&remaining); err != nil || remaining != 0 {
-		t.Errorf("cache and outputs after delete = %d, err = %v", remaining, err)
+		(SELECT COUNT(*) FROM outputs WHERE script_id = ?) +
+		(SELECT COUNT(*) FROM jobs WHERE script_id = ?)`, id, id, id).Scan(&remaining); err != nil || remaining != 0 {
+		t.Errorf("cache, outputs and jobs after delete = %d, err = %v", remaining, err)
 	}
 }

@@ -1,16 +1,20 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/eternasuno/moon-feed/internal/apperr"
 	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/runner"
 )
 
 type trialRequest struct {
-	ScriptID        string   `json:"script_id,omitempty"`
-	Code            string   `json:"code"`
-	SubscriptionIDs []string `json:"subscription_ids"`
+	ScriptID   string   `json:"script_id,omitempty"`
+	Code       string   `json:"code"`
+	FeedIDs    []string `json:"feed_ids"`
+	TimeoutSec *int     `json:"timeout_sec,omitempty"`
+	MemoryMiB  *int     `json:"memory_mib,omitempty"`
 }
 
 type trialResponse struct {
@@ -40,14 +44,14 @@ type trialItem struct {
 func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
 	var input trialRequest
 	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
-		s.writeError(w, r, err)
+		s.writeTrialError(w, r, err)
 
 		return
 	}
 
 	result, err := s.Trial.Trial(r.Context(), runner.TrialRequest(input))
 	if err != nil {
-		s.writeError(w, r, err)
+		s.writeTrialError(w, r, err)
 
 		return
 	}
@@ -56,6 +60,19 @@ func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
 		OK: result.OK, Error: result.Error, Logs: result.Logs, Feed: toTrialFeed(result.Feed),
 		XML: result.XML, ElapsedMS: result.ElapsedMS,
 	})
+}
+
+func (s *Server) writeTrialError(w http.ResponseWriter, r *http.Request, err error) {
+	var appErr *apperr.Error
+	if errors.As(err, &appErr) && appErr.Code == apperr.CodeValidation {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{
+			Code: appErr.Code, Message: appErr.Message, Field: appErr.Field,
+		}})
+
+		return
+	}
+
+	s.writeError(w, r, err)
 }
 
 // toTrialFeed returns the preview with sanitized descriptions so the web UI can render them inline.

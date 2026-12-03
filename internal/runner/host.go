@@ -7,28 +7,28 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	"github.com/eternasuno/moon-feed/internal/cache"
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"golang.org/x/sync/errgroup"
 )
 
 type scriptHost struct {
-	runner                       *Runner
-	claim                        Claim
-	secrets                      settings.Settings
-	maxInputBytes, maxEntryBytes int
-	touched                      map[string]struct{}
-	memo                         map[string][]byte
-	logs                         []string
-	dbErr                        error
+	runner  *Runner
+	claim   Claim
+	secrets settings.Settings
+	touched map[string]struct{}
+	memo    map[string][]byte
+	logs    []string
+	dbErr   error
 }
 
-func (h *scriptHost) Feeds(ctx context.Context) ([]model.Feed, error) {
+func (h *scriptHost) Feeds(ctx context.Context) ([]model.FeedData, error) {
 	group, ctx := errgroup.WithContext(ctx)
 	group.SetLimit(4)
-	feeds := make([]model.Feed, len(h.claim.Subscriptions))
-	var bytes atomic.Int64
-	for i, sub := range h.claim.Subscriptions {
+	feeds := make([]model.FeedData, len(h.claim.Feeds))
+	var decodedBytes atomic.Uint64
+	for i, config := range h.claim.Feeds {
 		if ctx.Err() != nil {
 			break
 		}
@@ -38,10 +38,7 @@ func (h *scriptHost) Feeds(ctx context.Context) ([]model.Feed, error) {
 				return err
 			}
 
-			feed, err := h.fetchWithinBudget(ctx, sub, &bytes)
-			feeds[i] = feed
-
-			return err
+			return h.fetchFeed(ctx, config, &feeds[i], &decodedBytes)
 		})
 	}
 
@@ -52,36 +49,36 @@ func (h *scriptHost) Feeds(ctx context.Context) ([]model.Feed, error) {
 	return feeds, nil
 }
 
-func (h *scriptHost) fetchWithinBudget(ctx context.Context, sub model.Subscription, bytes *atomic.Int64) (model.Feed, error) {
-	feed, err := h.runner.Fetcher.Fetch(ctx, sub)
+func (h *scriptHost) fetchFeed(ctx context.Context, config model.Feed, dest *model.FeedData, decodedBytes *atomic.Uint64) error {
+	feed, err := h.runner.Fetcher.Fetch(ctx, config)
 	if err != nil {
-		return model.Feed{}, err
+		return err
 	}
 
-	if bytes.Add(feedBytes(feed)) > int64(h.maxInputBytes) {
-		return model.Feed{}, fmt.Errorf("decoded feeds exceed %d bytes", h.maxInputBytes)
+	limit := h.claim.Limits.MemoryBytes
+	if decodedBytes.Add(feedTextBytes(feed)) > limit {
+		return fmt.Errorf("feed data exceeds the memory limit (%d MiB)", limit/uint64(settings.MiB(1)))
 	}
 
-	return feed, nil
+	*dest = feed
+
+	return nil
 }
 
-func feedBytes(feed model.Feed) int64 {
-	size := int64(len(feed.ID)+len(feed.URL)) + textBytes(feed.Title, feed.Link, feed.Description)
+func feedTextBytes(feed model.FeedData) uint64 {
+	size := uint64(len(feed.ID)) + uint64(len(feed.URL)) + optionalTextBytes(feed.Title, feed.Link, feed.Description)
 	for _, item := range feed.Items {
-		size += int64(len(item.ID)) + textBytes(item.Title, item.Link, item.Description, item.Content)
-		if item.PubDate != nil {
-			size += 8
-		}
+		size += uint64(len(item.ID)) + optionalTextBytes(item.Title, item.Link, item.Description, item.Content)
 	}
 
 	return size
 }
 
-func textBytes(fields ...*string) int64 {
-	var size int64
+func optionalTextBytes(fields ...*string) uint64 {
+	var size uint64
 	for _, field := range fields {
 		if field != nil {
-			size += int64(len(*field))
+			size += uint64(len(*field))
 		}
 	}
 
@@ -92,9 +89,9 @@ func (h *scriptHost) Fetch(ctx context.Context, req model.FetchRequest) (model.F
 	return h.runner.Web.Fetch(ctx, req)
 }
 
-// LLM enforces the daily quota and records reported usage even when the reply is unusable.
+// LLM enforces the daily quota and records every dispatched call.
 func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {
-	exceeded, err := h.runner.Usage.Exceeded(ctx)
+	exceeded, err := h.runner.LLMCalls.Exceeded(ctx)
 	if err != nil {
 		h.recordDBError(ctx, err)
 
@@ -105,11 +102,15 @@ func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, err
 		return "", errors.New("daily token limit exceeded")
 	}
 
-	reply, tokens, err := h.runner.LLM.Chat(ctx, req)
-	if addErr := h.runner.Usage.Add(context.WithoutCancel(ctx), tokens); addErr != nil {
-		h.recordDBError(ctx, addErr)
+	reply, usage, err := h.runner.LLM.Chat(ctx, req)
+	if usage.Model == "" {
+		return reply, err
+	}
 
-		return "", addErr
+	if recordErr := h.runner.LLMCalls.Record(context.WithoutCancel(ctx), h.claim.ScriptID, usage, err); recordErr != nil {
+		h.dbErr = recordErr
+
+		return "", recordErr
 	}
 
 	return reply, err
@@ -124,7 +125,12 @@ func (h *scriptHost) CacheGet(ctx context.Context, key string) ([]byte, bool, er
 		return nil, false, nil
 	}
 
-	data, found, err := h.runner.Cache.Lookup(ctx, h.claim.ScriptID, key)
+	limit := h.claim.Limits.MemoryBytes
+	data, found, err := h.runner.Cache.LookupWithinLimit(ctx, h.claim.ScriptID, key, limit)
+	if errors.Is(err, cache.ErrEntryTooLarge) {
+		return nil, false, fmt.Errorf("cache entry for key exceeds the memory limit (%d MiB)", limit/uint64(settings.MiB(1)))
+	}
+
 	if err != nil {
 		h.recordDBError(ctx, err)
 	}
@@ -137,17 +143,13 @@ func (h *scriptHost) CacheGet(ctx context.Context, key string) ([]byte, bool, er
 }
 
 func (h *scriptHost) CachePut(ctx context.Context, key string, data []byte) (bool, error) {
-	if len(data) > h.maxEntryBytes {
-		return false, nil
-	}
-
 	if h.memo != nil {
 		h.memo[key] = data
 
 		return true, nil
 	}
 
-	stored, err := h.runner.Cache.Insert(ctx, h.claim.ScriptID, h.claim.RunID, key, data)
+	stored, err := h.runner.Cache.Insert(ctx, h.claim.ScriptID, h.claim.RunID, key, data, h.claim.Limits.CacheBytes)
 	if err != nil {
 		h.recordDBError(ctx, err)
 	}

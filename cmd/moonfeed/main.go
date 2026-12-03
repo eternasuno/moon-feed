@@ -96,14 +96,14 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	catalog := &catalog.Service{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Compiler: scriptCompiler{}, Checker: fetcher,
 	}
-	caches := &cache.Store{DB: db, Settings: prefs, NewID: ids.UUIDv7, Clock: c}
+	caches := &cache.Store{DB: db, NewID: ids.UUIDv7, Clock: c}
 	gate := runner.NewGate(prefs.Get().Concurrency)
 	runs := &runner.Runner{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Fetcher: fetcher, Web: pages, Cache: caches,
-		LLM: &llm.Client{HTTP: plain, Settings: prefs}, Usage: usage,
+		LLM: &llm.Client{HTTP: plain, Settings: prefs}, LLMCalls: usage,
 		Gate: gate, AppURL: cfg.AppURL.String(),
 	}
-	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate}
+	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate, LLMCalls: usage}
 	if err := schedule.Recover(ctx); err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	}
 
 	server := newServer(httpapi.Deps{
-		Config: cfg, Subscriptions: catalog, Scripts: catalog, Settings: prefs, Trial: runs,
+		Config: cfg, Feeds: catalog, Scripts: catalog, Settings: prefs, Trial: runs,
 		Outputs: db.Read, Clock: c, Static: static, Logger: logger,
 	})
 

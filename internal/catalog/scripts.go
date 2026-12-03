@@ -3,7 +3,6 @@ package catalog
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,118 +12,32 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
-type ScriptSummary struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	IntervalMin     *int     `json:"interval_min"`
-	Status          string   `json:"status"`
-	LastStartedAt   *int64   `json:"last_started_at"`
-	LastFinishedAt  *int64   `json:"last_finished_at"`
-	LastSuccessAt   *int64   `json:"last_success_at"`
-	LastError       string   `json:"last_error"`
-	SubscriptionIDs []string `json:"subscription_ids"`
-}
-
-type ScriptDetail struct {
-	ScriptSummary
-	Code     string   `json:"code"`
-	LastLogs []string `json:"last_logs"`
-}
+const (
+	scriptActive = "active"
+	scriptPaused = "paused"
+	jobIdle      = "idle"
+)
 
 type ScriptInput struct {
-	Name            string   `json:"name"`
-	Code            string   `json:"code"`
-	IntervalMin     *int     `json:"interval_min,omitempty"`
-	SubscriptionIDs []string `json:"subscription_ids"`
+	Name        string   `json:"name"`
+	Code        string   `json:"code"`
+	Status      *string  `json:"status,omitempty"`
+	IntervalMin *int     `json:"interval_min,omitempty"`
+	TimeoutSec  *int     `json:"timeout_sec,omitempty"`
+	MemoryMiB   *int     `json:"memory_mib,omitempty"`
+	CacheMiB    *int     `json:"cache_mib,omitempty"`
+	FeedIDs     []string `json:"feed_ids"`
 }
 
-// ScriptPatch changes only the fields present; an explicit null interval follows the global default.
 type ScriptPatch struct {
-	Name            *string       `json:"name,omitempty"`
-	Code            *string       `json:"code,omitempty"`
-	IntervalMin     Optional[int] `json:"interval_min,omitzero"`
-	SubscriptionIDs *[]string     `json:"subscription_ids,omitempty"`
-}
-
-const selectScript = `SELECT id, name, interval_min,
-	CASE WHEN next_run_at IS NULL AND last_started_at IS NOT NULL THEN 'running'
-	     WHEN last_finished_at IS NULL THEN 'never'
-	     ELSE last_status END,
-	last_started_at, last_finished_at, last_success_at, last_error,
-	(SELECT json_group_array(subscription_id ORDER BY created_at, id)
-	 FROM script_subscriptions WHERE script_id = scripts.id)`
-
-const selectScriptDetail = selectScript + `, code, last_logs FROM scripts WHERE id = ?`
-
-func scanScript(row rowScanner, summary *ScriptSummary, extra ...any) error {
-	var subscriptions string
-	fields := []any{&summary.ID, &summary.Name, &summary.IntervalMin, &summary.Status,
-		&summary.LastStartedAt, &summary.LastFinishedAt, &summary.LastSuccessAt, &summary.LastError, &subscriptions}
-	if err := row.Scan(append(fields, extra...)...); err != nil {
-		return err
-	}
-
-	if err := json.Unmarshal([]byte(subscriptions), &summary.SubscriptionIDs); err != nil {
-		return fmt.Errorf("decode script selections: %w", err)
-	}
-
-	return nil
-}
-
-func scanScriptDetail(row *sql.Row) (ScriptDetail, error) {
-	var script ScriptDetail
-	var logs string
-	err := scanScript(row, &script.ScriptSummary, &script.Code, &logs)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ScriptDetail{}, apperr.ErrNotFound
-	}
-
-	if err != nil {
-		return ScriptDetail{}, err
-	}
-
-	if err := json.Unmarshal([]byte(logs), &script.LastLogs); err != nil {
-		return ScriptDetail{}, fmt.Errorf("decode script logs: %w", err)
-	}
-
-	if script.LastLogs == nil {
-		script.LastLogs = []string{}
-	}
-
-	return script, nil
-}
-
-func (s *Service) ListScripts(ctx context.Context) ([]ScriptSummary, error) {
-	rows, err := s.DB.Read.QueryContext(ctx, selectScript+` FROM scripts ORDER BY name, id`)
-	if err != nil {
-		return nil, fmt.Errorf("list scripts: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
-	result := []ScriptSummary{}
-	for rows.Next() {
-		var script ScriptSummary
-		if err := scanScript(rows, &script); err != nil {
-			return nil, fmt.Errorf("list scripts: %w", err)
-		}
-
-		result = append(result, script)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list scripts: %w", err)
-	}
-
-	return result, nil
-}
-
-func (s *Service) GetScript(ctx context.Context, id string) (ScriptDetail, error) {
-	script, err := scanScriptDetail(s.DB.Read.QueryRowContext(ctx, selectScriptDetail, id))
-	if err != nil {
-		return ScriptDetail{}, fmt.Errorf("get script: %w", err)
-	}
-
-	return script, nil
+	Name        *string       `json:"name,omitempty"`
+	Code        *string       `json:"code,omitempty"`
+	Status      *string       `json:"status,omitempty"`
+	IntervalMin Optional[int] `json:"interval_min,omitzero"`
+	TimeoutSec  Optional[int] `json:"timeout_sec,omitzero"`
+	MemoryMiB   Optional[int] `json:"memory_mib,omitzero"`
+	CacheMiB    Optional[int] `json:"cache_mib,omitzero"`
+	FeedIDs     *[]string     `json:"feed_ids,omitempty"`
 }
 
 func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDetail, error) {
@@ -133,31 +46,55 @@ func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDe
 	}
 
 	name := strings.TrimSpace(input.Name)
-	patch := ScriptPatch{Name: &name, IntervalMin: Optional[int]{Set: true, Value: input.IntervalMin}}
-	if err := validateScriptPatch(patch, s.Settings.Get().MinIntervalMin); err != nil {
+	patch := ScriptPatch{Name: &name, Status: input.Status,
+		IntervalMin: Optional[int]{Set: true, Value: input.IntervalMin},
+		TimeoutSec:  Optional[int]{Set: true, Value: input.TimeoutSec},
+		MemoryMiB:   Optional[int]{Set: true, Value: input.MemoryMiB},
+		CacheMiB:    Optional[int]{Set: true, Value: input.CacheMiB}}
+	if err := validateScriptPatch(patch); err != nil {
 		return ScriptDetail{}, err
 	}
 
 	script := ScriptDetail{ScriptSummary: ScriptSummary{ID: s.NewID(), Name: name,
-		IntervalMin: input.IntervalMin, Status: "never"}, Code: input.Code, LastLogs: []string{}}
+		Status: scriptActive, State: jobIdle, IntervalMin: input.IntervalMin,
+		TimeoutSec: input.TimeoutSec, MemoryMiB: input.MemoryMiB, CacheMiB: input.CacheMiB},
+		Code: input.Code, LastLogs: []string{}}
+	if input.Status != nil {
+		script.Status = *input.Status
+	}
+
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		now := s.Clock.Now().UnixMilli()
-		_, err := tx.ExecContext(ctx, `INSERT INTO scripts
-			(id, name, code, interval_min, next_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			script.ID, name, input.Code, input.IntervalMin, now, now, now)
-		if err != nil {
-			return err
-		}
-
-		script.SubscriptionIDs, err = s.insertSelections(ctx, tx, script.ID, input.SubscriptionIDs, now)
-
-		return err
+		return s.insertScript(ctx, tx, &script, input.FeedIDs, s.Clock.Now().UnixMilli())
 	})
 	if err != nil {
 		return ScriptDetail{}, fmt.Errorf("create script: %w", err)
 	}
 
 	return script, nil
+}
+
+func (s *Service) insertScript(ctx context.Context, tx *sql.Tx, script *ScriptDetail, feedIDs []string, now int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO scripts
+		(id, name, code, status, interval_min, timeout_sec, memory_mib, cache_mib, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, script.ID, script.Name, script.Code, script.Status,
+		script.IntervalMin, script.TimeoutSec, script.MemoryMiB, script.CacheMiB, now, now)
+	if err != nil {
+		return err
+	}
+
+	script.FeedIDs, err = s.insertFeeds(ctx, tx, script.ID, feedIDs, now)
+	if err != nil {
+		return err
+	}
+
+	if script.Status == scriptActive {
+		script.NextRunAt = &now
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO jobs (id, script_id, state, next_run_at) VALUES (?, ?, ?, ?)`,
+		s.NewID(), script.ID, script.State, script.NextRunAt)
+
+	return err
 }
 
 func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch) (ScriptDetail, error) {
@@ -167,23 +104,14 @@ func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch
 		}
 	}
 
-	if err := validateScriptPatch(patch, s.Settings.Get().MinIntervalMin); err != nil {
+	if err := validateScriptPatch(patch); err != nil {
 		return ScriptDetail{}, err
 	}
 
 	var script ScriptDetail
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		now := s.Clock.Now().UnixMilli()
-		if err := updateScriptRow(ctx, tx, id, patch, s.Settings.Get().DefaultIntervalMin, now); err != nil {
-			return err
-		}
-
-		if err := s.replaceSelections(ctx, tx, id, patch.SubscriptionIDs, now); err != nil {
-			return err
-		}
-
 		var err error
-		script, err = scanScriptDetail(tx.QueryRowContext(ctx, selectScriptDetail, id))
+		script, err = s.updateScript(ctx, tx, id, patch)
 
 		return err
 	})
@@ -194,57 +122,123 @@ func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch
 	return script, nil
 }
 
-// updateScriptRow moves the next run of an idle script when its effective interval changes.
-func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch, defaultInterval int, now int64) error {
-	var name *string
-	if patch.Name != nil {
-		trimmed := strings.TrimSpace(*patch.Name)
-		name = &trimmed
+func (s *Service) updateScript(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch) (ScriptDetail, error) {
+	var previousStatus string
+	var previousInterval *int
+	err := tx.QueryRowContext(ctx, `SELECT status, interval_min FROM scripts WHERE id = ?`, id).
+		Scan(&previousStatus, &previousInterval)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ScriptDetail{}, apperr.ErrNotFound
 	}
 
-	result, err := tx.ExecContext(ctx, `UPDATE scripts SET
-		name = coalesce(:name, name), code = coalesce(:code, code),
-		interval_min = CASE WHEN :interval_set THEN :interval ELSE interval_min END,
-		next_run_at = CASE WHEN next_run_at IS NOT NULL AND :interval_set
-				AND coalesce(interval_min, :default) <> coalesce(:interval, :default)
-			THEN max(:now, coalesce(CAST(last_finished_at + coalesce(:interval, :default) * :minute_ms AS INTEGER), :now))
-			ELSE next_run_at END,
-		updated_at = :now WHERE id = :id`,
-		sql.Named("name", name), sql.Named("code", patch.Code),
-		sql.Named("interval_set", patch.IntervalMin.Set), sql.Named("interval", patch.IntervalMin.Value),
-		sql.Named("default", defaultInterval), sql.Named("now", now),
-		sql.Named("minute_ms", time.Minute.Milliseconds()), sql.Named("id", id))
+	if err != nil {
+		return ScriptDetail{}, err
+	}
 
-	return requireRow(result, err)
+	now := s.Clock.Now().UnixMilli()
+	if err := updateScriptRow(ctx, tx, id, patch, now); err != nil {
+		return ScriptDetail{}, err
+	}
+
+	if err := s.replaceFeeds(ctx, tx, id, patch.FeedIDs, now); err != nil {
+		return ScriptDetail{}, err
+	}
+
+	script, err := scanScriptDetail(tx.QueryRowContext(ctx, selectScriptDetail, id))
+	if err != nil {
+		return ScriptDetail{}, err
+	}
+
+	defaultInterval := s.Settings.Get().DefaultIntervalMin
+	if err := rescheduleJob(ctx, tx, &script.ScriptSummary, previousStatus, intervalOrDefault(previousInterval, defaultInterval), defaultInterval, now); err != nil {
+		return ScriptDetail{}, err
+	}
+
+	return script, nil
 }
 
-func (s *Service) replaceSelections(ctx context.Context, tx *sql.Tx, id string, subscriptions *[]string, now int64) error {
-	if subscriptions == nil {
-		return nil
+func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch, now int64) error {
+	if patch.Name != nil {
+		patch.Name = new(strings.TrimSpace(*patch.Name))
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM script_subscriptions WHERE script_id = ?`, id); err != nil {
-		return err
-	}
-
-	_, err := s.insertSelections(ctx, tx, id, *subscriptions, now)
+	_, err := tx.ExecContext(ctx, `UPDATE scripts SET
+		name = coalesce(?, name), code = coalesce(?, code), status = coalesce(?, status),
+		interval_min = CASE WHEN ? THEN ? ELSE interval_min END,
+		timeout_sec = CASE WHEN ? THEN ? ELSE timeout_sec END,
+		memory_mib = CASE WHEN ? THEN ? ELSE memory_mib END,
+		cache_mib = CASE WHEN ? THEN ? ELSE cache_mib END,
+		updated_at = ? WHERE id = ?`, patch.Name, patch.Code, patch.Status,
+		patch.IntervalMin.Set, patch.IntervalMin.Value, patch.TimeoutSec.Set, patch.TimeoutSec.Value,
+		patch.MemoryMiB.Set, patch.MemoryMiB.Value, patch.CacheMiB.Set, patch.CacheMiB.Value, now, id)
 
 	return err
 }
 
-func (s *Service) insertSelections(ctx context.Context, tx *sql.Tx, scriptID string, subscriptions []string, now int64) ([]string, error) {
-	selection := make([]string, 0, len(subscriptions))
-	seen := make(map[string]bool, len(subscriptions))
-	for _, id := range subscriptions {
+func rescheduleJob(ctx context.Context, tx *sql.Tx, script *ScriptSummary, previousStatus string, previousInterval, defaultInterval int, now int64) error {
+	if script.State != jobIdle {
+		return nil
+	}
+
+	var nextRunAt *int64
+	interval := intervalOrDefault(script.IntervalMin, defaultInterval)
+	switch {
+	case script.Status == scriptPaused:
+		if script.NextRunAt == nil {
+			return nil
+		}
+	case previousStatus == scriptPaused || interval != previousInterval:
+		due := now
+		if script.LastRun != nil {
+			due = max(now, script.LastRun.FinishedAt+int64(interval)*time.Minute.Milliseconds())
+		}
+
+		nextRunAt = &due
+	default:
+		return nil
+	}
+
+	_, err := tx.ExecContext(ctx, `UPDATE jobs SET next_run_at = ? WHERE script_id = ?`, nextRunAt, script.ID)
+	script.NextRunAt = nextRunAt
+
+	return err
+}
+
+func intervalOrDefault(interval *int, fallback int) int {
+	if interval != nil {
+		return *interval
+	}
+
+	return fallback
+}
+
+func (s *Service) replaceFeeds(ctx context.Context, tx *sql.Tx, id string, feeds *[]string, now int64) error {
+	if feeds == nil {
+		return nil
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM script_feeds WHERE script_id = ?`, id); err != nil {
+		return err
+	}
+
+	_, err := s.insertFeeds(ctx, tx, id, *feeds, now)
+
+	return err
+}
+
+func (s *Service) insertFeeds(ctx context.Context, tx *sql.Tx, scriptID string, feeds []string, now int64) ([]string, error) {
+	selection := make([]string, 0, len(feeds))
+	seen := make(map[string]bool, len(feeds))
+	for _, id := range feeds {
 		if seen[id] {
 			continue
 		}
 
-		result, err := tx.ExecContext(ctx, `INSERT INTO script_subscriptions (id, script_id, subscription_id, created_at)
-			SELECT ?, ?, id, ? FROM subscriptions WHERE id = ?`, s.NewID(), scriptID, now, id)
+		result, err := tx.ExecContext(ctx, `INSERT INTO script_feeds (id, script_id, feed_id, created_at)
+			SELECT ?, ?, id, ? FROM feeds WHERE id = ?`, s.NewID(), scriptID, now, id)
 		err = requireRow(result, err)
 		if errors.Is(err, apperr.ErrNotFound) {
-			return nil, apperr.Validation("subscription_ids", fmt.Sprintf("unknown subscription %q", id))
+			return nil, apperr.Validation("feed_ids", fmt.Sprintf("unknown feed %q", id))
 		}
 
 		if err != nil {
@@ -275,18 +269,45 @@ func (s *Service) checkCode(code string) error {
 	return nil
 }
 
-func validateScriptPatch(patch ScriptPatch, minInterval int) error {
+func validateScriptLimit(field string, value Optional[int], minValue, maxValue int, unit string) error {
+	if !value.Set || value.Value == nil {
+		return nil
+	}
+
+	if *value.Value < minValue {
+		return apperr.Validation(field, fmt.Sprintf("must be at least %d%s", minValue, unit))
+	}
+
+	if *value.Value > maxValue {
+		return apperr.Validation(field, fmt.Sprintf("must be at most %d%s", maxValue, unit))
+	}
+
+	return nil
+}
+
+func validateScriptPatch(patch ScriptPatch) error {
 	if patch.Name != nil && strings.TrimSpace(*patch.Name) == "" {
 		return apperr.Validation("name", "is required")
 	}
 
-	interval := patch.IntervalMin.Value
-	if interval != nil && *interval < minInterval {
-		return apperr.Validation("interval_min", fmt.Sprintf("must be at least %d minutes", minInterval))
+	if patch.Status != nil && *patch.Status != scriptActive && *patch.Status != scriptPaused {
+		return apperr.Validation("status", "must be active or paused")
 	}
 
-	if interval != nil && *interval > settings.MaxIntervalMin {
-		return apperr.Validation("interval_min", fmt.Sprintf("must be at most %d minutes", settings.MaxIntervalMin))
+	for _, limit := range []struct {
+		field    string
+		value    Optional[int]
+		min, max int
+		unit     string
+	}{
+		{"interval_min", patch.IntervalMin, settings.MinIntervalMin, settings.MaxIntervalMin, " minutes"},
+		{"timeout_sec", patch.TimeoutSec, settings.MinTimeoutSec, settings.MaxTimeoutSec, " seconds"},
+		{"memory_mib", patch.MemoryMiB, settings.MinMemoryMiB, settings.MaxMemoryMiB, " MiB"},
+		{"cache_mib", patch.CacheMiB, settings.MinCacheMiB, settings.MaxCacheMiB, " MiB"},
+	} {
+		if err := validateScriptLimit(limit.field, limit.value, limit.min, limit.max, limit.unit); err != nil {
+			return err
+		}
 	}
 
 	return nil

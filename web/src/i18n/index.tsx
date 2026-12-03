@@ -7,10 +7,10 @@ import {
 } from 'solid-js';
 import { ApiError } from '../api/client';
 import * as common from './messages/common';
+import * as feeds from './messages/feeds';
 import * as home from './messages/home';
 import * as script from './messages/script';
 import * as settings from './messages/settings';
-import * as subscriptions from './messages/subscriptions';
 
 const messages = {
   zh: {
@@ -18,14 +18,14 @@ const messages = {
     ...settings.zh,
     ...home.zh,
     ...script.zh,
-    ...subscriptions.zh,
+    ...feeds.zh,
   },
   en: {
     ...common.en,
     ...settings.en,
     ...home.en,
     ...script.en,
-    ...subscriptions.en,
+    ...feeds.en,
   },
 };
 

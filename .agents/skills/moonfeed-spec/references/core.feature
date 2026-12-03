@@ -1,10 +1,10 @@
 # Moonfeed core business rules
 #
 # Glossary
-#   Subscription: reusable configuration of an upstream RSS/Atom feed: name, URL and N. Items are never stored.
-#   N: maximum item count taken from a subscription; follows the global default unless overridden per subscription
-#   Script: a Lua 5.5 program with a name, code, an interval and 0..n selected subscriptions; it owns one output RSS
-#   Run: one execution of a script's saved code; the script reads its selected subscriptions through ctx.feeds()
+#   Feed: reusable configuration of an upstream RSS/Atom feed: name, URL and N. Items are never stored.
+#   N: maximum item count taken from a feed; follows the global default unless overridden per feed
+#   Script: a Lua 5.5 program with a name, code, a status, an interval, resource limits and 0..n selected feeds; it owns one output RSS
+#   Run: one execution of a script's saved code; the script reads its selected feeds through ctx.feeds()
 #   Script shape: the whole file is the entry point; the only global is ctx, and a top-level return yields the feed
 #   Trial run: an execution of a draft from the editor; never publishes and never writes the cache (LLM usage is still counted)
 #   Fingerprint: lowercase hex SHA-256 over title, description, content, link of an upstream item,
@@ -18,26 +18,26 @@
 
 Feature: Moonfeed core business
 
-  Rule: Managing subscriptions
+  Rule: Managing feeds
 
-    Scenario: Add a subscription
-      When the user saves a new subscription with a URL
+    Scenario: Add a feed
+      When the user saves a new feed with a URL
       Then the system fetches the URL once and rejects saving with the reason if the fetch fails
       And N follows the global default, so changing the default applies to it at the next run
-      And N can be overridden per subscription and switched back to following the default
+      And N can be overridden per feed and switched back to following the default
 
-    Scenario: Delete a subscription selected by scripts
-      Given subscription S is selected by scripts P and Q
-      When the user deletes S
+    Scenario: Delete a feed selected by scripts
+      Given feed F is selected by scripts P and Q
+      When the user deletes F
       Then the confirmation lists P and Q and says their published outputs change only after their next successful run
-      And S is removed from the selections of P and Q
+      And F is removed from the selections of P and Q
       And the published outputs of P and Q stay unchanged
 
   Rule: Scheduling runs
 
     Scenario: First run right after creation
-      When the user creates script P
-      Then P runs at the scheduler's next poll, whether or not it selects any subscription
+      When the user creates script P with the default active status
+      Then P runs at the scheduler's next poll even if it selects no feeds
 
     Scenario: Interval counts from the end of the previous run
       Given script P has an interval of 60 minutes
@@ -46,7 +46,7 @@ Feature: Moonfeed core business
       And no run is scheduled while P is running, so at most one instance runs
 
     Scenario: Changing the interval
-      Given P last finished at 10:00 and is idle
+      Given P last finished at 10:00 and is active and idle
       When the user changes its interval to 30 minutes at 10:10
       Then the next run is due at 10:30
       When the user instead changes it to 15 minutes at 10:20
@@ -54,7 +54,7 @@ Feature: Moonfeed core business
       And a running script uses the new interval when it finishes
 
     Scenario: Following the default interval
-      Given P follows the global default interval of 60 minutes and last finished at 10:00
+      Given active script P follows the global default interval of 60 minutes and last finished at 10:00
       When the default changes to 120 minutes
       Then the next run is still due at 11:00
       And the run finishing after it schedules the following run 120 minutes later
@@ -62,7 +62,7 @@ Feature: Moonfeed core business
       Then the change moves the next run like any other interval change
 
     Scenario: Restart
-      Given a run of P was in progress when the service stopped
+      Given a run of active script P was in progress when the service stopped
       When the service starts
       Then that run is recorded as failed, finishing at the restart time
       And the next run of P is due one interval later
@@ -72,13 +72,50 @@ Feature: Moonfeed core business
       When another run or trial run is due
       Then it waits until one of them finishes
 
-  Rule: Reading subscriptions with ctx.feeds()
+  Rule: Pausing scripts
+
+    Scenario: Pausing an idle script stops scheduled runs
+      Given P is active and idle with a scheduled run
+      When the user pauses P
+      Then P has no next run time
+      And P does not run when the scheduler polls at the former due time
+
+    Scenario: Pausing during a run lets it finish without scheduling another
+      Given a run of active script P is in progress
+      When the user pauses P
+      Then the run continues and commits its result as usual
+      And P is idle with no next run time after the run finishes
+
+    Scenario: Resuming a never-run script runs it at the next poll
+      Given P is paused and has never run
+      When the user resumes P
+      Then P runs at the scheduler's next poll
+
+    Scenario: Resuming after a finished run respects the interval
+      Given P is paused and last finished at 10:00 with an interval of 60 minutes
+      When the user resumes P at 10:30
+      Then the next run is due at 11:00
+      When the user instead resumes P at 11:30
+      Then the next run is due at 11:30
+
+    Scenario: Trial runs still work while a script is paused
+      Given P is paused
+      When the user trial-runs a valid draft for P
+      Then the trial returns its result
+      And P stays paused with no next run time
+
+    Scenario: Changing the interval of a paused script schedules nothing
+      Given P is paused and idle
+      When the user changes P's interval
+      Then P has no next run time
+
+  Rule: Reading feed data with ctx.feeds()
 
     Scenario: Live fetch on first call
-      Given P selects subscriptions S1 and S2, S1 created before S2
+      Given P selects feeds F1 and F2, F1 created before F2
       When P calls ctx.feeds() for the first time in a run
       Then both are fetched live through the egress policy, using the configuration read when the run started
-      And it returns { S1, S2 }, each with id, url, title, link, description and items
+      And it returns { F1, F2 }, each with id, url, title, link, description and items
       And each item has id, title, link, description, content and pub_date
 
     Scenario: Repeated calls
@@ -87,12 +124,12 @@ Feature: Moonfeed core business
 
     Scenario: No call, no fetch
       When a run of P never calls ctx.feeds()
-      Then no subscription is fetched
+      Then no feed is fetched
 
     Scenario: First N, then deduplicate
       Given N = 2 and the upstream lists A, A, B in that order
       When the input is built
-      Then the subscription's items are A only, the first occurrence kept
+      Then the fetched feed data contains only the first occurrence of A
 
     Scenario Outline: Field mapping
       Then <lua field> comes from <rss> in RSS and <atom> in Atom
@@ -106,15 +143,15 @@ Feature: Moonfeed core business
       Given an upstream item has no publication date or an unparsable one
       Then its pub_date is nil, and any missing text field is nil
 
-    Scenario: A script without subscriptions
-      Given P selects no subscription
+    Scenario: A script without feeds
+      Given P selects no feed
       When P runs
       Then ctx.feeds() returns an empty array
 
     Scenario Outline: Any fetch failure fails the run
-      Given P selects S1 and S2
-      When ctx.feeds() fetches S2 and it <case>
-      Then ctx.feeds() raises an error and the run fails, naming S2 and the reason
+      Given P selects F1 and F2
+      When ctx.feeds() fetches F2 and it <case>
+      Then ctx.feeds() raises an error and the run fails, naming F2 and the reason
       And the output of P stays unchanged and no cache entry is deleted
 
       Examples:
@@ -125,8 +162,8 @@ Feature: Moonfeed core business
         | exceeds the response size limit                            |
 
     Scenario: A valid empty feed is not a failure
-      When S1 returns a valid feed with no items
-      Then S1 appears in the result of ctx.feeds() with an empty items array
+      When F1 returns a valid feed with no items
+      Then F1 appears in the result of ctx.feeds() with an empty items array
 
   Rule: Cache
 
@@ -149,9 +186,19 @@ Feature: Moonfeed core business
         | returns a sparse array or a table mixing array and map keys | the call raises an error                        |
 
     Scenario: Cache at capacity
-      Given P's cache reached its entry or byte limit
-      When fn returns a new value
-      Then the value is returned but not stored, and the run continues
+      Given P's total cache size limit is 2 MiB
+      When P caches a value that fills the cache
+      Then that value is stored and returned
+      When fn returns a new value for another key
+      Then the new value is returned but not stored, and the run continues
+
+    Scenario: Each script uses its own cache size limit
+      Given the global default cache size is 2 MiB and P overrides it with 1 MiB
+      And Q follows the global default
+      And both caches start empty
+      When each script caches two distinct values under different keys, each encoded as 768 KiB
+      Then P stores only the first value and still returns the second
+      And Q stores both values
 
     Scenario: Sweep after a successful run
       Given P's cache holds k1 and k2
@@ -205,7 +252,7 @@ Feature: Moonfeed core business
 
     Scenario: Configuration changes during a run
       Given a run of P started
-      When P's code, interval or selection, or the URL or N of a selected subscription, changes before it commits
+      When P's code, interval or selection, or the URL or N of a selected feed, changes before it commits
       Then the run still commits its own result as usual
       And the next run uses the new configuration
 
@@ -233,7 +280,7 @@ Feature: Moonfeed core business
 
     Scenario: Trial-run a draft
       When the user clicks "Trial run" in the editor
-      Then the draft runs once over a live fetch of the selected subscriptions, with the same validation
+      Then the draft runs once over a live fetch of the selected feeds, with the same validation
       And the rendered result, logs and errors are shown
       And the output is unchanged and the draft is not saved
 

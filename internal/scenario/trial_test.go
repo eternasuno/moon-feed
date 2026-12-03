@@ -12,9 +12,9 @@ import (
 )
 
 type trialInput struct {
-	ScriptID        string   `json:"script_id"`
-	Code            string   `json:"code"`
-	SubscriptionIDs []string `json:"subscription_ids"`
+	ScriptID string   `json:"script_id,omitempty"`
+	Code     string   `json:"code"`
+	FeedIDs  []string `json:"feed_ids"`
 }
 
 type trialResult struct {
@@ -68,8 +68,8 @@ func TestTrialRun_TrialRunADraft(t *testing.T) {
 	before := f.output(t, id, http.StatusOK).Body.String()
 	beforeScript := f.script(t, id)
 	f.transport.set(atomURL, upstreamResponse{body: oneAtom})
-	sub := f.subscribe(t, "Draft selection", atomURL, nil)
-	input := trialInput{ScriptID: id, Code: `ctx.log("draft log"); ` + feedTitle, SubscriptionIDs: []string{sub.ID}}
+	feed := f.createFeed(t, "Draft selection", atomURL, nil)
+	input := trialInput{ScriptID: id, Code: `ctx.log("draft log"); ` + feedTitle, FeedIDs: []string{feed.ID}}
 	result := decode[trialResult](t, f.request(t, http.MethodPost, "/api/trial", input, http.StatusOK))
 	assertPreview(t, result, "Atom channel")
 	if len(result.Logs) != 1 || result.Logs[0] != "draft log" || f.transport.count(atomURL) != 2 {
@@ -131,15 +131,15 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 	f := newFixture(t)
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	f.transport.set(atomURL, upstreamResponse{body: oneAtom})
-	saved := f.subscribe(t, "Saved", rssURL, nil)
-	draft := f.subscribe(t, "Draft", atomURL, nil)
+	saved := f.createFeed(t, "Saved", rssURL, nil)
+	draft := f.createFeed(t, "Draft", atomURL, nil)
 	id := f.createScript(t, "P", feedTitle, saved.ID)
 	scheduled := f.transport.block(rssURL, oneRSS)
 	preview := f.transport.block(atomURL, oneAtom)
 	f.startScheduler(t)
 	<-scheduled.entered
 	<-f.clock.ready
-	result := f.startTrial(t, trialInput{ScriptID: id, Code: feedTitle, SubscriptionIDs: []string{draft.ID}})
+	result := f.startTrial(t, trialInput{ScriptID: id, Code: feedTitle, FeedIDs: []string{draft.ID}})
 	select {
 	case <-preview.entered:
 	case rec := <-result:
@@ -153,7 +153,7 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 	}
 
 	assertPreview(t, decode[trialResult](t, rec), "Atom channel")
-	if state := f.script(t, id); state.Status != "running" {
+	if state := f.script(t, id); state.State != "running" {
 		t.Fatalf("trial changed real run state: %+v", state)
 	}
 
@@ -174,19 +174,19 @@ func scheduledRunWaitsForSlot(t *testing.T) {
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	f.transport.set(atomURL, upstreamResponse{body: oneAtom})
 	f.transport.set(queuedURL, upstreamResponse{body: oneRSS})
-	realSub := f.subscribe(t, "Scheduled", rssURL, nil)
-	trialSub := f.subscribe(t, "Trial", atomURL, nil)
-	queuedSub := f.subscribe(t, "Queued", queuedURL, nil)
-	id := f.createScript(t, "Running", feedTitle, realSub.ID)
+	realFeed := f.createFeed(t, "Scheduled", rssURL, nil)
+	trialFeed := f.createFeed(t, "Trial", atomURL, nil)
+	queuedFeed := f.createFeed(t, "Queued", queuedURL, nil)
+	id := f.createScript(t, "Running", feedTitle, realFeed.ID)
 	scheduled := f.transport.block(rssURL, oneRSS)
 	trial := f.transport.block(atomURL, oneAtom)
 	queued := f.transport.block(queuedURL, oneRSS)
 	f.startScheduler(t)
 	<-scheduled.entered
 	<-f.clock.ready
-	result := f.startTrial(t, trialInput{Code: feedTitle, SubscriptionIDs: []string{trialSub.ID}})
+	result := f.startTrial(t, trialInput{Code: feedTitle, FeedIDs: []string{trialFeed.ID}})
 	<-trial.entered
-	queuedID := f.createScript(t, "Waiting", feedTitle, queuedSub.ID)
+	queuedID := f.createScript(t, "Waiting", feedTitle, queuedFeed.ID)
 	f.clock.Advance(pollInterval)
 	synctest.Wait()
 	select {
@@ -197,7 +197,7 @@ func scheduledRunWaitsForSlot(t *testing.T) {
 	default:
 	}
 
-	if state := f.script(t, queuedID); state.Status != "never" {
+	if state := f.script(t, queuedID); state.State != "idle" || state.LastRun != nil {
 		t.Fatalf("queued script started before a slot was released: %+v", state)
 	}
 
@@ -210,7 +210,7 @@ func scheduledRunWaitsForSlot(t *testing.T) {
 	}
 
 	assertPreview(t, decode[trialResult](t, rec), "Atom channel")
-	if state := f.script(t, id); state.Status != "running" {
+	if state := f.script(t, id); state.State != "running" {
 		t.Fatalf("queued run should start while the first run is still active: %+v", state)
 	}
 
@@ -227,9 +227,9 @@ func trialRunWaitsForSlot(t *testing.T) {
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	f.transport.set(atomURL, upstreamResponse{body: oneAtom})
 	f.transport.set(previewURL, upstreamResponse{body: oneRSS})
-	first := f.subscribe(t, "First", rssURL, nil)
-	second := f.subscribe(t, "Second", atomURL, nil)
-	preview := f.subscribe(t, "Preview", previewURL, nil)
+	first := f.createFeed(t, "First", rssURL, nil)
+	second := f.createFeed(t, "Second", atomURL, nil)
+	preview := f.createFeed(t, "Preview", previewURL, nil)
 	p := f.createScript(t, "P", feedTitle, first.ID)
 	q := f.createScript(t, "Q", feedTitle, second.ID)
 	pFetch := f.transport.block(rssURL, oneRSS)
@@ -239,7 +239,7 @@ func trialRunWaitsForSlot(t *testing.T) {
 	<-pFetch.entered
 	<-qFetch.entered
 	<-f.clock.ready
-	result := f.startTrial(t, trialInput{Code: feedTitle, SubscriptionIDs: []string{preview.ID}})
+	result := f.startTrial(t, trialInput{Code: feedTitle, FeedIDs: []string{preview.ID}})
 	synctest.Wait()
 	select {
 	case <-trialFetch.entered:
@@ -252,7 +252,7 @@ func trialRunWaitsForSlot(t *testing.T) {
 	close(pFetch.release)
 	<-trialFetch.entered
 	f.published(t, p, "RSS channel")
-	if state := f.script(t, q); state.Status != "running" {
+	if state := f.script(t, q); state.State != "running" {
 		t.Fatalf("trial should start while Q is still active: %+v", state)
 	}
 

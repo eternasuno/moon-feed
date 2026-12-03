@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 
 // Host supplies the feed, fetch, LLM, cache, log and clock capabilities for one run.
 type Host interface {
-	Feeds(ctx context.Context) ([]model.Feed, error)
+	Feeds(ctx context.Context) ([]model.FeedData, error)
 	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
 	LLM(ctx context.Context, req model.LLMRequest) (string, error)
 	CacheGet(ctx context.Context, key string) (data []byte, found bool, err error)
@@ -24,17 +25,15 @@ type Host interface {
 	Now() int64
 }
 
-// Limits bounds resources, value sizes and logs for one run.
+// Limits bounds VM memory and logs for one run.
 type Limits struct {
-	CPU, Memory                   uint64
-	MaxEntryBytes, MaxOutputBytes int
-	LogLines, LogBytes            int
+	Memory             uint64
+	LogLines, LogBytes int
 }
 
 // DefaultLimits contains the standard script limits. The context supplies the deadline.
 var DefaultLimits = Limits{
-	CPU: 500_000_000, Memory: 128 << 20,
-	MaxEntryBytes: 1 << 20, MaxOutputBytes: 8 << 20,
+	Memory:   128 << 20,
 	LogLines: 1000, LogBytes: 256 << 10,
 }
 
@@ -50,10 +49,6 @@ func Run(ctx context.Context, code string, host Host, lim Limits) (result Result
 	defer recoverEngineError(&result.Err)
 	if err := ctx.Err(); err != nil {
 		return Result{Err: deadlineError(err)}
-	}
-
-	if lim.CPU == 0 {
-		lim.CPU = DefaultLimits.CPU
 	}
 
 	if lim.Memory == 0 {
@@ -81,7 +76,7 @@ type execution struct {
 	host      Host
 	limits    Limits
 	cacheErr  error
-	feeds     []model.Feed
+	feeds     []model.FeedData
 	feedsErr  error
 	feedsRead bool
 	logs      []string
@@ -109,14 +104,14 @@ func (run *execution) run(code string) (value any, err error) {
 	thread := r.MainThread()
 	_, err = thread.CallContext(lua.RuntimeContextDef{
 		HardLimits: lua.RuntimeResources{
-			Cpu: run.limits.CPU, Memory: run.limits.Memory, Millis: deadlineMillis(run.ctx),
+			Memory: run.limits.Memory, Millis: deadlineMillis(run.ctx),
 		},
 		RequiredFlags: safeFlags,
 	}, func() error {
 		env := environment(r)
 		r.SetEnv(env, "ctx", lua.TableValue(run.luaContext(r)))
 		chunk := r.LoadLuaUnit(unit, lua.TableValue(env))
-		value, err = runChunk(thread, chunk, run.limits.MaxOutputBytes)
+		value, err = runChunk(thread, chunk, run.limits.Memory)
 
 		return err
 	})
@@ -124,7 +119,7 @@ func (run *execution) run(code string) (value any, err error) {
 	return value, err
 }
 
-func runChunk(t *lua.Thread, chunk lua.Callable, maxOutputBytes int) (any, error) {
+func runChunk(t *lua.Thread, chunk lua.Callable, memory uint64) (any, error) {
 	ret, err := lua.Call1(t, lua.FunctionValue(chunk))
 	if err != nil {
 		return nil, err
@@ -134,8 +129,15 @@ func runChunk(t *lua.Thread, chunk lua.Callable, maxOutputBytes int) (any, error
 		return nil, errors.New("script must return a table")
 	}
 
-	// The conversion budget includes JSON escapes and HTML that RSS rendering may strip.
-	return luavalue.ToGo(ret, 4*maxOutputBytes)
+	// The returned table already lives within metered VM memory. This budget
+	// is a safety net for expansion during conversion.
+	budget := int(min(memory, uint64(math.MaxInt))) // #nosec G115 -- clamped to the int range.
+	value, err := luavalue.ToGo(ret, budget)
+	if errors.Is(err, luavalue.ErrTooLarge) {
+		return nil, fmt.Errorf("convert script return within VM memory limit: %w", err)
+	}
+
+	return value, err
 }
 
 func deadlineMillis(ctx context.Context) uint64 {
@@ -159,8 +161,6 @@ func scriptError(err error) error {
 	var termination lua.ContextTerminationError
 	if errors.As(err, &termination) {
 		switch msg := termination.Error(); {
-		case strings.HasPrefix(msg, "CPU limit"):
-			return errors.New("CPU step limit exceeded")
 		case strings.HasPrefix(msg, "memory limit"):
 			return errors.New("memory limit exceeded")
 		case strings.HasPrefix(msg, "time limit"):

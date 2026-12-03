@@ -14,12 +14,12 @@ func TestSchedulingRuns_FirstRunRightAfterCreation(t *testing.T) {
 	f.startScheduler(t)
 	<-f.clock.ready
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-	sub := f.subscribe(t, "S", rssURL, nil)
-	p := f.createScript(t, "Has selection", feedTitle, sub.ID)
+	feed := f.createFeed(t, "S", rssURL, nil)
+	p := f.createScript(t, "Has selection", feedTitle, feed.ID)
 	q := f.createScript(t, "No selection", emptyChannel)
 	for _, id := range []string{p, q} {
-		if state := f.script(t, id); state.Status != "never" {
-			t.Fatalf("status before next poll = %s", state.Status)
+		if state := f.script(t, id); state.Status != "active" || state.State != "idle" || state.LastRun != nil {
+			t.Fatalf("script before next poll = %+v, want active and idle with no last run", state)
 		}
 	}
 
@@ -33,11 +33,11 @@ func TestSchedulingRuns_FirstRunRightAfterCreation(t *testing.T) {
 func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 	f := newFixture(t)
 	prefs := f.prefs.Get()
-	prefs.RunDeadlineSec = 3600
+	prefs.DefaultTimeoutSec = 3600
 	f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-	sub := f.subscribe(t, "S", rssURL, nil)
-	id := f.createScript(t, "P", feedTitle, sub.ID)
+	feed := f.createFeed(t, "S", rssURL, nil)
+	id := f.createScript(t, "P", feedTitle, feed.ID)
 	started := f.clock.Now()
 	blocked := f.transport.block(rssURL, oneRSS)
 	f.startScheduler(t)
@@ -60,10 +60,10 @@ func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 	<-f.clock.ready
 	close(blocked.release)
 	f.drainRuns(t)
-	state := f.assertFailure(t, id, "run deadline exceeded")
+	run := f.assertFailure(t, id, "run deadline exceeded")
 	finished := started.Add(70 * time.Minute)
-	if state.LastStartedAt == nil || *state.LastStartedAt != started.UnixMilli() || state.LastFinishedAt == nil || *state.LastFinishedAt != finished.UnixMilli() {
-		t.Fatalf("run timestamps = %+v, want %s through %s", state, started, finished)
+	if run.StartedAt != started.UnixMilli() || run.FinishedAt != finished.UnixMilli() {
+		t.Fatalf("run timestamps = %+v, want %s through %s", run, started, finished)
 	}
 
 	f.assertDueAt(t, id, started.Add(130*time.Minute))
@@ -109,8 +109,8 @@ func TestSchedulingRuns_ChangingTheInterval(t *testing.T) {
 	t.Run("while running", func(t *testing.T) {
 		f := newFixture(t)
 		f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-		sub := f.subscribe(t, "S", rssURL, nil)
-		id := f.createScript(t, "P", feedTitle, sub.ID)
+		feed := f.createFeed(t, "S", rssURL, nil)
+		id := f.createScript(t, "P", feedTitle, feed.ID)
 		blocked := f.transport.block(rssURL, oneRSS)
 		f.startScheduler(t)
 		<-blocked.entered
@@ -157,14 +157,14 @@ func TestSchedulingRuns_FollowingTheDefaultInterval(t *testing.T) {
 func TestSchedulingRuns_Restart(t *testing.T) {
 	f := newFixture(t)
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-	sub := f.subscribe(t, "S", rssURL, nil)
-	id := f.createScript(t, "P", feedTitle, sub.ID)
+	feed := f.createFeed(t, "S", rssURL, nil)
+	id := f.createScript(t, "P", feedTitle, feed.ID)
 	blocked := f.transport.block(rssURL, oneRSS)
 	stop := f.startScheduler(t)
 	<-blocked.entered
 	<-f.clock.ready
 	stop()
-	if state := f.script(t, id); state.Status != "running" || state.LastFinishedAt != nil {
+	if state := f.script(t, id); state.State != "running" || state.LastRun != nil {
 		t.Fatalf("shutdown did not leave an interrupted claim: %+v", state)
 	}
 
@@ -178,9 +178,9 @@ func TestSchedulingRuns_Restart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	state := f.assertFailure(t, id, "interrupted by restart")
-	if state.LastFinishedAt == nil || *state.LastFinishedAt != f.clock.Now().UnixMilli() {
-		t.Fatalf("recovered finish = %v, want %s", state.LastFinishedAt, f.clock.Now())
+	run := f.assertFailure(t, id, "interrupted by restart")
+	if run.FinishedAt != f.clock.Now().UnixMilli() {
+		t.Fatalf("recovered finish = %v, want %s", run.FinishedAt, f.clock.Now())
 	}
 
 	f.assertDueAt(t, id, f.clock.Now().Add(time.Hour))

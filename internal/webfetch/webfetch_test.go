@@ -3,6 +3,7 @@ package webfetch_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -54,7 +55,6 @@ func newClient(t *testing.T, direct, browserless roundTripFunc, edit func(*setti
 	}
 
 	cfg := svc.Get()
-	cfg.MaxBodyBytes = 64 << 10
 	if edit != nil {
 		edit(&cfg)
 	}
@@ -186,13 +186,13 @@ func TestFetchTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if remaining <= 2*time.Second || remaining > 30*time.Second {
-		t.Errorf("default remaining time = %v, want within the 30s setting", remaining)
+	if remaining <= 2*time.Second || remaining > settings.FetchTimeout {
+		t.Errorf("default remaining time = %v, want within %s", remaining, settings.FetchTimeout)
 	}
 }
 
 func TestFetchFailures(t *testing.T) {
-	large := strings.Repeat("x", 64<<10+1)
+	large := strings.Repeat("x", settings.MaxBodyBytes+1)
 	cases := []struct {
 		name, url string
 		transport roundTripFunc
@@ -202,7 +202,7 @@ func TestFetchFailures(t *testing.T) {
 		{"other scheme", "ftp://example.test/", nil, "absolute http or https URL"},
 		{"oversized body", "https://example.test/", func(*http.Request) (*http.Response, error) {
 			return response(http.StatusOK, nil, large), nil
-		}, "response exceeds 65536 bytes"},
+		}, fmt.Sprintf("response exceeds %d bytes", settings.MaxBodyBytes)},
 		{"transport error hides credentials", "https://user:pw@example.test/", func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("connection refused")
 		}, "request failed: connection refused"},

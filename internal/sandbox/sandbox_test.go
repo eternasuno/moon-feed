@@ -14,7 +14,7 @@ import (
 )
 
 type fakeHost struct {
-	feeds     []model.Feed
+	feeds     []model.FeedData
 	feedCalls int
 	feedErr   error
 	cache     map[string][]byte
@@ -29,7 +29,7 @@ type fakeHost struct {
 	llm       func(context.Context, model.LLMRequest) (string, error)
 }
 
-func (h *fakeHost) Feeds(context.Context) ([]model.Feed, error) {
+func (h *fakeHost) Feeds(context.Context) ([]model.FeedData, error) {
 	h.feedCalls++
 
 	return h.feeds, h.feedErr
@@ -84,6 +84,19 @@ func TestRunReturn(t *testing.T) {
 	for _, code := range []string{`local answer = 42`, `return nil, {}`, `return 42`} {
 		assertError(t, sandbox.Run(t.Context(), code, &fakeHost{}, sandbox.DefaultLimits).Err, "script must return a table")
 	}
+}
+
+const sharedTableOverBudget = `
+	local shared = { string.rep("x", 4096) }
+	local original = {}
+	for i = 1, 32 do original[i] = shared end
+`
+
+func TestRunReturnConversionExceedsMemoryBudget(t *testing.T) {
+	lim := sandbox.DefaultLimits
+	lim.Memory = 64 << 10
+	result := sandbox.Run(t.Context(), sharedTableOverBudget+`return original`, &fakeHost{}, lim)
+	assertError(t, result.Err, "convert script return within VM memory limit: value too large")
 }
 
 func TestCheckCompilesWithoutExecuting(t *testing.T) {
@@ -150,12 +163,6 @@ func TestAllowedEnvironment(t *testing.T) {
 }
 
 func TestRunResourceLimits(t *testing.T) {
-	t.Run("CPU", func(t *testing.T) {
-		lim := sandbox.DefaultLimits
-		lim.CPU = 10_000
-		result := sandbox.Run(t.Context(), `while true do end`, &fakeHost{}, lim)
-		assertError(t, result.Err, "CPU step limit exceeded")
-	})
 	t.Run("memory", func(t *testing.T) {
 		lim := sandbox.DefaultLimits
 		lim.Memory = 64 << 10
@@ -166,15 +173,9 @@ func TestRunResourceLimits(t *testing.T) {
 		lim := sandbox.DefaultLimits
 		lim.Memory = 64 << 10
 		title := strings.Repeat("x", 200000)
-		host := &fakeHost{feeds: []model.Feed{{Title: &title}}}
+		host := &fakeHost{feeds: []model.FeedData{{Title: &title}}}
 		result := sandbox.Run(t.Context(), `return ctx.feeds()`, host, lim)
 		assertError(t, result.Err, "memory limit exceeded")
-	})
-	t.Run("output conversion", func(t *testing.T) {
-		lim := sandbox.DefaultLimits
-		lim.MaxOutputBytes = 5
-		result := sandbox.Run(t.Context(), `return {string.rep("x", 21)}`, &fakeHost{}, lim)
-		assertError(t, result.Err, "too large")
 	})
 }
 
@@ -191,7 +192,7 @@ func TestFeedsReturnsFreshTables(t *testing.T) {
 	pubDate := int64(1_700_000_000_123)
 	title := "feed title"
 	empty := ""
-	host := &fakeHost{feeds: []model.Feed{
+	host := &fakeHost{feeds: []model.FeedData{
 		{ID: "s1", URL: "url", Title: &title, Items: []model.Item{
 			{ID: "i1", Description: &empty, PubDate: &pubDate}, {ID: "i2"},
 		}},

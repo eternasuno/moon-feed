@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	lua "github.com/arnodel/golua/runtime"
 	"github.com/eternasuno/moon-feed/internal/luavalue"
@@ -53,7 +54,8 @@ func (run *execution) computeCache(t *lua.Thread, key string, fn lua.Value) (lua
 		return value, err
 	}
 
-	converted, err := luavalue.ToGo(value, run.limits.MaxEntryBytes)
+	budget := int(min(run.limits.Memory, uint64(math.MaxInt))) // #nosec G115 -- clamped to the int range.
+	converted, err := luavalue.ToGo(value, budget)
 	if errors.Is(err, luavalue.ErrTooLarge) {
 		return value, nil
 	}

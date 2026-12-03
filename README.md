@@ -1,6 +1,6 @@
 # Moonfeed
 
-Moonfeed is a self-hosted, single-user RSS post-processing service. Save upstream RSS/Atom feeds as subscriptions, write Lua scripts that read the selected subscriptions, fetch pages, extract articles or call an LLM, and publish each script's result as RSS at `/rss/<script-id>.xml`. Scripts run on an interval in a resource-limited sandbox; the editor documents every `ctx` function and can trial-run a draft without publishing.
+Moonfeed is a self-hosted, single-user RSS post-processing service. Configure upstream RSS/Atom feeds and write Lua scripts that read the selected feeds, fetch pages, extract articles or call an LLM. Each script publishes its result as RSS at `/rss/<script-id>.xml`. Active scripts run on an interval in a resource-limited sandbox. The editor documents every `ctx` function and can trial-run a draft without publishing, even while the script is paused.
 
 ## Run with Docker
 
@@ -26,16 +26,16 @@ Open <http://localhost:8080> and sign in with `APP_PASSWORD`.
 | `SESSION_SECRET` | Required | Session signing key. Exactly 64 hexadecimal characters encoding 32 bytes. |
 | `PORT` | `8080` | HTTP listen port from 1 to 65535. |
 | `DATA_DIR` | `/data` in Docker, `.data` otherwise | Directory for the SQLite database. |
-| `ALLOW_PRIVATE_NETWORK` | `false` | Allow subscriptions and `ctx.fetch` to reach private, loopback and link-local addresses. |
+| `ALLOW_PRIVATE_NETWORK` | `false` | Allow upstream feed fetches and `ctx.fetch` to reach private, loopback and link-local addresses. |
 | `GOMEMLIMIT` | unset | Go runtime soft memory limit; recommended, see below. |
 
-Everything else (concurrency, intervals, limits, cache sizes, Browserless and the LLM) is edited on the settings page and stored in the database.
+The settings page stores concurrency, global defaults, User-Agent, and Browserless and LLM configuration in the database. Each script can override its interval, run timeout, VM memory and total cache size. Each feed can override its maximum item count. Run resources are bounded by the script’s VM memory (`memory_mib`) and timeout (`timeout_sec`). The script’s `cache_mib` sets its total cache budget. Feed fetches and `ctx.fetch`, including Browserless, default to a 30-second timeout and have a 5 MiB limit per response body.
 
 ## Deployment
 
 ### Memory
 
-Moonfeed idles at a few dozen MB. Script runs are bounded individually (VM memory, CPU steps, input, output and response sizes), but several concurrent runs with large pages can still add up. Set `GOMEMLIMIT` (for example `256MiB`) as a process-wide backstop and give the container a hard limit somewhat above it (for example `--memory 384m`). Lower the concurrency setting before raising the limits.
+Moonfeed idles at a few dozen MB. Each script run has its own VM memory limit and timeout. Several concurrent runs with large pages can still add up. Set `GOMEMLIMIT` (for example `256MiB`) as a process-wide backstop and give the container a hard limit somewhat above it (for example `--memory 384m`). Lower the concurrency setting before raising the limits.
 
 ### Reverse proxy
 
@@ -45,7 +45,7 @@ Run Moonfeed behind a TLS-terminating reverse proxy and set `APP_URL` to the pub
 - State-changing API requests must carry an `Origin` header equal to it, so the proxy must pass `Origin` through unchanged.
 - Session cookies are marked `Secure` when it uses `https`.
 
-Trial runs answer only when the script finishes, which can take up to the run deadline (10 minutes by default). Set the proxy's upstream read timeout at least that high, or trial runs of slow scripts fail at the proxy.
+Trial runs answer only when the script finishes, which can take up to the timeout selected for the draft (10 minutes by default). Set the proxy's upstream read timeout to accommodate the longest trial you expect to run. The examples below allow 11 minutes.
 
 Caddy:
 
@@ -96,11 +96,11 @@ Moonfeed locks the data directory, so a second process on the same directory ref
 
 ### Failures and restarts
 
-Moonfeed fails fast on database errors: it logs the error and exits with a non-zero status. Run it under a restart policy (`--restart unless-stopped`, a systemd `Restart=on-failure` unit, or your orchestrator's equivalent). On startup, runs interrupted by a crash or shutdown are recorded as failed with "interrupted by restart" and scheduled again. On `SIGTERM` it stops starting runs and waits up to 10 seconds for HTTP requests and runs to stop; runs still in progress are recovered on the next start.
+Moonfeed fails fast on database errors: it logs the error and exits with a non-zero status. The exception is a value too large for SQLite to store: an oversized RSS output fails only that run (the previous output stays) and an oversized cache value is simply not stored. Run it under a restart policy (`--restart unless-stopped`, a systemd `Restart=on-failure` unit, or your orchestrator's equivalent). On startup, runs interrupted by a crash or shutdown are recorded as failed with "interrupted by restart" and scheduled again if the script is active. On `SIGTERM` it stops starting runs and waits up to 10 seconds for HTTP requests and runs to stop; runs still in progress are recovered on the next start.
 
 ### Outbound requests
 
-Subscription fetches and `ctx.fetch` refuse private, loopback, link-local and other non-public addresses, including after redirects and DNS changes. Set `ALLOW_PRIVATE_NETWORK=true` only when you trust every script and need to reach internal hosts. The Browserless endpoint and LLM base URL configured in settings are trusted and may be private; Moonfeed only checks the target URL it submits to Browserless, not the redirects or subresources the browser loads.
+Upstream feed fetches and `ctx.fetch` refuse private, loopback, link-local and other non-public addresses, including after redirects and DNS changes. Set `ALLOW_PRIVATE_NETWORK=true` only when you trust every script and need to reach internal hosts. The Browserless endpoint and LLM base URL configured in settings are trusted and may be private; Moonfeed only checks the target URL it submits to Browserless, not the redirects or subresources the browser loads.
 
 ## Development
 

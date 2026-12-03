@@ -1,8 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { getSession, getSettings } from '../src/api/client';
+import * as feeds from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
-import * as subscriptions from '../src/api/subscriptions';
 import { makeSettings, makeStats } from './fixtures';
 import { cleanupApp } from './render';
 
@@ -17,7 +17,7 @@ vi.mock(import('../src/api/client'), async (importOriginal) => ({
 
 vi.mock(import('../src/api/scripts'));
 
-vi.mock(import('../src/api/subscriptions'));
+vi.mock(import('../src/api/feeds'));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.mocked(scripts.list).mockResolvedValue([]);
   vi.mocked(scripts.stats).mockResolvedValue(makeStats());
   vi.mocked(scripts.listRuns).mockResolvedValue([]);
-  vi.mocked(subscriptions.list).mockResolvedValue([]);
+  vi.mocked(feeds.list).mockResolvedValue([]);
   vi.mocked(getSession).mockResolvedValue({ authenticated: true });
   vi.mocked(getSettings).mockResolvedValue(makeSettings());
   localStorage.clear();

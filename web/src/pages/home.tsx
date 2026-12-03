@@ -39,7 +39,7 @@ const HomeDashboard = () => {
   const visibleScripts = createMemo(
     () =>
       failedOnly()
-        ? scripts().filter((script) => script.status === 'failed')
+        ? scripts().filter((script) => script.last_run?.status === 'failed')
         : scripts(),
     { name: 'visible scripts' }
   );
@@ -65,7 +65,7 @@ const HomeStats = (props: {
 
   return (
     <section
-      class="grid gap-3 sm:grid-cols-3 xl:grid-cols-6"
+      class="grid gap-3 sm:grid-cols-3 xl:grid-cols-4"
       aria-label={t('home.stats')}
     >
       <Stat label={t('home.total')} count={props.counts.scripts.total} />
@@ -87,7 +87,8 @@ const HomeStats = (props: {
           {props.counts.scripts.failed}
         </span>
       </button>
-      <Stat label={t('nav.subscriptions')} count={props.counts.subscriptions} />
+      <Stat label={t('nav.feeds')} count={props.counts.feeds} />
+      <Stat label={t('home.paused')} count={props.counts.scripts.paused} />
       <Stat label={t('home.running')} count={props.counts.running} />
       <Stat
         label={t('home.llmTokens')}
@@ -150,7 +151,7 @@ const ScriptRow = (props: { script: ScriptSummary }) => {
           >
             {props.script.name}
           </a>
-          <ScriptStatus status={props.script.status} />
+          <ScriptStatus script={props.script} />
         </div>
         <Show when={props.script.output_url}>
           {(url) => (
@@ -174,7 +175,13 @@ const ScriptRunDetails = (props: { script: ScriptSummary }) => {
       <div>
         <dt class="text-base-content/70">{t('scripts.lastRun')}</dt>
         <dd>
-          <RelativeTime value={props.script.last_started_at} />
+          <RelativeTime
+            value={
+              props.script.started_at ??
+              props.script.last_run?.started_at ??
+              null
+            }
+          />
         </dd>
       </div>
       <div>
@@ -183,7 +190,7 @@ const ScriptRunDetails = (props: { script: ScriptSummary }) => {
           <RelativeTime value={props.script.last_success_at} />
         </dd>
       </div>
-      <Show when={props.script.last_error}>
+      <Show when={props.script.last_run?.error}>
         {(error) => (
           <div class="min-w-0">
             <dt class="text-base-content/70">{t('scripts.lastError')}</dt>
