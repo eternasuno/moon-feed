@@ -174,7 +174,7 @@ The LLM client targets the OpenAI-compatible API without per-vendor adapters. Se
 - Web UI: single-user password login, password from an environment variable; the service refuses to start without it. Output URLs need no login.
 - Upstream feed fetches and `ctx.fetch` share one egress policy: HTTP(S) only, private and loopback targets rejected, every redirect re-validated, connections made to the validated address. The admin-configured LLM base URL and Browserless endpoint are not checked against private ranges; target URLs sent to Browserless are.
 - Data directory mode 0700, database files 0600. Credentials are hidden in logs, previews and errors.
-- Fail fast: database errors are not retried or worked around, except values too large for SQLite to store (an oversized RSS output fails the run and keeps the previous output; an oversized cache value is not stored). Background work logs other database errors and exits the process; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
+- Fail fast on unrecoverable errors. Expected conditions (missing records, a script deleted during its run, values too large for SQLite to store) are handled as normal results and never surface as database errors; an oversized RSS output fails the run and keeps the previous output, an oversized cache value is not stored. An unexpected database error in an HTTP request fails only that request (500). In background work (disk, I/O, corruption, or a bug) it is logged and the process exits; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
 
 ## 10. Not implemented
 

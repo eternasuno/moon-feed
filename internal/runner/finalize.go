@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -69,8 +70,15 @@ func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, result e
 	}
 
 	matched, err := update.RowsAffected()
-	if err != nil || matched == 0 {
+	if err != nil {
 		return err
+	}
+
+	if matched == 0 {
+		slog.InfoContext(ctx, "run result discarded: script deleted or run no longer owned",
+			"script_id", run.ScriptID, "run_id", run.ID)
+
+		return nil
 	}
 
 	if succeeded {
