@@ -36,7 +36,7 @@ func TestFetchMapsRSSAndAtom(t *testing.T) {
 <published>2024-01-02T06:04:05+03:00</published><updated>2024-01-03T06:04:05Z</updated></entry></feed>`
 	title, summary, content, link := "Story", "Summary", "<p>Body</p>", "https://example.test/story"
 	want := model.FeedData{
-		ID: "feed-id", URL: feedURL, Title: new("News"), Link: new("https://example.test/"), Description: new("About"),
+		ID: "feed-id", Name: "News source", URL: feedURL, Title: new("News"), Link: new("https://example.test/"), Description: new("About"),
 		Items: []model.Item{{
 			ID: fingerprint.Hash(&title, &summary, &content, &link), Title: &title, Link: &link,
 			Description: &summary, Content: &content, PubDate: new(int64(1704164645000)),
@@ -84,7 +84,7 @@ func TestFetchEmptyAndMissingFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := model.FeedData{ID: "feed-id", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
+	want := model.FeedData{ID: "feed-id", Name: "News source", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, items %+v, want nil text and date fields and a single fingerprint", got, got.Items)
 	}
@@ -106,7 +106,7 @@ func TestFetchIgnoresRSSFieldFallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := model.FeedData{ID: "feed-id", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
+	want := model.FeedData{ID: "feed-id", Name: "News source", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, items %+v, want one item with no mapped fields", got, got.Items)
 	}

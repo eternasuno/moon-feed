@@ -9,9 +9,9 @@ type Feed struct {
 	MaxItems      int
 }
 
-// FeedData contains fetched data. ID and URL come from the feed.
+// FeedData contains fetched data. ID, Name and URL come from the feed.
 type FeedData struct {
-	ID, URL                  string
+	ID, Name, URL            string
 	Title, Link, Description *string
 	Items                    []Item
 }
@@ -33,10 +33,10 @@ type FetchResponse struct {
 	URL     string
 }
 
-// LLMRequest is a validated ctx.llm call. An empty Model uses the configured default model.
+// LLMRequest is a validated ctx.llm call; it always uses the configured model.
 type LLMRequest struct {
-	Prompt, System, Model string
-	JSON                  bool
+	Prompt, System string
+	JSON           bool
 }
 
 // LLMUsage describes one dispatched LLM request: the effective model and the token counts the API

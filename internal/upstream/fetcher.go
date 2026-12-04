@@ -33,6 +33,7 @@ func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, e
 
 	return model.FeedData{
 		ID:          feed.ID,
+		Name:        feed.Name,
 		URL:         feed.URL,
 		Title:       optionalText(parsed.Title),
 		Link:        optionalText(parsed.Link),

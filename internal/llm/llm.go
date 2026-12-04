@@ -3,7 +3,6 @@ package llm
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,21 +67,20 @@ func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, 
 		}
 	}()
 
-	modelName := cmp.Or(req.Model, cfg.LLMModel)
-	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || modelName == "" {
+	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || cfg.LLMModel == "" {
 		return "", usage, errors.New("llm not configured")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.LLMTimeoutSec)*time.Second)
 	defer cancel()
 
-	httpReq, err := newChatRequest(ctx, req, cfg, modelName)
+	httpReq, err := newChatRequest(ctx, req, cfg)
 	if err != nil {
 		return "", usage, err
 	}
 
 	res, err := c.post(httpReq)
-	usage.Model = modelName
+	usage.Model = cfg.LLMModel
 	if res.Usage != nil {
 		usage.InputTokens = &res.Usage.PromptTokens
 		usage.OutputTokens = &res.Usage.CompletionTokens
@@ -95,8 +93,8 @@ func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, 
 	return res.Choices[0].Message.Content, usage, nil
 }
 
-func newChatRequest(ctx context.Context, req model.LLMRequest, cfg settings.Settings, modelName string) (*http.Request, error) {
-	chat := chatRequest{Model: modelName}
+func newChatRequest(ctx context.Context, req model.LLMRequest, cfg settings.Settings) (*http.Request, error) {
+	chat := chatRequest{Model: cfg.LLMModel}
 	if req.System != "" {
 		chat.Messages = append(chat.Messages, message{Role: "system", Content: req.System})
 	}

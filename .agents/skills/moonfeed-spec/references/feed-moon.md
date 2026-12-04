@@ -75,7 +75,7 @@ A script is a Lua 5.5 file executed top to bottom as the entry point. Its only g
 
 ```lua
 {
-  { id, url, title, link, description,          -- configured feed ID and URL, then upstream channel fields
+  { id, name, url, title, link, description,    -- configured feed ID, name and URL, then upstream channel fields
     items = { { id, title, link, description, content, pub_date }, ... } },
   ...
 }
@@ -90,7 +90,7 @@ A script is a Lua 5.5 file executed top to bottom as the entry point. Its only g
 | `pub_date` | `<pubDate>` | `<published>`, else `<updated>` |
 
 - `id` is the fingerprint, unique within a feed. Items keep upstream order.
-- Text fields may be nil. `pub_date` is integer UTC milliseconds, nil when missing or unparsable.
+- The configured feed `name` is always a string. Upstream text fields may be nil. `pub_date` is integer UTC milliseconds, nil when missing or unparsable.
 - A script without feeds gets an empty array.
 
 **Return value** (identical for runs and trial runs)
@@ -124,8 +124,8 @@ Ordinary failures of external functions return `nil, err`.
 | `ctx.cache(key, fn)` | value | See below |
 | `ctx.fetch(url, opts?)` | `{status, headers, body, url}` | opts: `method`, `headers`, `body`, `timeout`, `browser`. `browser = true` only uses Browserless. `url` is the final URL |
 | `ctx.extract(html, base_url)` | `{title, content, text, byline}` | Readability extraction without requests; `content` is sanitized HTML |
-| `ctx.html.select(html, css)` | element list | All matching elements in document order, each with `text`, `html`, and `attrs`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded` |
-| `ctx.llm(prompt, opts?)` | string or table | opts: `system`, `model`, `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
+| `ctx.html.xpath(html, expression)` | array of strings | In document order, element and document root nodes yield outer HTML, attributes yield their values, text nodes yield their text, and comments yield comment text. Scalars yield one string. A node query with no matches yields an empty array. Invalid expressions return `nil, err` with a message starting with `invalid xpath`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded` |
+| `ctx.llm(prompt, opts?)` | string or table | Uses the model from settings. Options are `system` and `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
 
 **`ctx.cache(key, fn)`**
 

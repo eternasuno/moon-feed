@@ -45,7 +45,7 @@ func feedValue(feed model.FeedData) map[string]any {
 		items[i] = value
 	}
 
-	value := map[string]any{"id": feed.ID, "url": feed.URL, "items": items}
+	value := map[string]any{"id": feed.ID, "name": feed.Name, "url": feed.URL, "items": items}
 	optionalText(value, "title", feed.Title)
 	optionalText(value, "link", feed.Link)
 	optionalText(value, "description", feed.Description)

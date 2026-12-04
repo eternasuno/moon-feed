@@ -80,8 +80,6 @@ func setLLMOption(req *model.LLMRequest, name string, value lua.Value) error {
 	switch name {
 	case "system":
 		req.System, ok = value.TryString()
-	case "model":
-		req.Model, ok = value.TryString()
 	case "json":
 		req.JSON, ok = value.TryBool()
 	default:

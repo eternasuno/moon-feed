@@ -23,7 +23,7 @@ func replying(reply string, err error, seen *[]model.LLMRequest) *fakeHost {
 func TestLLMMapsRequestAndText(t *testing.T) {
 	var seen []model.LLMRequest
 	code := `
-		local a = ctx.llm("Summarize", {system = "Be brief", model = "m1"})
+		local a = ctx.llm("Summarize", {system = "Be brief"})
 		local b = ctx.llm("Plain")
 		return {a = a, b = b}`
 	result := sandbox.Run(t.Context(), code, replying("short", nil, &seen), sandbox.DefaultLimits)
@@ -32,7 +32,7 @@ func TestLLMMapsRequestAndText(t *testing.T) {
 	}
 
 	want := []model.LLMRequest{
-		{Prompt: "Summarize", System: "Be brief", Model: "m1"},
+		{Prompt: "Summarize", System: "Be brief"},
 		{Prompt: "Plain"},
 	}
 	if !reflect.DeepEqual(seen, want) {

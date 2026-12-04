@@ -25,7 +25,7 @@ This document only says how things are built. Business rules come from core.feat
 | github.com/google/uuid | latest | UUID v7 via `NewV7` |
 | github.com/mmcdole/gofeed | latest | RSS and Atom parsing |
 | github.com/microcosm-cc/bluemonday | latest | HTML sanitizing |
-| codeberg.org/readeck/go-readability/v2, github.com/PuerkitoBio/goquery, golang.org/x/net | latest | `ctx.fetch`, `ctx.extract`, `ctx.html.select` |
+| codeberg.org/readeck/go-readability/v2, github.com/antchfx/htmlquery, github.com/antchfx/xpath, golang.org/x/net | latest | `ctx.fetch`, `ctx.extract`, `ctx.html.xpath` |
 | solid-js, @solidjs/web, @solidjs/router, @solidjs/vite-plugin | 2.x / 3.x latest | |
 | vite, typescript, vitest, happy-dom, @testing-library/dom | latest | |
 | codemirror, @codemirror/legacy-modes | latest | Lua highlighting |
@@ -169,7 +169,7 @@ type Host interface {
 }
 ```
 
-`ctx.hash`, `ctx.extract` and `ctx.html.select` are pure and implemented inside `sandbox`; they need no host.
+`ctx.hash`, `ctx.extract` and `ctx.html.xpath` are pure and implemented inside `sandbox`; they need no host.
 
 ## 8. Values and cache
 
@@ -237,28 +237,28 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 
 | Function | Rule |
 | --- | --- |
-| `ctx.feeds()` | Returns a fresh Lua table each call built from the cached Go result. Fetch failures raise an error. Decoded feed data counts against the memory limit. Exceeding it fails the run with `feed data exceeds the memory limit` |
+| `ctx.feeds()` | Returns a fresh Lua table each call built from the cached Go result. Feed fields are `id`, `name`, `url`, `title`, `link`, `description`, and `items`. The configured feed `name` is always a string. `title` is the upstream channel `<title>`. Fetch failures raise an error. Decoded feed data counts against the memory limit. Exceeding it fails the run with `feed data exceeds the memory limit` |
 | `ctx.cache(key, fn)` | `key` non-empty string ≤ 1 KiB; section 8 |
 | `ctx.hash(...)` | Arguments must be strings or nil |
 | `ctx.now()` | `Clock.Now()` in UTC milliseconds |
 | `ctx.log(...)` | `tostring` each argument, join with spaces |
 
-**Fetching** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`):
+**Fetching** (`ctx.fetch`, `ctx.extract`, `ctx.html.xpath`):
 
 - `ctx.fetch`: options `method` (GET/POST/HEAD), `headers` (string map; the settings User-Agent unless overridden), `body`, `timeout` (positive seconds, default 30 seconds, always within the run deadline), `browser`; unknown options or wrong types raise. At most 5 redirects, each checked by netguard; each response body, including a Browserless response, is capped at 5 MiB (exceeding returns `nil, err`); non-2xx is returned normally; `headers` are lowercase names with repeated values joined by `, `. Textual bodies (`text/*`, JSON, XML, JavaScript; sniffed when the type is missing) are converted to UTF-8 with `x/net/html/charset` (header, BOM, HTML meta); other bodies stay raw.
 - `browser = true`: GET without a body only; `nil, "browserless not configured"` without an endpoint. The target host is resolved and checked against the netguard deny list (skipped with `ALLOW_PRIVATE_NETWORK`), then `POST {endpoint}/content` with `{url, setExtraHTTPHeaders}` and `Authorization: Bearer <token>` (keeps the token out of URLs and errors). A non-2xx from Browserless is `nil, err`; `status` and `url` come from `X-Response-Code` / `X-Response-URL`, `headers` holds only `content-type`. Redirects and subresources loaded inside Browserless are outside Moonfeed's control.
 - `ctx.extract(html, base_url)`: readeck/go-readability; `content` sanitized with the bluemonday UGC policy, `text` trimmed, `title`/`byline` nil when empty; `nil, "no readable content found"` without an article.
-- `ctx.html.select(html, css)`: cascadia and goquery return all matching elements in document order, each with `{text, html (inner), attrs}`. An invalid selector returns `nil, err`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded`.
+- `ctx.html.xpath(html, expression)` uses `htmlquery` and `xpath` to return an array of strings. Node results are in document order. Element and document root nodes yield outer HTML, attributes yield their values, text nodes yield their text, and comments yield comment text. Scalars yield a one-element array with the value converted to a string. A node query with no matches yields an empty array. Invalid expressions return `nil, err` with a message starting with `invalid xpath`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded`.
 - No per-run call limit; the run deadline bounds them.
 
 **LLM** (`ctx.llm`, package `llm`):
 
-- Options are `system`, `model` and `json`. Unknown options and wrong types raise a Lua error.
-- Return `nil, "llm not configured"` without a base URL, key or effective model (from options or settings).
-- `POST {base}/chat/completions` with a plain client and `Authorization: Bearer <key>`. The body includes the effective `model` and `messages = [system?, user]`, and omits `max_tokens`. Use `llm_timeout_sec` within the run deadline and cap replies at 8 MiB. Non-2xx returns `nil, "llm returned HTTP <code>[: <error.message>]"`.
+- Options are `system` and `json`. Unknown options and wrong types raise a Lua error.
+- Return `nil, "llm not configured"` without a base URL, key or model configured in settings.
+- `POST {base}/chat/completions` with a plain client and `Authorization: Bearer <key>`. The body includes the configured `model` and `messages = [system?, user]`, and omits `max_tokens`. Use `llm_timeout_sec` within the run deadline and cap replies at 8 MiB. Non-2xx returns `nil, "llm returned HTTP <code>[: <error.message>]"`.
 - `json = true` adds `response_format: {"type":"json_object"}`. The sandbox strips a code fence and decodes with the `luavalue` JSON codec (`nil, "invalid JSON reply: ..."` on failure).
 - Before `Chat`, the host checks `Usage.Exceeded`. If the limit is positive and `Today` is at least the limit, return `nil, "daily token limit exceeded"`. `Today` sums input and output tokens from `llm_calls` with `called_at` at or after UTC midnight and before the next UTC midnight, treating null counts as zero. `GET /api/stats` uses the same aggregate. In-flight calls can take the total over the limit.
-- `Chat` returns the reply, usage and any error. A dispatched request returns the effective model sent, with prompt and completion counts when reported. An undispatched request returns an empty model. If the model is nonempty, the host calls `Usage.Record` on a context detached from run cancellation, for scheduled and trial calls alike.
+- `Chat` returns the reply, usage and any error. A dispatched request returns the configured model sent, with prompt and completion counts when reported. An undispatched request returns an empty model. If the model is nonempty, the host calls `Usage.Record` on a context detached from run cancellation, for scheduled and trial calls alike.
 - `Record` inserts one row with the clock’s UTC timestamp. Look up the script ID in `scripts` so an empty or deleted script maps to null. Derive status from whether the call returned an error. Store the redacted error or an empty string, and use null token counts when the API reported no usage. A record database error is fatal. `Prune` deletes rows with `called_at < now - 30 days` on each scheduler poll.
 
 **netguard**: `net.Dialer.Control` checks the dialed IP (covering redirects and DNS rebinding); rejects loopback, RFC 1918, `fc00::/7`, link-local, `100.64.0.0/10`, `0.0.0.0/8`, unspecified, multicast, broadcast, documentation ranges and IPv4-mapped forms; `Transport.Proxy = nil`; `ALLOW_PRIVATE_NETWORK=true` disables the deny list. Used by upstream feed fetches, feed checks and `ctx.fetch`; the LLM and Browserless endpoints use a plain client.

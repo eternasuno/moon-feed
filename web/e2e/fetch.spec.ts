@@ -4,9 +4,9 @@ import { fixtureURL } from './env';
 
 const fullTextCode = `local page = assert(ctx.fetch('${fixtureURL}/article.html'))
 local article = assert(ctx.extract(page.body, page.url))
-local heading = ctx.html.select(page.body, 'h1')[1]
+local heading = ctx.html.xpath(page.body, 'string(//h1)')[1]
 local _, browser_err = ctx.fetch(page.url, {browser = true})
-ctx.log(page.status, heading.text)
+ctx.log(page.status, heading)
 ctx.log(browser_err)
 return {
   title = '全文', link = page.url, description = '',

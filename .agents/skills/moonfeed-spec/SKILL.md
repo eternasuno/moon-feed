@@ -17,7 +17,7 @@ On conflict, core.feature wins, then the specification, then the design. Read on
 
 - Feeds, scheduling, pause and resume, live fetching, run input, fingerprints: the matching core.feature rules; specification sections 3 and 4; design sections 5, 6, 9 and 11.
 - Return value validation, output rendering, saving scripts, trial runs, run history: the matching core.feature rules; specification sections 5 and 7; design sections 5, 7, 9 and 10.
-- Injected functions (`ctx.fetch`, `ctx.extract`, `ctx.html.select`, `ctx.llm`, `ctx.cache`), egress policy, execution limits: specification sections 6 and 9; design sections 7, 8 and 12.
+- Injected functions (`ctx.fetch`, `ctx.extract`, `ctx.html.xpath`, `ctx.llm`, `ctx.cache`), egress policy, execution limits: specification sections 6 and 9; design sections 7, 8 and 12.
 - Settings, secrets, HTTP API, frontend: specification section 8; design sections 13 and 14.
 - Tests: design section 15 (fast tests and the end-to-end layer).
 - Adding a feature: check specification section 10 first; update the specification and design together with the code.

@@ -150,34 +150,47 @@ func TestExtractFailures(t *testing.T) {
 		"2 arguments needed")
 }
 
-func TestHTMLSelect(t *testing.T) {
+func TestHTMLXPath(t *testing.T) {
 	code := `
-		local items = ctx.html.select([[<ul><li class="a" data-id="1">One <b>1</b></li><li class="a">Two</li></ul>]], "li.a")
-		return items`
+		local html = [[<ul><li class="a" data-id="1">One <b>1</b></li><li class="a">Two</li></ul>]]
+		return {
+			elements = ctx.html.xpath(html, "//li[@class='a']"),
+			attrs = ctx.html.xpath(html, "//li/@data-id"),
+			texts = ctx.html.xpath(html, "//li/text()"),
+			string = ctx.html.xpath(html, "string(//li)"),
+			ratio = ctx.html.xpath(html, "count(//li) div 4"),
+			exists = ctx.html.xpath(html, "boolean(//b)"),
+			none = ctx.html.xpath(html, "//p"),
+		}`
 	result := sandbox.Run(t.Context(), code, &fakeHost{}, sandbox.DefaultLimits)
-	want := []any{
-		map[string]any{"text": "One 1", "html": "One <b>1</b>", "attrs": map[string]any{"class": "a", "data-id": "1"}},
-		map[string]any{"text": "Two", "html": "Two", "attrs": map[string]any{"class": "a"}},
+	want := map[string]any{
+		"elements": []any{`<li class="a" data-id="1">One <b>1</b></li>`, `<li class="a">Two</li>`},
+		"attrs":    []any{"1"},
+		"texts":    []any{"One ", "Two"},
+		"string":   []any{"One 1"},
+		"ratio":    []any{"0.5"},
+		"exists":   []any{"true"},
+		"none":     []any{},
 	}
 	if result.Err != nil || !reflect.DeepEqual(result.Value, want) {
 		t.Fatalf("Run = %+v, want %v", result, want)
 	}
 }
 
-func TestHTMLSelectNestedMatchesExceedMemory(t *testing.T) {
+func TestHTMLXPathNestedMatchesExceedMemory(t *testing.T) {
 	lim := sandbox.DefaultLimits
 	lim.Memory = 64 << 10
 	code := `
 		local html = string.rep("<div>", 300) .. string.rep("x", 4096) .. string.rep("</div>", 300)
-		return { count = #ctx.html.select(html, "div") }
+		return { count = #ctx.html.xpath(html, "//div") }
 	`
 	assertError(t, sandbox.Run(t.Context(), code, &fakeHost{}, lim).Err, "memory limit exceeded")
 }
 
-func TestHTMLSelectStopsOnDeadline(t *testing.T) {
+func TestHTMLXPathStopsOnDeadline(t *testing.T) {
 	ctx := &expiringSelectContext{Context: t.Context(), remaining: 20}
 	code := `
-		local elements = ctx.html.select(string.rep("<i>match</i>", 1001), "i")
+		local elements = ctx.html.xpath(string.rep("<i>match</i>", 1001), "//i")
 		return { count = #elements }
 	`
 	result := sandbox.Run(ctx, code, &fakeHost{}, sandbox.DefaultLimits)
@@ -187,7 +200,7 @@ func TestHTMLSelectStopsOnDeadline(t *testing.T) {
 	}
 }
 
-// Expire after execution starts and before selection has visited every match.
+// Expire after execution starts and before evaluation has visited every match.
 type expiringSelectContext struct {
 	context.Context
 	remaining int
@@ -203,15 +216,15 @@ func (ctx *expiringSelectContext) Err() error {
 	return nil
 }
 
-func TestHTMLSelectAllMatchesAndInvalidSelector(t *testing.T) {
+func TestHTMLXPathAllMatchesAndInvalidExpression(t *testing.T) {
 	code := `
-		local many = ctx.html.select(string.rep("<i></i>", 1001), "i")
-		local none, err = ctx.html.select("<p></p>", "p[")
+		local many = ctx.html.xpath(string.rep("<i></i>", 1001), "//i")
+		local none, err = ctx.html.xpath("<p></p>", "//p[")
 		return { count = #many, missing = none == nil, err = err }`
 	result := sandbox.Run(t.Context(), code, &fakeHost{}, sandbox.DefaultLimits)
 	value, _ := result.Value.(map[string]any)
 	if result.Err != nil || value["count"] != int64(1001) || value["missing"] != true ||
-		!strings.HasPrefix(value["err"].(string), "invalid selector") {
+		!strings.HasPrefix(value["err"].(string), "invalid xpath") {
 		t.Fatalf("Run = %+v", result)
 	}
 }

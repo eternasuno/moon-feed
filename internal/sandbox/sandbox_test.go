@@ -193,7 +193,7 @@ func TestFeedsReturnsFreshTables(t *testing.T) {
 	title := "feed title"
 	empty := ""
 	host := &fakeHost{feeds: []model.FeedData{
-		{ID: "s1", URL: "url", Title: &title, Items: []model.Item{
+		{ID: "s1", Name: "My feed", URL: "url", Title: &title, Items: []model.Item{
 			{ID: "i1", Description: &empty, PubDate: &pubDate}, {ID: "i2"},
 		}},
 		{ID: "s2"},
@@ -211,10 +211,10 @@ func TestFeedsReturnsFreshTables(t *testing.T) {
 	`
 	result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits)
 	want := []any{
-		map[string]any{"id": "s1", "url": "url", "title": title, "items": []any{
+		map[string]any{"id": "s1", "name": "My feed", "url": "url", "title": title, "items": []any{
 			map[string]any{"id": "i1", "description": "", "pub_date": pubDate}, map[string]any{"id": "i2"},
 		}},
-		map[string]any{"id": "s2", "url": "", "items": []any{}},
+		map[string]any{"id": "s2", "name": "", "url": "", "items": []any{}},
 	}
 	if result.Err != nil || !reflect.DeepEqual(result.Value, want) || host.feedCalls != 1 {
 		t.Fatalf("Run = %+v, feed calls = %d, want %v and one fetch", result, host.feedCalls, want)

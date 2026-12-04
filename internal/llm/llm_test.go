@@ -69,8 +69,8 @@ func TestChatRequestShape(t *testing.T) {
 			"model":    "default-model",
 			"messages": []any{map[string]any{"role": "user", "content": "hi"}},
 		}},
-		{"options", model.LLMRequest{Prompt: "hi", System: "sys", Model: "m2", JSON: true}, map[string]any{
-			"model": "m2", "response_format": map[string]any{"type": "json_object"},
+		{"options", model.LLMRequest{Prompt: "hi", System: "sys", JSON: true}, map[string]any{
+			"model": "default-model", "response_format": map[string]any{"type": "json_object"},
 			"messages": []any{
 				map[string]any{"role": "system", "content": "sys"},
 				map[string]any{"role": "user", "content": "hi"},
