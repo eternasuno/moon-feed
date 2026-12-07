@@ -57,9 +57,10 @@ type FeedFetcher interface {
 	Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error)
 }
 
-// PageFetcher performs one ctx.fetch request.
+// PageFetcher performs one ctx.fetch or ctx.browserless.unblock request.
 type PageFetcher interface {
 	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
+	Unblock(ctx context.Context, req model.UnblockRequest) (string, error)
 }
 
 // ServeDeps are the child-side dependencies of a run.

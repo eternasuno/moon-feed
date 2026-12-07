@@ -26,6 +26,10 @@ func (h *childHost) Fetch(ctx context.Context, req model.FetchRequest) (model.Fe
 	return h.pageFetcher.Fetch(ctx, req)
 }
 
+func (h *childHost) Unblock(ctx context.Context, req model.UnblockRequest) (string, error) {
+	return h.pageFetcher.Unblock(ctx, req)
+}
+
 func (h *childHost) Now() int64 {
 	return h.clock.Now().UnixMilli()
 }

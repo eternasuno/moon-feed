@@ -14,7 +14,7 @@ export const zh = {
   'settings.user_agent': 'User-Agent',
   'settings.browserless': 'Browserless',
   'settings.browserlessHint':
-    '脚本以 browser = true 调用 ctx.fetch 时使用的渲染服务。只检查提交的目标网址；浏览器内的跳转和子资源不受出站策略限制。',
+    'ctx.browserless.unblock 使用的服务，通过 /unblock 接口渲染页面并绕过机器人检测。只检查提交的目标网址；浏览器内的跳转和子资源不受出站策略限制。',
   'settings.browserless_endpoint': '服务地址',
   'settings.endpointHint': '留空表示停用。',
   'settings.browserless_token': '令牌',
@@ -60,7 +60,7 @@ export const en = {
   'settings.user_agent': 'User agent',
   'settings.browserless': 'Browserless',
   'settings.browserlessHint':
-    'Rendering service for ctx.fetch calls with browser = true. Only the submitted target URL is checked; redirects and subresources inside the browser bypass the egress policy.',
+    'Service used by ctx.browserless.unblock to render pages through /unblock and get past bot detection. Only the submitted target URL is checked; redirects and subresources inside the browser bypass the egress policy.',
   'settings.browserless_endpoint': 'Endpoint',
   'settings.endpointHint': 'Leave empty to disable.',
   'settings.browserless_token': 'Token',

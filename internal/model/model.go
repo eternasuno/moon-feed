@@ -1,4 +1,5 @@
-// Package model defines feeds, the feed data supplied to scripts, and ctx.fetch and ctx.llm messages.
+// Package model defines feeds, the feed data supplied to scripts, and ctx.fetch, ctx.browserless.unblock and
+// ctx.llm messages.
 package model
 
 import "time"
@@ -22,7 +23,6 @@ type FetchRequest struct {
 	Headers     map[string]string
 	Body        string
 	Timeout     time.Duration
-	Browser     bool
 }
 
 // FetchResponse is the final response of a ctx.fetch call; textual bodies are UTF-8.
@@ -31,6 +31,13 @@ type FetchResponse struct {
 	Headers map[string]string
 	Body    string
 	URL     string
+}
+
+// UnblockRequest is a validated ctx.browserless.unblock call. A zero Timeout uses the default fetch timeout;
+// an empty Proxy uses no Browserless proxy.
+type UnblockRequest struct {
+	URL, Proxy string
+	Timeout    time.Duration
 }
 
 // LLMRequest is a validated ctx.llm call; it always uses the configured model.

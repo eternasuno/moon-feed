@@ -61,6 +61,10 @@ func (unexpectedPageFetch) Fetch(context.Context, model.FetchRequest) (model.Fet
 	return model.FetchResponse{}, errors.New("unexpected trial page fetch")
 }
 
+func (unexpectedPageFetch) Unblock(context.Context, model.UnblockRequest) (string, error) {
+	return "", errors.New("unexpected trial unblock")
+}
+
 func trialEngine(now clock.Clock) *worker.Client {
 	return &worker.Client{Spawner: workertest.PipeSpawner{Deps: worker.ServeDeps{
 		Clock: now,
