@@ -25,7 +25,7 @@ This document only says how things are built. Business rules come from core.feat
 | github.com/google/uuid | latest | UUID v7 via `NewV7` |
 | github.com/mmcdole/gofeed | latest | RSS and Atom parsing |
 | github.com/microcosm-cc/bluemonday | latest | HTML sanitizing |
-| codeberg.org/readeck/go-readability/v2, github.com/antchfx/htmlquery, github.com/antchfx/xpath, golang.org/x/net | latest | `ctx.fetch`, `ctx.extract`, `ctx.html.xpath` |
+| codeberg.org/readeck/go-readability/v2, github.com/andybalholm/cascadia, golang.org/x/net | latest | `ctx.fetch`, `ctx.extract`, `ctx.html.select` |
 | solid-js, @solidjs/web, @solidjs/router, @solidjs/vite-plugin | 2.x / 3.x latest | |
 | vite, typescript, vitest, happy-dom, @testing-library/dom | latest | |
 | codemirror, @codemirror/legacy-modes | latest | Lua highlighting |
@@ -152,7 +152,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 
 | Limit | Value | Implementation |
 | --- | --- | --- |
-| VM memory | effective `memory_mib` (default 128 MiB) | `HardLimits.Memory` meters Lua allocations. Decoded feed text has a separate byte budget of the same size. XPath results are charged against the VM quota, and value conversion uses the limit as a byte budget |
+| VM memory | effective `memory_mib` (default 128 MiB) | `HardLimits.Memory` meters Lua allocations. Decoded feed text has a separate byte budget of the same size. CSS selection results are charged against the VM quota as they are produced, and value conversion uses the limit as a byte budget |
 | Worker Go memory | soft limit = 2 × VM + 64 MiB, kill threshold = 2 × VM + 128 MiB | `debug.SetMemoryLimit` sets the soft limit. Two consecutive 10 ms samples of mapped, unreleased Go memory strictly above the kill threshold cause exit 86 (`memory limit exceeded`) |
 | Rendered RSS | 4 × VM + 32 MiB | The worker refuses to send larger XML and reports `rendered RSS is too large to store`. SQLite applies its own limit when the parent stores the result |
 | Total time | effective `timeout_sec` (default 600 seconds) | parent timer from the injected `Clock` cancels the context and kills the worker (`TerminateProcess` on Windows). The child uses the wall deadline, including `HardLimits.Millis` |
@@ -176,7 +176,7 @@ type Host interface {
 }
 ```
 
-`ctx.hash`, `ctx.extract` and `ctx.html.xpath` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
+`ctx.hash`, `ctx.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
 
 The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, the feed self URL, a flag requesting the validated channel for trials, the egress policy flag and a settings snapshot with the LLM API key removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution. On success, Done carries the XML byte length, item count, build time in Unix milliseconds and, for trials only, the validated channel. Exactly that many raw XML bytes follow Done. On failure, Done carries the error and has no trailer.
 
@@ -252,12 +252,16 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `ctx.now()` | `Clock.Now()` in UTC milliseconds |
 | `ctx.log(...)` | `tostring` each argument, join with spaces |
 
-**Fetching and parsing in the worker** (`ctx.fetch`, `ctx.extract`, `ctx.html.xpath`):
+**Fetching and parsing in the worker** (`ctx.fetch`, `ctx.extract`, `ctx.html.select`):
 
 - `ctx.fetch`: options `method` (GET/POST/HEAD), `headers` (string map; the settings User-Agent unless overridden), `body`, `timeout` (positive seconds, default 30 seconds, always within the run deadline), `browser`; unknown options or wrong types raise. At most 5 redirects, each checked by netguard; each response body, including a Browserless response, is capped at 5 MiB (exceeding returns `nil, err`); non-2xx is returned normally; `headers` are lowercase names with repeated values joined by `, `. Textual bodies (`text/*`, JSON, XML, JavaScript; sniffed when the type is missing) are converted to UTF-8 with `x/net/html/charset` (header, BOM, HTML meta); other bodies stay raw.
 - `browser = true`: GET without a body only; `nil, "browserless not configured"` without an endpoint. The target host is resolved and checked against the netguard deny list (skipped with `ALLOW_PRIVATE_NETWORK`), then `POST {endpoint}/content` with `{url, setExtraHTTPHeaders}` and `Authorization: Bearer <token>` (keeps the token out of URLs and errors). A non-2xx from Browserless is `nil, err`; `status` and `url` come from `X-Response-Code` / `X-Response-URL`, `headers` holds only `content-type`. Redirects and subresources loaded inside Browserless are outside Moonfeed's control.
 - `ctx.extract(html, base_url)`: readeck/go-readability; `content` sanitized with the bluemonday UGC policy, `text` trimmed, `title`/`byline` nil when empty; `nil, "no readable content found"` without an article.
-- `ctx.html.xpath(html, expression)` uses `htmlquery` and `xpath` to return an array of strings. Node results are in document order. Element and document root nodes yield outer HTML, attributes yield their values, text nodes yield their text, and comments yield comment text. Scalars yield a one-element array with the value converted to a string. A node query with no matches yields an empty array. Invalid expressions return `nil, err` with a message starting with `invalid xpath`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded`.
+- `ctx.html.select(html, css, prop?, opts?)`: Cascadia compiles the CSS selector list and matches elements from a `golang.org/x/net/html` parse tree. The sandbox traverses the tree in document order with periodic cancellation checks and emits one string per matching element. No matches yield an empty array. A metered writer charges serialization and text output incrementally to the Lua VM quota, which also covers the results table and attribute values. Nested matches can produce output larger than the input. Quota exhaustion raises `memory limit exceeded`.
+- Omitted or nil `prop` serializes outer HTML, so source bytes can change. The exact string `textContent` collects descendant text including script and style text, with whitespace preserved and HTML entities decoded according to parser rules. It skips comments and HTML template contents. Other strings select attributes, returning an empty string for missing attributes. HTML names match case-insensitively, foreign SVG and MathML names match exactly, and qualified names such as `xlink:href` match namespaced attributes.
+- The default full-document parser drops standalone table tags outside tables. `opts = { fragment = true }` uses a template parsing context and drops `html`, `head`, and `body` wrappers. It preserves standalone table tags such as `tr` and `td` when the fragment begins with the table element, as when re-querying a serialized row or cell. In `<div></div><tr><td>A</td></tr>`, the leading `div` switches the parser into a mode that drops the later `tr` and `td` tags.
+- Cascadia v1.3.5 supports universal, type, class, ID and attribute selectors, descendant, child and sibling combinators, and selector lists. Matching pseudo-classes include the `:nth-*()`, `:first-*`, `:last-*` and `:only-*` child and type selectors, `:empty`, `:root`, `:not()`, `:has()`, `:lang()`, `:link`, `:enabled`, `:disabled`, and `:checked`. Extensions include `:input`, `:contains()`, `:containsown()`, `:matches()`, `:matchesown()`, `:haschild()`, `!=`, and `#=`. The selectors `:visited`, `:hover`, `:active`, `:focus`, and `:target` parse and never match. `ParseGroup` rejects `:is()`, `:where()`, `:any-link`, `:scope`, `:dir()`, `:placeholder-shown`, and pseudo-elements such as `::before`. An invalid member rejects the entire selector list. The traversal can match elements inside HTML templates.
+- Both `ctx.extract` and `ctx.html.select` return `nil, "html too large"` for inputs over 5 MiB. A selector compilation failure returns `nil, "invalid selector: ..."`. Wrong argument types and unknown options raise an error.
 - No per-run call limit; the run deadline bounds them.
 
 **LLM** (`ctx.llm` in the worker, requests and usage in the parent):
@@ -337,7 +341,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | | `llm_timeout_sec` | 120 | 5–600 seconds |
 | | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
 
-**Fixed constants** (`internal/settings/limits.go`). Minimum interval 15 minutes, default fetch timeout 30 seconds, 5 MiB per feed or `ctx.fetch` response body (including Browserless), and LLM call retention 30 days. LLM replies are capped at 8 MiB (section 12).
+**Fixed constants** (`internal/settings/limits.go`). Minimum interval 15 minutes, default fetch timeout 30 seconds, 5 MiB per feed or `ctx.fetch` response body (including Browserless), and LLM call retention 30 days. HTML inputs to `ctx.extract` and `ctx.html.select` are capped at 5 MiB, and LLM replies are capped at 8 MiB (section 12).
 
 ## 14. Frontend (web/)
 
@@ -390,7 +394,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Store | cascades, per-script cache byte quota, mark and sweep, run ownership on Finish, deletion during a run, restart recovery | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
 | Scenarios | every core.feature scenario, including scheduling, pause and resume, publication and per-script cache limits | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
-| Host functions | fetch, Browserless, encoding (`webfetch`); extract, XPath (`sandbox`); LLM, per-call recording, daily quota and pruning (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS |
+| Host functions | fetch, Browserless, encoding (`webfetch`); article extraction and CSS selection (`sandbox`); LLM, per-call recording, daily quota and pruning (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS |
 | Frontend | lint, `tsc`, login, script list, pause and resume, script limit fields and trial UI, feeds, settings, preferences | Vitest + happy-dom |
 
 ### 15.2 End-to-end tests (`devenv --profile e2e shell -- e2e`)
@@ -399,7 +403,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - The `e2e` script creates a temporary directory, builds `web/dist` and the binary into it (or uses a prebuilt `E2E_MOONFEED_BIN`), and runs `pnpm --dir web exec playwright test` with `E2E_MOONFEED_BIN` and `E2E_DATA_DIR`. Extra arguments go to Playwright.
 - Playwright starts the binary (temporary disk database, `ALLOW_PRIVATE_NETWORK=true`) and `web/e2e/fixtures/server.ts`, a local site serving RSS and Atom feeds; tests never reach the internet. Ports, password and the stored session live in `web/e2e/env.ts`; a `setup` project signs in through the API.
 - Tests share one server and database and run serially, so each spec creates its own feeds and scripts and asserts only on them. Playwright sets `locale: 'zh-CN'`; select elements by role and accessible name with the `zh-CN` copy, and name each test after the core.feature scenario it covers.
-- Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; a trial run that fetches a Shift_JIS page and extracts it; configuring the LLM in settings, trial-running `ctx.llm` and seeing today's tokens on the home page. Scheduled runs and publication are covered by the scenario tests, not end to end.
+- Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; trial runs that fetch and extract a Shift_JIS page, use a CSS selector to collect link attributes, and recover after deadline and memory failures; configuring the LLM in settings, trial-running `ctx.llm` and seeing today's tokens on the home page. Scheduled runs and publication are covered by the scenario tests, not end to end.
 - CI (not implemented yet): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
 ### 15.3 Native tests
@@ -413,7 +417,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Risk | Mitigation |
 | --- | --- |
 | golua is alpha | `luaprobe` regression tests, per-run worker processes, strict allowlist, compilation outside VM limits and panic recovery |
-| Large host allocations escape VM memory accounting | `RequireBytes` for fetched bodies and built tables, VM memory budget for return conversion, a cap on transmitted XML and a worker Go memory watchdog. A single allocation can exceed the kill threshold between samples |
+| Large host allocations escape VM memory accounting | `RequireBytes` for fetched bodies, built tables and CSS selection output, VM memory budget for return conversion, a cap on transmitted XML and a worker Go memory watchdog. A single allocation can exceed the kill threshold between samples |
 | Several scripts fetching the same feed | single user, low volume; coalescing is not implemented |
 | Concurrent workers increase deployment memory | size the container for the service plus concurrency times peak worker memory, with room for the XML buffers and decoded trial channels. `GOMEMLIMIT` sets the service’s Go soft limit |
 | Long trial runs hold an HTTP request open | disconnect or deadline cancels the run. The result waits for any in-flight parent cache or LLM call to finish |

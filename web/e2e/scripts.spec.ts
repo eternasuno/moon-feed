@@ -108,6 +108,47 @@ test('An invalid return value fails the whole run', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('items[1].pubDate');
 });
 
+test('A trial reaches its deadline and the next trial succeeds', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await openNewScript(page, `运行超时 ${randomUUID()}`);
+  await page
+    .getByRole('group', { name: '运行超时', exact: true })
+    .getByRole('checkbox', { name: /使用全局设置/ })
+    .uncheck();
+  await page.getByRole('spinbutton', { name: '运行超时' }).fill('30');
+  await enterCode(page, 'while true do end');
+  const trial = page.getByRole('button', { name: '试运行', exact: true });
+  await trial.click();
+  await expect(page.getByRole('alert')).toHaveText(/^run deadline exceeded\b/, {
+    timeout: 60_000,
+  });
+
+  await enterCode(page, trialCode);
+  await trial.click();
+  await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
+});
+
+test('A trial exceeds its memory limit and the next trial succeeds', async ({
+  page,
+}) => {
+  await openNewScript(page, `内存上限 ${randomUUID()}`);
+  await page
+    .getByRole('group', { name: '内存上限', exact: true })
+    .getByRole('checkbox', { name: /使用全局设置/ })
+    .uncheck();
+  await page.getByRole('spinbutton', { name: '内存上限' }).fill('16');
+  await enterCode(page, 'local s = "x" while true do s = s .. s end');
+  const trial = page.getByRole('button', { name: '试运行', exact: true });
+  await trial.click();
+  await expect(page.getByRole('alert')).toHaveText('memory limit exceeded');
+
+  await enterCode(page, trialCode);
+  await trial.click();
+  await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
+});
+
 test('Syntax check', async ({ page }) => {
   await openNewScript(page, `语法错误 ${randomUUID()}`);
   await enterCode(page, 'local value = 1\nreturn )');

@@ -13,7 +13,7 @@
 #   Output: the RSS rendered from the latest successful run of a script
 #   Time: integer UTC milliseconds everywhere in Lua
 #
-# Not covered here (see feed-moon.md and design.md): ctx.fetch / ctx.extract / ctx.html.xpath / ctx.llm,
+# Not covered here (see feed-moon.md and design.md): ctx.fetch / ctx.extract / ctx.html.select / ctx.llm,
 # settings, run history. Output authentication does not exist.
 
 Feature: Moonfeed core business

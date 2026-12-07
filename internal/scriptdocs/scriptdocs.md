@@ -23,9 +23,30 @@ These functions return `nil, err` (a string) for ordinary failures such as netwo
 
 - `ctx.fetch(url, opts?)` requests an absolute `http` or `https` URL and returns `{status, headers, body, url}`. `status` is an integer; non-2xx responses are returned normally. `headers` maps lowercase names to values, with repeated headers joined by `, `. `url` is the final URL after at most 5 redirects. Textual bodies (`text/*`, JSON, XML, JavaScript) are converted to UTF-8 from the declared or detected encoding, such as Shift_JIS, EUC-JP or GBK; other bodies are returned as raw bytes. Options: `method` (`"GET"`, `"POST"` or `"HEAD"`; default `"GET"`), `headers` (string keys and values; the configured User-Agent is sent unless you set one), `body` (string), `timeout` (positive seconds; default 30 seconds, always bounded by the run deadline), and `browser` (boolean). Private, loopback and link-local addresses are rejected, including after redirects. Each response body is capped at 5 MiB, including responses from Browserless.
 - With `browser = true` the page is rendered by the configured Browserless service, so JavaScript-built content is available. Only `GET` without a body is supported; `headers` are sent by the browser. `body` is the rendered HTML, `status` and `url` are the target page's, and `headers` contains only `content-type`. Without a configured service it returns `nil, "browserless not configured"`. Browser rendering is slower; use it only for pages that need it.
-- `ctx.extract(html, base_url)` finds the main article with Readability, without making requests, and returns `{title, byline, content, text}`. `content` is sanitized HTML with links and images resolved against `base_url`; `text` is plain text. `title` and `byline` are `nil` when not found. It returns `nil, "no readable content found"` for pages without an article.
-- `ctx.html.xpath(html, expression)` returns an array of strings in document order. Element and document root nodes return outer HTML, attributes (`//a/@href`) return their values, text nodes (`//h1/text()`) return their text, and comments return comment text. Scalar expressions such as `string(...)`, `count(...)`, and `boolean(...)` return a one-element array containing the value as a string (for example, `"2"`, `"0.5"`, or `"true"`). A node query with no matches returns an empty array. An invalid expression returns `nil, err`, with a message starting with `invalid xpath`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded`.
-- `text()` selects only direct child text nodes. Use `string(.)` or `string(//h1)` for full text, including descendant text. Match the class `x` with `contains(concat(' ', normalize-space(@class), ' '), ' x ')`.
+- `ctx.extract(html, base_url)` finds the main article with Readability, without making requests, and returns `{title, byline, content, text}`. `content` is sanitized HTML with links and images resolved against `base_url`; `text` is plain text. `title` and `byline` are `nil` when not found. It returns `nil, "no readable content found"` for pages without an article and `nil, "html too large"` for inputs over 5 MiB.
+- `ctx.html.select(html, css, prop?, opts?)` returns an array of strings, one per matching element in document order. No matches return an empty array. Omit `prop` or pass `nil` for `outerHTML` (re-serialized HTML that may differ from the source). Use the case-sensitive `"textContent"` to get all descendant text in order, including script and style text, with whitespace kept and entities decoded according to HTML parsing rules. Comments and HTML `template` content are excluded. Any other string reads that attribute, or `""` if missing. Use `[attr]` to require an ordinary HTML attribute. When reading properties, HTML attribute names are case-insensitive, SVG and MathML attribute names match exactly, and names such as `xlink:href` match namespaced attributes. Cascadia lowercases selector attribute names and compares only the local key, so `[viewBox]` misses SVG `viewBox`, and `use[href]` matches `xlink:href` even though reading `"href"` returns `""`.
+- Use the default document mode for whole pages. Standalone table tags (`tr`, `td`, `th`, `tbody`, `thead`, `tfoot`, `caption`, `col`, `colgroup`) are dropped outside a table. Pass `{ fragment = true }` to parse in a template context when re-querying a row or cell's `outerHTML`. Fragment mode preserves those table tags when the fragment begins with the table element. An ordinary element first, as in `<div></div><tr><td>A</td></tr>`, switches the parser into a mode that drops the row and cell tags. Fragment mode drops `html`, `head`, and `body` wrappers.
+- Inputs over 5 MiB return `nil, "html too large"`. An invalid selector returns `nil, "invalid selector: ..."`. Results count against VM memory as they are produced, and nested matches can produce more output than the input.
+
+Cascadia v1.3.5 supports universal, type, class, ID and attribute selectors (`[attr]`, `=`, `~=`, `|=`, `^=`, `$=`, `*=`), descendant and `>`, `+`, `~` combinators, and selector lists. It supports `:nth-child()`, `:nth-last-child()`, `:nth-of-type()`, `:nth-last-of-type()`, `:first-child`, `:last-child`, `:first-of-type`, `:last-of-type`, `:only-child`, `:only-of-type`, `:empty`, `:root`, `:not()`, `:has()`, `:lang()`, `:link`, `:enabled`, `:disabled`, and `:checked`.
+
+Cascadia extensions include `:input`, `:contains()`, `:containsown()`, `:matches()`, `:matchesown()`, `:haschild()`, and the attribute operators `!=` and `#=`. Regex arguments are written directly, as in `p:matches(^A)` and `[href#=(\.pdf$)]`. The selectors `:visited`, `:hover`, `:active`, `:focus`, and `:target` parse and never match.
+
+Rejected selectors include `:is()`, `:where()`, `:any-link`, `:scope`, `:dir()`, `:placeholder-shown`, and pseudo-elements such as `::before`. An invalid member makes the entire selector list invalid. The traversal can match elements inside HTML `template` elements.
+
+```lua
+for _, item in ipairs(ctx.html.select(html, "ul.list li")) do
+  local title = ctx.html.select(item, "a", "textContent")[1]
+  local link  = ctx.html.select(item, "a", "href")[1]
+end
+
+for _, row in ipairs(ctx.html.select(html, "table.list tr")) do
+  local title = ctx.html.select(row, "td:nth-child(1)", "textContent", { fragment = true })[1]
+  local link  = ctx.html.select(row, "td:nth-child(2) a", "href", { fragment = true })[1]
+end
+```
+
+For whole-page text, use `ctx.html.select(html, "body", "textContent")[1]`.
 
 Cache fetched pages with `ctx.cache` so each item is fetched once instead of on every run:
 

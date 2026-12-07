@@ -105,9 +105,9 @@ func TestCalibrate(t *testing.T) {
 		local html = page.body
 	`, server.URL+"/article")
 	extract := fetchHTML + `assert(ctx.extract(html, page.url)); ` + calibrationEmpty
-	xpath := fetchHTML + `
-		local links = assert(ctx.html.xpath(html, "//a/@href"))
-		local paragraphs = assert(ctx.html.xpath(html, "//p"))
+	selectCSS := fetchHTML + `
+		local links = assert(ctx.html.select(html, "a[href]", "href"))
+		local paragraphs = assert(ctx.html.select(html, "p"))
 		assert(#links > 0 and #paragraphs > 0)
 	` + calibrationEmpty
 	bigFetch := fmt.Sprintf(`
@@ -120,7 +120,7 @@ func TestCalibrate(t *testing.T) {
 	workloads := []calibrationWorkload{
 		{name: "empty", code: calibrationEmpty, vmMiB: 128, wantOutcome: "ok"},
 		{name: "extract 5 MiB", code: extract, vmMiB: 128, wantOutcome: "ok"},
-		{name: "xpath 5 MiB", code: xpath, vmMiB: 128, wantOutcome: "ok"},
+		{name: "select 5 MiB", code: selectCSS, vmMiB: 128, wantOutcome: "ok"},
 		{name: "feeds", code: calibrationFeeds, vmMiB: 128, wantOutcome: "ok"},
 		{name: "big fetch", code: bigFetch, vmMiB: 128, wantOutcome: "ok"},
 		{name: "large result", code: calibrationLargeResult, vmMiB: 128, measureParent: true, wantOutcome: "ok"},
