@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eternasuno/moon-feed/internal/fingerprint"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
@@ -33,8 +34,9 @@ local item = a.items[1]
 assert(item.title == "RSS item" and item.link == "https://upstream.test/article", "item identity")
 assert(item.description == "RSS summary" and item.content == "RSS body", "item text")
 assert(item.pub_date == %d, "item publication time")
-assert(item.id == "98ee2c634fe55c3ad8f71649cddaae069d3e5dc4cd8973dc47369f28ac4fddc3", "item fingerprint")
-`, s1.ID, rssURL, s2.ID, atomURL, time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC).UnixMilli())
+assert(item.id == %q, "item fingerprint")
+`, s1.ID, rssURL, s2.ID, atomURL, time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC).UnixMilli(),
+		fingerprint.Hash(&s1.ID, new("RSS item"), new("RSS summary"), new("RSS body"), new("https://upstream.test/article")))
 	id := f.createScript(t, "P", code+emptyChannel, s2.ID, s1.ID)
 	f.runDue(t)
 	if run := f.script(t, id).LastRun; run == nil || run.Status != "succeeded" {

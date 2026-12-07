@@ -53,7 +53,7 @@ type LLMUsage struct {
 	InputTokens, OutputTokens *int64
 }
 
-// Item has a fingerprint ID and an optional publication time in UTC Unix milliseconds.
+// Item has an ID unique across feeds and an optional publication time in UTC Unix milliseconds.
 type Item struct {
 	ID                                string
 	Title, Link, Description, Content *string

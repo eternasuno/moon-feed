@@ -29,7 +29,7 @@ type Fetcher struct {
 	Settings SettingsSource
 }
 
-// Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each fingerprint.
+// Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each item ID.
 func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 	parsed, err := f.readFeed(ctx, feed.URL)
 	if err != nil {
@@ -43,7 +43,7 @@ func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, e
 		Title:       optionalText(parsed.Title),
 		Link:        optionalText(parsed.Link),
 		Description: optionalText(parsed.Description),
-		Items:       mapItems(parsed.Items[:min(len(parsed.Items), max(0, feed.MaxItems))]),
+		Items:       mapItems(feed.ID, parsed.Items[:min(len(parsed.Items), max(0, feed.MaxItems))]),
 	}, nil
 }
 
@@ -140,7 +140,7 @@ func (f *Fetcher) get(ctx context.Context, feedURL string, cfg settings.Settings
 	return body, nil
 }
 
-func mapItems(entries []*gofeed.Item) []model.Item {
+func mapItems(feedID string, entries []*gofeed.Item) []model.Item {
 	items := make([]model.Item, 0, len(entries))
 	seen := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
@@ -150,7 +150,7 @@ func mapItems(entries []*gofeed.Item) []model.Item {
 			Description: optionalText(entry.Description),
 			Content:     optionalText(entry.Content),
 		}
-		item.ID = fingerprint.Hash(item.Title, item.Description, item.Content, item.Link)
+		item.ID = fingerprint.Hash(&feedID, item.Title, item.Description, item.Content, item.Link)
 		if _, duplicate := seen[item.ID]; duplicate {
 			continue
 		}

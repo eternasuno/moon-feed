@@ -7,8 +7,8 @@
 #   Run: one execution of a script's saved code; the script reads its selected feeds through ctx.feeds()
 #   Script shape: the whole file is the entry point; the only global is ctx, and a top-level return yields the feed
 #   Trial run: an execution of a draft from the editor; never publishes and never writes the cache (LLM usage is still counted)
-#   Fingerprint: lowercase hex SHA-256 over title, description, content, link of an upstream item,
-#     each field length-prefixed; a missing or empty upstream field is nil; exposed as item.id
+#   Item ID: lowercase hex SHA-256 over the feed ID and title, description, content, link of an upstream item,
+#     each field length-prefixed; a missing or empty upstream field is nil; unique across feeds; exposed as item.id
 #   Cache: per-script key/value store used through ctx.cache(key, fn)
 #   Output: the RSS rendered from the latest successful run of a script
 #   Time: integer UTC milliseconds everywhere in Lua

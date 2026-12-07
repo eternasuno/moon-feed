@@ -6,11 +6,11 @@ Write a Lua 5.5 file that runs top to bottom once per run. `ctx` is the only Moo
 
 The first call fetches the selected feeds live. Each call returns a fresh Lua table built from the same fetched feed data. Any fetch failure raises an error and fails the run. Feed fetches default to a 30-second timeout and cap each response body at 5 MiB. The decoded feed text has a byte budget equal to the script’s VM memory limit. Exceeding it fails the run with `feed data exceeds the memory limit`. With no feeds, the result is an empty array.
 
-Each element has `id` (feed ID), `name` (the user-configured feed name, always a string), `url` (feed URL), `title` (the upstream channel `<title>`), `link`, `description`, and `items`. Each item has `id` (a fingerprint unique within that feed), `title`, `link`, `description`, `content`, and `pub_date`. Channel and item text fields from upstream may be `nil`. `pub_date` is an integer in UTC milliseconds since the Unix epoch, or `nil` when missing or unparseable. RSS uses `<pubDate>` and Atom uses `<published>` with `<updated>` as a fallback. The first configured number of upstream items are considered and deduplicated in upstream order.
+Each element has `id` (feed ID), `name` (the user-configured feed name, always a string), `url` (feed URL), `title` (the upstream channel `<title>`), `link`, `description`, and `items`. Each item has `id` (an ID unique across all feeds, derived from the feed ID and the item text; use it directly as `guid` and in cache keys), `title`, `link`, `description`, `content`, and `pub_date`. Channel and item text fields from upstream may be `nil`. `pub_date` is an integer in UTC milliseconds since the Unix epoch, or `nil` when missing or unparseable. RSS uses `<pubDate>` and Atom uses `<published>` with `<updated>` as a fallback. The first configured number of upstream items are considered and deduplicated in upstream order.
 
 ## Other `ctx` functions
 
-- `ctx.hash(...)` returns lowercase hexadecimal SHA-256. Pass strings or `nil`. Arguments are framed so boundaries and `nil` values are preserved. Include both feed ID and item ID when making a GUID across feeds.
+- `ctx.hash(...)` returns lowercase hexadecimal SHA-256. Pass strings or `nil`. Arguments are framed so boundaries and `nil` values are preserved. Use it for keys built from long or arbitrary strings such as URLs; `item.id` needs no hashing.
 - `ctx.now()` returns the current UTC time as integer Unix milliseconds.
 - `ctx.log(...)` converts each argument with `tostring`, joins them with spaces, and records one log line. Logs appear in the trial result, the script's latest run, and its run history (the newest 50 scheduled runs). It returns no values.
 - `ctx.cache(key, fn)` uses a per-script cache. `key` is a nonempty string of at most 1 KiB. Always pass a function as `fn`. On a hit it returns the value without calling `fn`, including when the value is `false`. If the stored size exceeds the current VM memory limit, a hit raises a Lua error before loading the value. On a miss it calls `fn` with no arguments. Errors propagate and `nil` is returned without storing it. The other supported values are UTF-8 strings, booleans, finite numbers, and acyclic tables of these with dense array indices or string keys. Cache values can contain at most 64 levels of tables. Unsupported values raise an error. The script’s total cache budget (`cache_mib`) defaults to 100 MiB. Cache value conversion uses the run’s VM memory limit as its budget. `ctx.cache` returns a value without storing it if it exceeds the conversion budget, would exceed the total cache budget, or is too large for SQLite to store. The scheduler continues.
@@ -71,7 +71,7 @@ A `nil` result is not cached, so a failed fetch is retried in the next run.
 All scripts and trial runs share one daily token limit that resets at 00:00 UTC. A limit of zero disables the quota. Moonfeed logs every dispatched call, including failed calls and calls made during trials, and retains the records for 30 days. The daily total sums the prompt and completion tokens reported for those calls. Calls without usage data add zero tokens. Calls already in flight finish, so a day can slightly exceed the limit. Wrap calls in `ctx.cache` so each item is processed once:
 
 ```lua
-local summary = ctx.cache(ctx.hash("summary", item.id), function()
+local summary = ctx.cache("summary:" .. item.id, function()
   local text, err = ctx.llm("Summarize in two sentences:\n" .. (item.content or item.description or ""),
     {system = "You write concise English summaries."})
   if not text then ctx.log("llm failed", err) end
@@ -98,7 +98,7 @@ local items = {}
 for _, feed in ipairs(ctx.feeds()) do
   for _, item in ipairs(feed.items) do
     items[#items + 1] = {
-      guid = ctx.hash(feed.id, item.id),
+      guid = item.id,
       title = item.title or "",
       link = item.link or feed.link or "",
       description = item.content or item.description or "",

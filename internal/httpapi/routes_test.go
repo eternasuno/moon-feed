@@ -316,7 +316,7 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 	assertJSON(t, f.request(t, "PUT", "/api/settings", invalid, http.StatusUnprocessableEntity), `{"error":{"code":"validation","field":"concurrency","message":"must be between 1 and 8"}}`)
 
 	docs := f.request(t, "GET", "/api/script-docs", "", http.StatusOK)
-	if docs.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || !strings.Contains(docs.Body.String(), "ctx.hash(feed.id, item.id)") {
+	if docs.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || !strings.Contains(docs.Body.String(), "guid = item.id") {
 		t.Fatalf("unexpected script docs response: %v", docs.Header())
 	}
 }
