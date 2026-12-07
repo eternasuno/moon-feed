@@ -5,11 +5,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
@@ -25,6 +27,8 @@ func TestFrameStartRoundTrip(t *testing.T) {
 		Feeds:             []model.Feed{{ID: "feed-1", Name: "News", URL: "https://example.test/feed", MaxItems: 15}},
 		Settings:          settings.Settings{Concurrency: 2, DefaultMaxItems: 10, UserAgent: "Moonfeed test"},
 		AllowPrivate:      true,
+		SelfURL:           "https://example.test/rss/feed.xml",
+		WantFeed:          true,
 	}}
 	assertFrameEqual(t, roundTripFrame(t, want), want)
 }
@@ -42,7 +46,12 @@ func TestFrameRoundTrip(t *testing.T) {
 		}}},
 		{"cache miss", frame{Kind: kindReply}},
 		{"log", frame{Kind: kindLog, Log: "script started"}},
-		{"done with value", frame{Kind: kindDone, Done: done{Value: []byte("{}")}}},
+		{"done with feed", frame{Kind: kindDone, Done: done{
+			XMLBytes: 1 << 32, ItemCount: 1, BuiltUnixMilli: 123, HasFeed: true,
+			Feed: rss.Channel{Title: "News", Link: "https://example.test/", Description: "Updates", Items: []rss.Item{
+				{GUID: "item-1", Title: "Headline", Link: "https://example.test/item", Description: "Summary", PubDate: 0},
+			}},
+		}}},
 		{"done with error", frame{Kind: kindDone, Done: done{Failed: true, Err: "script failed"}}},
 	}
 	for _, tc := range cases {
@@ -69,7 +78,7 @@ func TestFrameStream(t *testing.T) {
 	frames := []frame{
 		{Kind: kindLog, Log: "first"},
 		{Kind: kindLog, Log: "second"},
-		{Kind: kindDone, Done: done{Value: []byte("[]")}},
+		{Kind: kindDone, Done: done{Failed: true, Err: "script failed"}},
 	}
 	var stream bytes.Buffer
 	for _, want := range frames {
@@ -138,9 +147,26 @@ func TestWriteFrameOversize(t *testing.T) {
 }
 
 func TestFrameLimit(t *testing.T) {
-	const want = 1<<20 + 32<<20
-	if got := frameLimit(sandbox.Limits{Memory: 1 << 20}); got != want {
-		t.Fatalf("frameLimit = %d, want %d", got, want)
+	for _, tc := range []struct{ memory, want uint64 }{
+		{1 << 20, 4<<20 + 32<<20},
+		{1 << 30, math.MaxUint32},
+		{math.MaxUint64, math.MaxUint32},
+	} {
+		if got := frameLimit(sandbox.Limits{Memory: tc.memory}); got != tc.want {
+			t.Errorf("frameLimit(%d) = %d, want %d", tc.memory, got, tc.want)
+		}
+	}
+}
+
+func TestTrailerLimit(t *testing.T) {
+	for _, tc := range []struct{ memory, want uint64 }{
+		{1 << 20, 4<<20 + 32<<20},
+		{1 << 30, 4<<30 + 32<<20},
+		{math.MaxUint64, math.MaxUint64},
+	} {
+		if got := trailerLimit(sandbox.Limits{Memory: tc.memory}); got != tc.want {
+			t.Errorf("trailerLimit(%d) = %d, want %d", tc.memory, got, tc.want)
+		}
 	}
 }
 

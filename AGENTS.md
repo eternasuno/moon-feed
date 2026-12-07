@@ -26,6 +26,7 @@ Run `check` and `tests` before declaring a change done; also run `e2e` for chang
 Put each behavior in the cheapest layer that proves it (details in the `moonfeed-spec` design, section 15).
 
 - **Fast tests** (`tests`): rules, edge cases, races and error mapping. They must run anywhere (CI included) without the external environment; core.feature scenarios run in-process in `internal/scenario` with a fake clock and fake upstream transport.
+- Run native worker tests with `go test -tags workerprocess ./internal/worker/` and disk-backed store tests with `go test -tags native ./internal/store/`.
 - **End-to-end tests** (`e2e`): Playwright in `web/e2e/` drives the real binary in headless Chromium from nixpkgs, with a temporary disk database and a local fixture server (`web/e2e/fixtures/server.ts`); never the internet. Only user journeys across the SPA, HTTP API, runner and SQLite that fast tests cannot connect. `@playwright/test` must equal the nixpkgs `playwright-driver` version.
 
 ## Layout

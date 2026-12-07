@@ -11,7 +11,7 @@ docker run -d --name moonfeed -p 8080:8080 \
   -v moonfeed-data:/data \
   -e APP_PASSWORD -e SESSION_SECRET \
   -e APP_URL=http://localhost:8080 \
-  -e GOMEMLIMIT=256MiB --memory 1g \
+  -e GOMEMLIMIT=256MiB --memory 1280m \
   ghcr.io/eternasuno/moon-feed:latest
 ```
 
@@ -35,9 +35,9 @@ The settings page stores concurrency, global defaults, User-Agent, and Browserle
 
 ### Memory
 
-Moonfeed idles at a few dozen MB. Set `GOMEMLIMIT` (for example `256MiB`) as a soft memory limit for the service process. Each worker sets its own Go soft limit to `memory_mib` plus 64 MiB. A watchdog stops it after two consecutive 10 ms samples above the soft limit plus the greater of 32 MiB or one quarter of the soft limit. These thresholds are provisional (issue #1). A single large allocation can spike above the threshold between samples.
+Moonfeed idles at a few dozen MB. Set `GOMEMLIMIT` (for example `256MiB`) as a soft memory limit for the service process. Each worker sets its own Go soft limit to twice its VM memory limit plus 64 MiB. A watchdog stops it after two consecutive 10 ms samples strictly above twice its VM memory limit plus 128 MiB. A single large allocation can exceed the watchdog threshold between samples.
 
-Budget container memory for the service plus concurrency times peak worker memory. The service can briefly hold roughly two to three times the size of a large result while decoding it. With the default two slots and 128 MiB VM limit, each worker has a 192 MiB soft limit and a 240 MiB watchdog threshold. The Docker example uses `--memory 1g` to allow headroom. Lower concurrency or script memory limits if the container has less memory.
+With the default two slots and 128 MiB VM limit, each worker has a 320 MiB soft limit and a 384 MiB watchdog threshold. The Docker example uses `--memory 1280m` to budget about 256 MiB for the service and up to 384 MiB per worker, with room for memory spikes and results. A scheduled result costs the service about one copy of the rendered XML on receipt. A trial also decodes the validated channel. In calibration, a trial with about 59 MiB of XML increased service memory by about 300 MiB. Lower concurrency or script memory limits if the container has less memory.
 
 ### Reverse proxy
 

@@ -7,9 +7,11 @@ import (
 	"context"
 	"io"
 	"strconv"
+	"time"
 
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
@@ -28,6 +30,18 @@ type Start struct {
 	Feeds             []model.Feed
 	Settings          settings.Settings
 	AllowPrivate      bool
+	SelfURL           string
+	WantFeed          bool
+}
+
+// Result is the outcome of a run. On success XML, ItemCount and Built are set.
+// Feed is set only when Start.WantFeed is true.
+type Result struct {
+	Feed      *rss.Channel
+	XML       []byte
+	ItemCount int
+	Built     time.Time
+	Err       error
 }
 
 // ParentHost is the part of sandbox.Host that stays in the parent process.
@@ -91,6 +105,13 @@ func (e *EngineError) Error() string {
 
 func (e *EngineError) Unwrap() error { return e.Cause }
 
+// OutputError reports a validation or rendering failure, including oversized RSS.
+type OutputError struct {
+	Message string
+}
+
+func (e *OutputError) Error() string { return e.Message }
+
 type frameKind uint8
 
 const (
@@ -136,9 +157,14 @@ type reply struct {
 	Err    string
 }
 
-// done carries the script result: Value is luavalue JSON when Failed is false.
+// A Done frame is followed by exactly XMLBytes raw XML bytes. Failed runs have no trailer.
 type done struct {
-	Value  []byte
-	Failed bool
-	Err    string
+	XMLBytes       uint64
+	ItemCount      int
+	BuiltUnixMilli int64
+	HasFeed        bool
+	Feed           rss.Channel
+	Failed         bool
+	Output         bool
+	Err            string
 }

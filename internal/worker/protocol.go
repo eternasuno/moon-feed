@@ -14,18 +14,27 @@ import (
 
 const (
 	frameHeaderBytes = 4
-	// frameOverhead covers everything in a frame beyond the memory-bounded payload.
+	// frameOverhead covers protocol overhead and fixed-size payloads.
 	frameOverhead = 32 << 20
 	// startFrameLimit bounds the Start frame, which precedes the limits it carries.
 	startFrameLimit = 4 << 20
 )
 
 var errFrameTooLarge = errors.New("worker frame exceeds the size limit")
+var errTrailerTooLarge = errors.New("worker XML trailer exceeds the size limit")
 
-// frameLimit bounds every frame after Start. Results, cache values and cache reads are bounded by
-// the memory limit, LLM replies and requests by fixed limits well below frameOverhead.
+// frameLimit also accounts for the narrower frame length prefix.
 func frameLimit(lim sandbox.Limits) uint64 {
-	return lim.Memory + frameOverhead
+	return min(trailerLimit(lim), math.MaxUint32)
+}
+
+func trailerLimit(lim sandbox.Limits) uint64 {
+	const maxMemory = (math.MaxUint64 - frameOverhead) / 4
+	if lim.Memory > maxMemory {
+		return math.MaxUint64
+	}
+
+	return 4*lim.Memory + frameOverhead
 }
 
 // writeFrame encodes f as a big-endian length prefix followed by one gob message.
@@ -36,8 +45,8 @@ func writeFrame(w io.Writer, f *frame, limit uint64) error {
 		return fmt.Errorf("encode worker frame: %w", err)
 	}
 
-	size := buf.Len() - frameHeaderBytes
-	if uint64(size) > limit || size > math.MaxUint32 {
+	size := uint64(buf.Len() - frameHeaderBytes)
+	if size > min(limit, math.MaxUint32) {
 		return errFrameTooLarge
 	}
 
@@ -61,7 +70,7 @@ func readFrame(r io.Reader, limit uint64) (frame, error) {
 	}
 
 	size := binary.BigEndian.Uint32(header[:])
-	if uint64(size) > limit {
+	if uint64(size) > min(limit, math.MaxInt) {
 		return frame{}, errFrameTooLarge
 	}
 

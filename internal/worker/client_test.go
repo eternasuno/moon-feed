@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -8,8 +9,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/eternasuno/moon-feed/internal/sandbox"
+	"github.com/eternasuno/moon-feed/internal/rss"
 )
 
 type scriptedSpawner struct {
@@ -96,28 +98,45 @@ func (h scriptedHost) CacheGet(ctx context.Context, _ string) ([]byte, bool, err
 
 func TestClientDone(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		done   done
-		value  any
-		err    string
-		engine bool
+		name string
+		done done
+		want Result
+		err  string
 	}{
-		{name: "success", done: done{Value: []byte(`[7,1.0,"text"]`)}, value: []any{int64(7), 1.0, "text"}},
+		{
+			name: "success without feed",
+			done: done{XMLBytes: uint64(len("<rss>\nNews &amp; updates\n</rss>\n")), ItemCount: 1, BuiltUnixMilli: 123},
+			want: Result{XML: []byte("<rss>\nNews &amp; updates\n</rss>\n"), ItemCount: 1, Built: time.UnixMilli(123).UTC()},
+		},
+		{
+			name: "trial with empty items",
+			done: done{XMLBytes: uint64(len("<rss/>")), HasFeed: true, Feed: rss.Channel{Title: "News", Items: []rss.Item{}}},
+			want: Result{XML: []byte("<rss/>"), Feed: &rss.Channel{Title: "News", Items: []rss.Item{}}, Built: time.UnixMilli(0).UTC()},
+		},
 		{name: "script error", done: done{Failed: true, Err: "script error"}, err: "script error"},
-		{name: "invalid value", done: done{Value: []byte(`!`)}, engine: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, p := newScriptedClient(t, 0, func(_ *io.PipeReader, output *io.PipeWriter) {
-				_ = writeFrame(output, &frame{Kind: kindDone, Done: tc.done}, testFrameLimit)
-			})
-			result := client.Run(t.Context(), nil, workerScript("return {}"))
-			if tc.engine {
-				var engine *EngineError
-				if !errors.As(result.Err, &engine) || engine.Cause == nil {
-					t.Fatalf("invalid value returned %v, want EngineError with cause", result.Err)
+				if err := writeFrame(output, &frame{Kind: kindDone, Done: tc.done}, testFrameLimit); err != nil {
+					t.Error(err)
+
+					return
 				}
-			} else if !reflect.DeepEqual(result.Value, tc.value) || errorText(result.Err) != tc.err || result.Logs != nil {
-				t.Fatalf("Run = %#v, want value %#v, error %q, nil logs", result, tc.value, tc.err)
+
+				if len(tc.want.XML) > 0 {
+					_, _ = output.Write(tc.want.XML)
+				}
+			})
+			start := workerScript(workerChannel + `return channel("News")`)
+			start.WantFeed = tc.done.HasFeed
+			result := client.Run(t.Context(), nil, start)
+			if errorText(result.Err) != tc.err {
+				t.Fatalf("Run error = %v, want %q", result.Err, tc.err)
+			}
+
+			result.Err = nil
+			if !reflect.DeepEqual(result, tc.want) {
+				t.Fatalf("Run = %#v, want %#v", result, tc.want)
 			}
 
 			p.assertReaped(t, false)
@@ -126,6 +145,12 @@ func TestClientDone(t *testing.T) {
 }
 
 func TestClientMissingDone(t *testing.T) {
+	var doneWire bytes.Buffer
+	if err := writeFrame(&doneWire, &frame{Kind: kindDone, Done: done{XMLBytes: 6}}, testFrameLimit); err != nil {
+		t.Fatal(err)
+	}
+
+	truncated := append(bytes.Clone(doneWire.Bytes()), []byte("<rss")...)
 	for _, tc := range []struct {
 		name string
 		wire []byte
@@ -135,6 +160,9 @@ func TestClientMissingDone(t *testing.T) {
 		{name: "watchdog at frame boundary", exit: ExitMemory},
 		{name: "watchdog during body", wire: []byte{0, 0, 0, 2, 1}, exit: ExitMemory},
 		{name: "watchdog after header", wire: []byte{0, 0, 0, 2}, exit: ExitMemory},
+		{name: "watchdog during XML trailer", wire: truncated, exit: ExitMemory},
+		{name: "watchdog before XML trailer", wire: doneWire.Bytes(), exit: ExitMemory},
+		{name: "clean exit during XML trailer", wire: truncated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, p := newScriptedClient(t, tc.exit, func(_ *io.PipeReader, output *io.PipeWriter) {
@@ -170,6 +198,11 @@ func TestClientAbortsOnInvalidFrame(t *testing.T) {
 		{name: "unexpected kind", f: frame{Kind: kindReply}, want: "unexpected worker frame kind"},
 		{name: "garbage body", wire: []byte{0, 0, 0, 1, 0xff}, want: "decode worker frame"},
 		{name: "oversize frame", wire: binary.BigEndian.AppendUint32(nil, ^uint32(0)), want: errFrameTooLarge.Error()},
+		{
+			name: "oversize XML trailer",
+			f:    frame{Kind: kindDone, Done: done{XMLBytes: trailerLimit(workerScript("").Limits) + 1}},
+			want: errTrailerTooLarge.Error(),
+		},
 		{name: "host panic", f: frame{Kind: kindCall, Call: call{Method: methodCacheGet}}, want: "host exploded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,7 +243,7 @@ func TestClientCancelsBlockedHostCall(t *testing.T) {
 		_ = writeFrame(output, &frame{Kind: kindCall, Call: call{Method: methodCacheGet}}, testFrameLimit)
 		_, _ = io.Copy(io.Discard, input)
 	})
-	result := make(chan sandbox.Result, 1)
+	result := make(chan Result, 1)
 	go func() { result <- client.Run(ctx, host, workerScript("return {}")) }()
 	<-entered
 	cancel(cause)

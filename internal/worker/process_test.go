@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
@@ -22,7 +21,10 @@ const (
 		ctx.log("starting")
 		local cached = ctx.cache("key", function() return false end)
 		local answer = ctx.llm("prompt", {system = "system"})
-		return {cached = cached, answer = answer, now = ctx.now()}
+		assert(cached == false)
+		return {title = answer, link = "https://example.test/", description = "Updates", items = {{
+			guid = "process-item", title = "Item", link = "", description = "", pubDate = ctx.now(),
+		}}}
 	`
 )
 
@@ -99,14 +101,14 @@ func (p exitRecordingProcess) Wait() (int, error) {
 	return code, err
 }
 
-func startProcessRun(ctx context.Context, client *worker.Client, host worker.ParentHost, start worker.Start) <-chan sandbox.Result {
-	result := make(chan sandbox.Result, 1)
+func startProcessRun(ctx context.Context, client *worker.Client, host worker.ParentHost, start worker.Start) <-chan worker.Result {
+	result := make(chan worker.Result, 1)
 	go func() { result <- client.Run(ctx, host, start) }()
 
 	return result
 }
 
-func awaitProcessRun(ctx context.Context, t *testing.T, result <-chan sandbox.Result) sandbox.Result {
+func awaitProcessRun(ctx context.Context, t *testing.T, result <-chan worker.Result) worker.Result {
 	t.Helper()
 	select {
 	case res := <-result:
@@ -114,7 +116,7 @@ func awaitProcessRun(ctx context.Context, t *testing.T, result <-chan sandbox.Re
 	case <-ctx.Done():
 		t.Fatalf("worker did not return before timeout: %v", ctx.Err())
 
-		return sandbox.Result{}
+		return worker.Result{}
 	}
 }
 
@@ -122,23 +124,23 @@ func assertProcessScript(ctx context.Context, t *testing.T, client *worker.Clien
 	t.Helper()
 	host := &pipeHost{cache: make(map[string][]byte)}
 	before := time.Now().UnixMilli()
-	result := awaitProcessRun(ctx, t, startProcessRun(ctx, client, host, pipeScript(processScript)))
+	start := pipeScript(processScript)
+	start.WantFeed = true
+	result := awaitProcessRun(ctx, t, startProcessRun(ctx, client, host, start))
 	after := time.Now().UnixMilli()
-	if result.Err != nil {
-		t.Fatalf("worker script failed: %v", result.Err)
+	assertPipeTitle(t, result, "answer", 1)
+	if result.Feed == nil || result.Feed.Title != "answer" || len(result.Feed.Items) != 1 || result.Feed.Items[0].GUID != "process-item" {
+		t.Fatalf("worker returned feed %#v, want answer with process-item", result.Feed)
 	}
 
-	value, ok := result.Value.(map[string]any)
-	if !ok {
-		t.Fatalf("worker returned %#v, want a string-keyed table", result.Value)
+	now := result.Feed.Items[0].PubDate
+	if now < before || now > after {
+		t.Fatalf("ctx.now() returned %d, want milliseconds in [%d, %d]", now, before, after)
 	}
 
-	now, ok := value["now"].(int64)
-	if !ok || now < before || now > after {
-		t.Fatalf("ctx.now() returned %#v, want milliseconds in [%d, %d]", value["now"], before, after)
+	if built := result.Built.UnixMilli(); built < now || built > after || !strings.Contains(string(result.XML), "process-item") {
+		t.Fatalf("worker built = %d, XML = %s, want build within [%d, %d] containing process-item", built, result.XML, now, after)
 	}
-
-	assertPipeValue(t, result, map[string]any{"cached": false, "answer": "answer", "now": now})
 	want := []string{"log starting", "get key", "put key false", "llm prompt system"}
 	if !reflect.DeepEqual(host.events, want) {
 		t.Fatalf("host events = %q, want %q", host.events, want)

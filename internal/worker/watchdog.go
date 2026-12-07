@@ -3,18 +3,15 @@ package worker
 import "runtime/metrics"
 
 const (
-	softMemoryMargin = 64 << 20
-	minKillMargin    = 32 << 20
-	killMarginRatio  = 4
+	softMemoryOverhead = 64 << 20
+	killMemoryOverhead = 128 << 20
 )
 
 // memoryThresholds returns the Go soft memory limit and the watchdog kill threshold for a run
-// with the given VM memory limit. The margins are provisional until calibration (issue #1, B4).
+// with the given VM memory limit. Calibration budgets one VM limit each for the Lua heap
+// and result encoding, plus about 100 MiB of fixed host overhead for 5 MiB inputs.
 func memoryThresholds(vm uint64) (soft, kill uint64) {
-	soft = vm + softMemoryMargin
-	kill = soft + max(minKillMargin, soft/killMarginRatio)
-
-	return soft, kill
+	return 2*vm + softMemoryOverhead, 2*vm + killMemoryOverhead
 }
 
 // watchdog decides when sustained memory use exceeds the kill threshold.

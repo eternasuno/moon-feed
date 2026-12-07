@@ -314,6 +314,35 @@ func TestInvalidReturnReportsFieldPath(t *testing.T) {
 	}
 }
 
+func TestOutputValidationPreservesFieldPath(t *testing.T) {
+	r, _, claim := fixture(t)
+	cfg := r.Settings.Get()
+	cfg.BrowserlessToken = "title"
+	if err := r.Settings.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	claim.Code = `return {link="",description="",items={}}`
+	const want = "title: missing"
+	t.Run("scheduled", func(t *testing.T) {
+		run(t, r, claim)
+		status, reason, _, _, _ := state(t, r, claim.ScriptID)
+		if status != "failed" || reason != want {
+			t.Fatalf("status=%s error=%q, want failed and %q", status, reason, want)
+		}
+	})
+	t.Run("trial", func(t *testing.T) {
+		res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: claim.Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if res.OK || res.Error != want {
+			t.Fatalf("trial OK=%t error=%q, want false and %q", res.OK, res.Error, want)
+		}
+	})
+}
+
 func TestRunAppliesClaimMemoryLimit(t *testing.T) {
 	r, _, claim := fixture(t)
 	claim.Limits.MemoryBytes = uint64(settings.MiB(settings.MinMemoryMiB))

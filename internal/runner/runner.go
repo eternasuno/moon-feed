@@ -20,7 +20,7 @@ import (
 
 // Engine executes a script with the parent-side host services.
 type Engine interface {
-	Run(ctx context.Context, host worker.ParentHost, start worker.Start) sandbox.Result
+	Run(ctx context.Context, host worker.ParentHost, start worker.Start) worker.Result
 }
 
 // LanguageModel answers ctx.llm prompts and reports dispatched calls.
@@ -69,7 +69,7 @@ type Runner struct {
 // Run executes a claim whose gate slot is held by the caller. Only database errors are fatal.
 func (r *Runner) Run(ctx context.Context, claim Claim) error {
 	host := scriptHost{runner: r, claim: claim, touched: make(map[string]struct{}), logs: []string{}}
-	result := r.execute(ctx, claim.Code, &host)
+	result := r.execute(ctx, claim.Code, &host, false)
 	if host.dbErr != nil {
 		return host.dbErr
 	}
@@ -87,13 +87,14 @@ func (r *Runner) Run(ctx context.Context, claim Claim) error {
 }
 
 type execution struct {
-	feed  *rss.Channel
-	xml   []byte
-	built time.Time
-	err   error
+	feed      *rss.Channel
+	xml       []byte
+	itemCount int
+	built     time.Time
+	err       error
 }
 
-func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (result execution) {
+func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wantFeed bool) (result execution) {
 	cfg := r.Settings.Get()
 	host.secrets = cfg
 	limit := host.claim.Limits.Timeout
@@ -114,21 +115,27 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (re
 		}
 	}()
 
-	start := r.workerStart(timedCtx, code, host.claim, cfg)
+	start := r.workerStart(timedCtx, code, host.claim, cfg, wantFeed)
 	run := r.Engine.Run(timedCtx, host, start)
+	var outputErr *worker.OutputError
+	if errors.As(run.Err, &outputErr) {
+		return execution{err: run.Err}
+	}
+
 	if run.Err != nil {
 		return execution{err: redactRunError(ctx, host.claim.ScriptID, cfg, run.Err)}
 	}
 
-	return r.render(host.claim.ScriptID, run.Value)
+	return execution{feed: run.Feed, xml: run.XML, itemCount: run.ItemCount, built: run.Built}
 }
 
-func (r *Runner) workerStart(ctx context.Context, code string, claim Claim, cfg settings.Settings) worker.Start {
+func (r *Runner) workerStart(ctx context.Context, code string, claim Claim, cfg settings.Settings, wantFeed bool) worker.Start {
 	limits := sandbox.DefaultLimits
 	limits.Memory = claim.Limits.MemoryBytes
 	cfg.LLMAPIKey = ""
 	start := worker.Start{
 		Code: code, Limits: limits, Feeds: claim.Feeds, Settings: cfg, AllowPrivate: r.AllowPrivate,
+		SelfURL: r.AppURL + "/rss/" + claim.ScriptID + ".xml", WantFeed: wantFeed,
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		start.HasDeadline = true
@@ -146,21 +153,6 @@ func redactRunError(ctx context.Context, scriptID string, cfg settings.Settings,
 	}
 
 	return errors.New(cfg.Redact(err.Error()))
-}
-
-func (r *Runner) render(scriptID string, value any) execution {
-	feed, err := rss.Validate(value)
-	if err != nil {
-		return execution{err: err}
-	}
-
-	built := r.Clock.Now()
-	xml, err := rss.Render(feed, r.AppURL+"/rss/"+scriptID+".xml", built)
-	if err != nil {
-		return execution{err: err}
-	}
-
-	return execution{feed: &feed, xml: xml, built: built}
 }
 
 // golua uses a wall-clock deadline to interrupt CPU-only scripts.

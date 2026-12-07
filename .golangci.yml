@@ -132,9 +132,10 @@ linters:
             - github.com/eternasuno/moon-feed/internal/upstream$
             - github.com/eternasuno/moon-feed/internal/webfetch$
             - github.com/eternasuno/moon-feed/internal/sandbox$
+            - github.com/eternasuno/moon-feed/internal/rss$
           deny:
             - pkg: github.com/eternasuno/moon-feed/
-              desc: worker may import foundation packages, settings, luavalue and the feed, web and sandbox services
+              desc: worker may import foundation packages, settings, luavalue, RSS and the feed, web and sandbox services
 
         runner:
           list-mode: lax

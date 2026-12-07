@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,20 +63,41 @@ func pipeClient(transport pipeTransport) worker.Client {
 }
 
 func pipeScript(code string) worker.Start {
-	return worker.Start{Code: code, Limits: sandbox.DefaultLimits}
+	return worker.Start{Code: code, Limits: sandbox.DefaultLimits, SelfURL: "https://example.test/rss/pipe.xml"}
 }
 
-func assertPipeValue(t *testing.T, result sandbox.Result, want any) {
+const pipeChannel = `
+	local function channel(title)
+		return {title = title, link = "https://example.test/", description = "Updates", items = {}}
+	end
+`
+
+func assertPipeTitle(t *testing.T, result worker.Result, title string, itemCount int) {
 	t.Helper()
-	if result.Err != nil || !reflect.DeepEqual(result.Value, want) || result.Logs != nil {
-		t.Fatalf("Run = %#v, want value %#v, nil error and logs", result, want)
+	if result.Err != nil || result.ItemCount != itemCount || !strings.Contains(string(result.XML), "<title>"+title+"</title>") {
+		t.Fatalf("Run error = %v, item count = %d, XML = %s, want %d items and title %q",
+			result.Err, result.ItemCount, result.XML, itemCount, title)
+	}
+}
+
+func TestClientPipeOutputError(t *testing.T) {
+	client := pipeClient(nil)
+	start := pipeScript(`return {link="",description="",items={}}`)
+	result := client.Run(t.Context(), &pipeHost{}, start)
+	var outputErr *worker.OutputError
+	if !errors.As(result.Err, &outputErr) {
+		t.Fatalf("Run error = %T (%v), want *worker.OutputError", result.Err, result.Err)
+	}
+
+	if got := outputErr.Error(); got != "title: missing" {
+		t.Fatalf("Run error = %q, want %q", got, "title: missing")
 	}
 }
 
 func TestClientPipeHostCalls(t *testing.T) {
 	client := pipeClient(nil)
 	host := &pipeHost{cache: make(map[string][]byte)}
-	result := client.Run(t.Context(), host, pipeScript(`
+	result := client.Run(t.Context(), host, pipeScript(pipeChannel+`
 		ctx.log("starting", 1)
 		local miss = ctx.cache("key", function() return false end)
 		local hit = ctx.cache("key", function() error("hit called callback") end)
@@ -83,9 +105,13 @@ func TestClientPipeHostCalls(t *testing.T) {
 		local second = ctx.cache("over budget", function() return "second" end)
 		local answer = ctx.llm("prompt", {system = "system"})
 		ctx.log(answer)
-		return {miss, hit, first, second, answer}
+		assert(miss == false and hit == false and first == "first" and second == "second")
+		return channel(answer)
 	`))
-	assertPipeValue(t, result, []any{false, false, "first", "second", "answer"})
+	assertPipeTitle(t, result, "answer", 0)
+	if result.Feed != nil {
+		t.Fatalf("scheduled run returned feed %#v", result.Feed)
+	}
 	want := []string{
 		"log starting 1", "get key", "put key false", "get key", "get over budget",
 		`put over budget "first"`, "get over budget", `put over budget "second"`, "llm prompt system", "log answer",
@@ -103,12 +129,12 @@ func TestClientPipeHostErrors(t *testing.T) {
 		t.Fatalf("cache failure = %v, want %v", result.Err, host.cacheErr)
 	}
 
-	result = client.Run(t.Context(), host, pipeScript(`
+	result = client.Run(t.Context(), host, pipeScript(pipeChannel+`
 		local value, err = ctx.llm("prompt")
 		assert(value == nil)
-		return {err}
+		return channel(err)
 	`))
-	assertPipeValue(t, result, []any{"llm unavailable"})
+	assertPipeTitle(t, result, "llm unavailable", 0)
 }
 
 func TestClientPipeCancelsFetch(t *testing.T) {
@@ -123,7 +149,7 @@ func TestClientPipeCancelsFetch(t *testing.T) {
 
 		return nil, req.Context().Err()
 	})
-	result := make(chan sandbox.Result, 1)
+	result := make(chan worker.Result, 1)
 	go func() {
 		result <- client.Run(ctx, &pipeHost{}, pipeScript(`ctx.fetch("https://192.0.2.1/"); return {}`))
 	}()
@@ -143,6 +169,17 @@ func TestClientPipeCancelsFetch(t *testing.T) {
 func TestClientPipeSequentialRuns(t *testing.T) {
 	client := pipeClient(nil)
 	host := &pipeHost{}
-	assertPipeValue(t, client.Run(t.Context(), host, pipeScript(`return {"first"}`)), []any{"first"})
-	assertPipeValue(t, client.Run(t.Context(), host, pipeScript(`return {"second"}`)), []any{"second"})
+	first := pipeScript(pipeChannel + `return channel("first")`)
+	first.WantFeed = true
+	result := client.Run(t.Context(), host, first)
+	assertPipeTitle(t, result, "first", 0)
+	if result.Feed == nil || result.Feed.Title != "first" || result.Feed.Items == nil || len(result.Feed.Items) != 0 {
+		t.Fatalf("trial feed = %#v, want first with an empty items array", result.Feed)
+	}
+
+	second := client.Run(t.Context(), host, pipeScript(pipeChannel+`return channel("second")`))
+	assertPipeTitle(t, second, "second", 0)
+	if second.Feed != nil {
+		t.Fatalf("second run unexpectedly returned feed %#v", second.Feed)
+	}
 }

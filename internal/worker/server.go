@@ -7,7 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/eternasuno/moon-feed/internal/luavalue"
+	"github.com/eternasuno/moon-feed/internal/clock"
+	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/upstream"
@@ -28,7 +29,7 @@ func ReadStart(r io.Reader) (Start, error) {
 	return f.Start, nil
 }
 
-// Execute runs start.Code and writes the Done frame. It sets no process-wide state.
+// Execute runs start.Code and writes the Done frame and XML trailer. It sets no process-wide state.
 func Execute(ctx context.Context, deps ServeDeps, start Start, r io.Reader, w io.Writer) error {
 	if start.HasDeadline {
 		var cancel context.CancelFunc
@@ -48,20 +49,53 @@ func Execute(ctx context.Context, deps ServeDeps, start Start, r io.Reader, w io
 	}
 	res := sandbox.Run(ctx, start.Code, host, start.Limits)
 
-	return conn.write(&frame{Kind: kindDone, Done: encodeResult(res)})
+	result, xml := renderResult(res, deps.Clock, start)
+
+	return writeDone(conn, result, xml, trailerLimit(start.Limits))
 }
 
-func encodeResult(res sandbox.Result) done {
+func renderResult(res sandbox.Result, clock clock.Clock, start Start) (done, []byte) {
 	if res.Err != nil {
-		return done{Failed: true, Err: res.Err.Error()}
+		return done{Failed: true, Err: res.Err.Error()}, nil
 	}
 
-	value, err := luavalue.Encode(res.Value)
+	feed, err := rss.Validate(res.Value)
 	if err != nil {
-		return done{Failed: true, Err: fmt.Sprintf("internal script engine error: encode result: %v", err)}
+		return done{Failed: true, Output: true, Err: err.Error()}, nil
 	}
 
-	return done{Value: value}
+	built := clock.Now()
+	xml, err := rss.Render(feed, start.SelfURL, built)
+	if err != nil {
+		return done{Failed: true, Output: true, Err: err.Error()}, nil
+	}
+
+	result := done{ItemCount: len(feed.Items), BuiltUnixMilli: built.UnixMilli(), HasFeed: start.WantFeed}
+	if start.WantFeed {
+		result.Feed = feed
+	}
+
+	return result, xml
+}
+
+func writeDone(conn childConn, result done, xml []byte, limit uint64) error {
+	result.XMLBytes = uint64(len(xml))
+	if result.XMLBytes > limit {
+		result = done{Failed: true, Output: true, Err: "rendered RSS is too large to store"}
+		xml = nil
+	}
+
+	if err := conn.write(&frame{Kind: kindDone, Done: result}); err != nil {
+		return err
+	}
+
+	if len(xml) > 0 {
+		if _, err := conn.w.Write(xml); err != nil {
+			return fmt.Errorf("write worker XML trailer: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // Serve is ReadStart followed by Execute.

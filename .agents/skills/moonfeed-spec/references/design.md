@@ -54,8 +54,8 @@ internal/rss/          return value validation, HTML sanitizing, RSS 2.0 renderi
 internal/catalog/      feeds and scripts: CRUD, selections, syntax check on save
 internal/cache/        per-script cache repository: lookup, insert with quota, mark and sweep
 internal/llm/          ctx.llm: OpenAI-compatible client and per-call logging and the daily token quota
-internal/worker/       start and supervise one child per run, pipe protocol, worker host and memory watchdog
-internal/runner/       one execution: snapshot, parent host, worker client, validation, render, commit; real and trial modes
+internal/worker/       start and supervise one child per run, pipe protocol, worker host, validation, RSS rendering and memory watchdog
+internal/runner/       execution snapshot, parent host, worker client, scheduled publication and trial responses
 internal/scheduler/    due scripts, claim, global concurrency gate, restart recovery
 internal/httpapi/      REST API, login, static assets, RSS route
 internal/scenario/     in-process acceptance tests for core.feature (_test.go only; fast layer)
@@ -68,7 +68,7 @@ Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the la
 1. foundation: `apperr`, `clock`, `config`, `ids`, `fingerprint`, `model`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
 2. `settings`, `luavalue`
 3. `upstream`, `webfetch`, `sandbox`, `rss`, `catalog`, `cache`, `llm`
-4. `worker` (imports `clock`, `model`, `netguard`, `settings`, `luavalue`, `upstream`, `webfetch` and `sandbox`)
+4. `worker` (imports `clock`, `model`, `netguard`, `settings`, `luavalue`, `upstream`, `webfetch`, `sandbox` and `rss`)
 5. `runner`
 6. `scheduler`
 7. `httpapi`, wired by `cmd/moonfeed`
@@ -146,18 +146,21 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Saving a script only compiles it (no execution).
 - Resource limit errors are rewritten as "memory limit exceeded" or "run deadline exceeded".
 - A worker crash, protocol failure or panic in a parent-side cache or LLM call reports `internal script engine error: worker failed` with a cause or exit status. The service logs the redacted worker stderr tail (up to 8 KiB, when available on the error). Only unexpected database errors in background work are fatal to the service.
-- The runner passes errors and logs through `Settings.Redact` (the Browserless token and LLM API key become `[redacted]`); errors are capped at 4 KiB.
+- The runner redacts secrets in execution errors and logs via `Settings.Redact` (the Browserless token and LLM API key become `[redacted]`). Validation and rendering errors retain their original text through the worker protocol and bypass redaction. The runner caps reported errors at 4 KiB.
 
 ### 7.3 Limits
 
 | Limit | Value | Implementation |
 | --- | --- | --- |
 | VM memory | effective `memory_mib` (default 128 MiB) | `HardLimits.Memory` meters Lua allocations. Decoded feed text has a separate byte budget of the same size. XPath results are charged against the VM quota, and value conversion uses the limit as a byte budget |
-| Worker Go memory | soft limit = VM limit + 64 MiB | `debug.SetMemoryLimit`; a watchdog samples mapped, unreleased Go memory every 10 ms. Two consecutive samples above soft + max(32 MiB, soft/4) exit with status 86 (`memory limit exceeded`) |
+| Worker Go memory | soft limit = 2 × VM + 64 MiB, kill threshold = 2 × VM + 128 MiB | `debug.SetMemoryLimit` sets the soft limit. Two consecutive 10 ms samples of mapped, unreleased Go memory strictly above the kill threshold cause exit 86 (`memory limit exceeded`) |
+| Rendered RSS | 4 × VM + 32 MiB | The worker refuses to send larger XML and reports `rendered RSS is too large to store`. SQLite applies its own limit when the parent stores the result |
 | Total time | effective `timeout_sec` (default 600 seconds) | parent timer from the injected `Clock` cancels the context and kills the worker (`TerminateProcess` on Windows). The child uses the wall deadline, including `HardLimits.Millis` |
 | Log | 1000 lines / 256 KiB per execution | truncated with a marker |
 
-Worker HTTP calls use the remaining run time. The result waits for any in-flight parent cache or LLM call to finish. The worker memory thresholds are provisional (issue #1, B4), and a large allocation can spike above the threshold between samples.
+The default 128 MiB VM limit gives a 320 MiB soft limit and a 384 MiB kill threshold. Calibration (issue #1) budgets up to one VM limit for the Lua heap, about another for result encoding and rendering, and about 100 MiB of fixed host overhead for 5 MiB inputs. On one aarch64 vCPU, the 128 MiB large-result workload reached the soft limit, about 83% of the kill threshold, without a watchdog kill. The Go memory measurement includes garbage pending collection, and GC paced the workload. A single large allocation can exceed the kill threshold between samples.
+
+Worker HTTP calls use the remaining run time. The result waits for any in-flight parent cache or LLM call to finish.
 
 ### 7.4 Host interface
 
@@ -175,7 +178,7 @@ type Host interface {
 
 `ctx.hash`, `ctx.extract` and `ctx.html.xpath` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
 
-The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, egress policy flag and a settings snapshot with the LLM API key removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution and a Done frame with the result or error.
+The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, the feed self URL, a flag requesting the validated channel for trials, the egress policy flag and a settings snapshot with the LLM API key removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution. On success, Done carries the XML byte length, item count, build time in Unix milliseconds and, for trials only, the validated channel. Exactly that many raw XML bytes follow Done. On failure, Done carries the error and has no trailer.
 
 ## 8. Values and cache
 
@@ -201,8 +204,8 @@ The worker and parent exchange length-prefixed gob frames on stdin/stdout. The p
 Scheduled runs and trials share the executor. Scheduled runs publish through the job’s Finish path.
 
 1. **Input**. Claim snapshots code, selected feeds (`created_at, id` order) and effective limits. The claim carries `ScriptID`, `RunID`, `Code`, `StartedAt`, `Feeds` and `Limits` (`Timeout`, `MemoryBytes`, `CacheBytes`). Null script overrides use the global defaults. A trial reads its requested feeds in one read transaction and uses its optional timeout and memory values or the global defaults. Trials can execute while the script is paused.
-2. **Execute**. Use the effective run deadline, VM memory limit and total cache byte budget. Start one worker with the run’s limits and a snapshot of settings. User-Agent and Browserless settings changes apply from the next run. The service retains the LLM API key and reads live LLM settings per call.
-3. **Validate and render**. The worker converts the returned Lua table using the effective VM memory limit as a byte budget and sends it as `luavalue` JSON in the Done frame. The parent decodes, validates and renders it (section 10). Decoding can briefly hold roughly two to three times the size of a large result.
+2. **Execute**. Use the effective run deadline, VM memory limit and total cache byte budget. Start one worker with the run’s limits, the feed self URL, whether the run is a trial, and a snapshot of settings. User-Agent and Browserless settings changes apply from the next run. The service retains the LLM API key and reads live LLM settings per call.
+3. **Validate and render**. The worker converts the returned Lua table using the effective VM memory limit as a byte budget and validates it with `rss.Validate`. After validation it samples its clock and calls `rss.Render` with the self URL and build time (section 10). The parent receives the item count and build time in Done and reads the raw XML trailer into one buffer. Scheduled result transfer costs the parent about one copy of the XML. A trial also decodes the validated channel from gob. The calibration trial used about 300 MiB of additional parent memory for about 59 MiB of XML.
 4. **Finish**. In one write transaction independent of the run deadline, read the current script status and effective interval. Update only the job for this script with `state = 'running' AND run_id = ?`. Set it idle, clear `run_id` and `started_at`, set `next_run_at` to finish time plus interval for an active script or null for a paused script, and update `last_success_at` only on success. If the job update matches zero rows, finish without any other writes.
 5. **Commit the result** in the same transaction. On success, upsert `outputs` and run `cache.MarkAndSweep`. On failure, keep the previous output and all cache entries. If the guarded job update matches no row (script deleted or run no longer owned), write nothing else and log the discarded result at info level. In both cases insert a `runs` row with `id = run_id`, with `item_count` present on success, then prune the script’s history beyond the newest 50 rows by `started_at DESC, id DESC`. If SQLite rejects the rendered RSS as too large, finish the run as a failure with `rendered RSS is too large to store`, keep the previous output and continue scheduling. Other database errors during finalization are fatal.
 
@@ -221,7 +224,7 @@ Trial mode returns `{ok, error, logs, feed, xml, elapsed_ms}`. It leaves the dra
 
 **Rendering**:
 
-- RSS 2.0 with the `atom` namespace; `atom:link rel="self"` to the output URL; `lastBuildDate` = commit time.
+- RSS 2.0 with the `atom` namespace; `atom:link rel="self"` to the output URL; `lastBuildDate` uses the worker’s build time sampled after validation. The parent stores that timestamp in `outputs.built_at` when it publishes the XML.
 - Text fields have XML-forbidden characters removed and are escaped by `encoding/xml`. `description` is sanitized with a bluemonday UGC policy first.
 - `guid isPermaLink="false"`; `pubDate` RFC 1123Z.
 - `etag` = hex SHA-256 of the XML.
@@ -368,7 +371,7 @@ A thin `api.ts`: one error format, redirect to login on 401. Page data uses Soli
 
 ## 15. Testing
 
-Two layers. Put each behavior in the cheapest layer that proves it: rules, edge cases, races and error mapping stay in fast tests; an end-to-end test covers only a user journey across the SPA, HTTP API, runner and SQLite that fast tests cannot connect.
+Put each behavior in the cheapest layer that proves it. Rules, edge cases, races and error mapping stay in fast tests. Native tests cover OS process and disk behavior. End-to-end tests cover user journeys across the SPA, HTTP API, runner and SQLite.
 
 ### 15.1 Fast tests (`devenv shell -- tests`)
 
@@ -377,7 +380,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - **Go isolation**: no disk, network, sockets, external services or real time. Inject `Clock`, `NewID`, the HTTP transport (fake `http.RoundTripper` serving upstream feeds and LLM replies) and in-memory SQLite; wait on fake ticks or channel signals.
 - **In-memory SQLite**: each test opens a uniquely named shared in-memory database (memdb VFS) used by both the read and write pools, and keeps one connection open for the test's lifetime. Restart recovery is tested by building a new service on the same live database.
 - **Time**: runner and scheduler tests use the fake `Clock` for run deadlines and scheduler waits.
-- **Worker**: `workertest.PipeSpawner` runs the worker in-process over `io.Pipe` with injected dependencies. It cannot stop a CPU-only Lua loop. Dedicated real-process tests for kill/reap and watchdog exit are planned (issue #1, B4).
+- **Worker**: `workertest.PipeSpawner` runs the worker in-process over `io.Pipe` with injected dependencies. Native worker tests cover killing and reaping a CPU-only loop.
 - **Concurrency**: where a test needs an ordering (for example a script deleted during a run), it uses channel barriers in fakes, not sleeps.
 - **Frontend isolation**: behaviour tests in `web/test/` render the whole app with happy-dom and Testing Library, with the `src/api/` modules mocked in `web/test/setup.ts`; no real browser.
 
@@ -399,14 +402,20 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; a trial run that fetches a Shift_JIS page and extracts it; configuring the LLM in settings, trial-running `ctx.llm` and seeing today's tokens on the home page. Scheduled runs and publication are covered by the scenario tests, not end to end.
 - CI (not implemented yet): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
+### 15.3 Native tests
+
+- `go test -tags workerprocess ./internal/worker/` covers spawning a real worker, killing and reaping a stuck worker, watchdog exit 86, worker crashes and the golua memory quota. CI runs it on Linux, macOS and Windows. The devenv `e2e` command also runs it.
+- `go test -tags native ./internal/store/` exercises the store on disk.
+- The Unix calibration harness measures worker and parent memory. Run `go test -tags calibrate -run Calibrate ./internal/worker/`.
+
 ## 16. Risks
 
 | Risk | Mitigation |
 | --- | --- |
 | golua is alpha | `luaprobe` regression tests, per-run worker processes, strict allowlist, compilation outside VM limits and panic recovery |
-| Large host allocations escape VM memory accounting | `RequireBytes` for fetched bodies and built tables, VM memory budget for return conversion and a worker Go memory watchdog. Spikes can exceed the provisional thresholds between samples |
+| Large host allocations escape VM memory accounting | `RequireBytes` for fetched bodies and built tables, VM memory budget for return conversion, a cap on transmitted XML and a worker Go memory watchdog. A single allocation can exceed the kill threshold between samples |
 | Several scripts fetching the same feed | single user, low volume; coalescing is not implemented |
-| Concurrent workers increase deployment memory | size the container for the service plus concurrency times peak worker memory, with room for result decoding. `GOMEMLIMIT` sets the service’s Go soft limit |
+| Concurrent workers increase deployment memory | size the container for the service plus concurrency times peak worker memory, with room for the XML buffers and decoded trial channels. `GOMEMLIMIT` sets the service’s Go soft limit |
 | Long trial runs hold an HTTP request open | disconnect or deadline cancels the run. The result waits for any in-flight parent cache or LLM call to finish |
 | Browserless loads redirects and subresources outside netguard | only the submitted target URL is checked; documented in the settings page |
 | A run that keeps failing keeps an old output online | the script list shows the failure prominently |

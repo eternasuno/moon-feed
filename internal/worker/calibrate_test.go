@@ -33,8 +33,8 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 
-	if len(os.Args) == 3 && os.Args[1] == "parent-calibrate" {
-		os.Exit(calibrateParent(os.Args[2]))
+	if len(os.Args) == 4 && os.Args[1] == "parent-calibrate" {
+		os.Exit(calibrateParent(os.Args[2], os.Args[3] == "true"))
 	}
 
 	os.Exit(m.Run())
@@ -80,14 +80,15 @@ func (s *calibrationSpawner) Spawn() (Process, error) {
 }
 
 type calibrationWorkload struct {
-	name, code    string
-	vmMiB         uint64
-	measureParent bool
+	name, code, wantOutcome string
+	vmMiB                   uint64
+	measureParent, wantFeed bool
 }
 
 type calibrationSample struct {
-	Outcome             string
-	RSS, GoPeak, Parent uint64
+	Outcome                       string
+	Watchdog                      bool
+	RSS, GoPeak, Parent, XMLBytes uint64
 }
 
 func TestCalibrate(t *testing.T) {
@@ -103,40 +104,39 @@ func TestCalibrate(t *testing.T) {
 		assert(page.status == 200)
 		local html = page.body
 	`, server.URL+"/article")
-	extract := fetchHTML + `assert(ctx.extract(html, page.url)); return {}`
+	extract := fetchHTML + `assert(ctx.extract(html, page.url)); ` + calibrationEmpty
 	xpath := fetchHTML + `
 		local links = assert(ctx.html.xpath(html, "//a/@href"))
 		local paragraphs = assert(ctx.html.xpath(html, "//p"))
 		assert(#links > 0 and #paragraphs > 0)
-		return {}
-	`
+	` + calibrationEmpty
 	bigFetch := fmt.Sprintf(`
 		local page = assert(ctx.fetch(%q))
 		assert(page.status == 200 and #page.body == 5 * 1024 * 1024)
 		local body, t = page.body, {}
 		for i = 1, 4 do t[i] = body .. i end
 		assert(#t == 4)
-		return {}
-	`, server.URL+"/body")
+	`, server.URL+"/body") + calibrationEmpty
 	workloads := []calibrationWorkload{
-		{name: "empty", code: `return {}`, vmMiB: 128},
-		{name: "extract 5 MiB", code: extract, vmMiB: 128},
-		{name: "xpath 5 MiB", code: xpath, vmMiB: 128},
-		{name: "feeds", code: calibrationFeeds, vmMiB: 128},
-		{name: "big fetch", code: bigFetch, vmMiB: 128},
-		{name: "large result", code: calibrationLargeResult, vmMiB: 128, measureParent: true},
-		{name: "extract 5 MiB", code: extract, vmMiB: 16},
-		{name: "large result", code: calibrationLargeResult, vmMiB: 16, measureParent: true},
-		{name: "extract 5 MiB", code: extract, vmMiB: 512},
-		{name: "large result", code: calibrationLargeResult, vmMiB: 512, measureParent: true},
+		{name: "empty", code: calibrationEmpty, vmMiB: 128, wantOutcome: "ok"},
+		{name: "extract 5 MiB", code: extract, vmMiB: 128, wantOutcome: "ok"},
+		{name: "xpath 5 MiB", code: xpath, vmMiB: 128, wantOutcome: "ok"},
+		{name: "feeds", code: calibrationFeeds, vmMiB: 128, wantOutcome: "ok"},
+		{name: "big fetch", code: bigFetch, vmMiB: 128, wantOutcome: "ok"},
+		{name: "large result", code: calibrationLargeResult, vmMiB: 128, measureParent: true, wantOutcome: "ok"},
+		{name: "large result trial", code: calibrationLargeResult, vmMiB: 128, measureParent: true, wantFeed: true, wantOutcome: "ok"},
+		{name: "extract 5 MiB", code: extract, vmMiB: 16, wantOutcome: "ok"},
+		{name: "large result", code: calibrationLargeResult, vmMiB: 16, measureParent: true, wantOutcome: "memory limit exceeded"},
+		{name: "extract 5 MiB", code: extract, vmMiB: 512, wantOutcome: "ok"},
+		{name: "large result", code: calibrationLargeResult, vmMiB: 512, measureParent: true, wantOutcome: "ok"},
 	}
 
-	t.Logf("%-22s %6s %51s %10s %10s %10s %10s", "Workload", "VM MiB", "Outcome", "RSS MiB", "Go MiB", "Kill MiB", "Parent MiB")
+	t.Logf("%-22s %6s %51s %10s %10s %10s %10s %10s", "Workload", "VM MiB", "Outcome", "RSS MiB", "Go MiB", "Kill MiB", "Parent MiB", "XML MiB")
 	for _, workload := range workloads {
 		var samples [3]calibrationSample
 		for i := range samples {
 			if workload.measureParent {
-				samples[i] = runParentCalibration(t, workload.vmMiB)
+				samples[i] = runParentCalibration(t, workload)
 			} else {
 				samples[i] = measureCalibration(t, workload, feeds)
 			}
@@ -170,10 +170,10 @@ func TestCalibrate(t *testing.T) {
 	}
 }
 
-func calibrateParent(vm string) int {
+func calibrateParent(vm string, wantFeed bool) int {
 	vmMiB, err := strconv.ParseUint(vm, 10, 64)
 	if err == nil {
-		workload := calibrationWorkload{name: "large result", code: calibrationLargeResult, vmMiB: vmMiB, measureParent: true}
+		workload := calibrationWorkload{name: "large result", code: calibrationLargeResult, vmMiB: vmMiB, measureParent: true, wantFeed: wantFeed}
 		var sample calibrationSample
 		sample, err = runCalibration(context.Background(), workload, nil)
 		if err == nil {
@@ -190,7 +190,7 @@ func calibrateParent(vm string) int {
 	return 0
 }
 
-func runParentCalibration(t *testing.T, vmMiB uint64) calibrationSample {
+func runParentCalibration(t *testing.T, workload calibrationWorkload) calibrationSample {
 	t.Helper()
 	// Linux can include the spawning process's memory in the worker's RSS high-water mark.
 	// Decode each large result in a fresh parent so it cannot skew subsequent workers.
@@ -199,11 +199,11 @@ func runParentCalibration(t *testing.T, vmMiB uint64) calibrationSample {
 		t.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(t.Context(), executable, "parent-calibrate", strconv.FormatUint(vmMiB, 10))
+	cmd := exec.CommandContext(t.Context(), executable, "parent-calibrate", strconv.FormatUint(workload.vmMiB, 10), strconv.FormatBool(workload.wantFeed))
 	cmd.Stderr = os.Stderr
 	output, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("calibrate parent at %d MiB: %v", vmMiB, err)
+		t.Fatalf("calibrate %s at %d MiB: %v", workload.name, workload.vmMiB, err)
 	}
 
 	var sample calibrationSample
@@ -227,7 +227,7 @@ func measureCalibration(t *testing.T, workload calibrationWorkload, feeds []mode
 func runCalibration(ctx context.Context, workload calibrationWorkload, feeds []model.Feed) (calibrationSample, error) {
 	limits := sandbox.DefaultLimits
 	limits.Memory = workload.vmMiB * calibrationMiB
-	start := Start{Code: workload.code, Limits: limits, AllowPrivate: true}
+	start := Start{Code: workload.code, Limits: limits, AllowPrivate: true, SelfURL: "https://example.test/rss/calibration.xml", WantFeed: workload.wantFeed}
 	if workload.name == "feeds" {
 		start.Feeds = feeds
 	}
@@ -245,11 +245,15 @@ func runCalibration(ctx context.Context, workload calibrationWorkload, feeds []m
 	sample := calibrationSample{Outcome: "ok"}
 	if stop != nil {
 		sample.Parent = stop() - baseline
-		runtime.KeepAlive(res.Value)
+		sample.XMLBytes = uint64(len(res.XML))
+		runtime.KeepAlive(res.XML)
+		runtime.KeepAlive(res.Feed)
 	}
 
 	if res.Err != nil {
 		sample.Outcome = res.Err.Error()
+	} else if err := checkCalibrationRSS(workload, res); err != nil {
+		return sample, err
 	}
 
 	if spawner.process == nil {
@@ -264,7 +268,7 @@ func runCalibration(ctx context.Context, workload calibrationWorkload, feeds []m
 
 	diagnostics := spawner.process.Diagnostics()
 	if state.ExitCode() == ExitMemory {
-		sample.Outcome += " (watchdog kill)"
+		sample.Watchdog = true
 	} else {
 		for line := range strings.Lines(diagnostics) {
 			if value, ok := strings.CutPrefix(line, "peak_go_bytes="); ok {
@@ -280,20 +284,47 @@ func runCalibration(ctx context.Context, workload calibrationWorkload, feeds []m
 	return sample, nil
 }
 
+func checkCalibrationRSS(workload calibrationWorkload, result Result) error {
+	count, title := 0, "Calibration"
+	if workload.measureParent {
+		count, title = 2000, "River reports"
+	}
+
+	if result.ItemCount != count || !strings.Contains(string(result.XML), "<title>"+title+"</title>") {
+		return fmt.Errorf("unexpected RSS for %s: got %d items, want %d and title %q", workload.name, result.ItemCount, count, title)
+	}
+
+	if workload.wantFeed && (result.Feed == nil || len(result.Feed.Items) != count || result.Feed.Title != title) {
+		return fmt.Errorf("unexpected decoded feed for %s: want %d items and title %q", workload.name, count, title)
+	}
+
+	return nil
+}
+
 func logCalibration(t *testing.T, workload calibrationWorkload, samples [3]calibrationSample) {
 	t.Helper()
-	var rss, goPeak, parent uint64
+	var rss, goPeak, parent, xmlBytes uint64
 	var outcomes []string
 	counts := make(map[string]int)
 	for _, sample := range samples {
 		rss = max(rss, sample.RSS)
 		goPeak = max(goPeak, sample.GoPeak)
 		parent = max(parent, sample.Parent)
-		if counts[sample.Outcome] == 0 {
-			outcomes = append(outcomes, sample.Outcome)
+		xmlBytes = max(xmlBytes, sample.XMLBytes)
+		if sample.Outcome != workload.wantOutcome {
+			t.Errorf("%s at %d MiB: outcome = %q, want %q", workload.name, workload.vmMiB, sample.Outcome, workload.wantOutcome)
 		}
 
-		counts[sample.Outcome]++
+		outcome := sample.Outcome
+		if sample.Watchdog {
+			outcome += " (watchdog kill)"
+		}
+
+		if counts[outcome] == 0 {
+			outcomes = append(outcomes, outcome)
+		}
+
+		counts[outcome]++
 	}
 
 	for i, outcome := range outcomes {
@@ -301,7 +332,7 @@ func logCalibration(t *testing.T, workload calibrationWorkload, samples [3]calib
 	}
 
 	_, kill := memoryThresholds(workload.vmMiB * calibrationMiB)
-	goMiB, parentMiB := "-", "-"
+	goMiB, parentMiB, xmlMiB := "-", "-", "-"
 	if goPeak > 0 {
 		goMiB = fmt.Sprintf("%.2f", float64(goPeak)/calibrationMiB)
 	}
@@ -310,8 +341,12 @@ func logCalibration(t *testing.T, workload calibrationWorkload, samples [3]calib
 		parentMiB = fmt.Sprintf("%.2f", float64(parent)/calibrationMiB)
 	}
 
-	t.Logf("%-22s %6d %51s %10.2f %10s %10.2f %10s", workload.name, workload.vmMiB,
-		strings.Join(outcomes, "; "), float64(rss)/calibrationMiB, goMiB, float64(kill)/calibrationMiB, parentMiB)
+	if xmlBytes > 0 {
+		xmlMiB = fmt.Sprintf("%.2f", float64(xmlBytes)/calibrationMiB)
+	}
+
+	t.Logf("%-22s %6d %51s %10.2f %10s %10.2f %10s %10s", workload.name, workload.vmMiB,
+		strings.Join(outcomes, "; "), float64(rss)/calibrationMiB, goMiB, float64(kill)/calibrationMiB, parentMiB, xmlMiB)
 }
 
 func calibrationServer() *httptest.Server {
@@ -375,12 +410,13 @@ func calibrationRSS() string {
 	return rss.String()
 }
 
+const calibrationEmpty = `return {title = "Calibration", link = "https://example.test/", description = "Updates", items = {}}`
+
 const calibrationFeeds = `
 	local feeds = ctx.feeds()
 	assert(#feeds == 8)
 	for _, feed in ipairs(feeds) do assert(#feed.items == 200) end
-	return {}
-`
+` + calibrationEmpty
 
 const calibrationLargeResult = `
 	local items = {}

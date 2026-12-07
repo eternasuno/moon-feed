@@ -8,9 +8,9 @@ func TestMemoryThresholds(t *testing.T) {
 		name           string
 		vm, soft, kill uint64
 	}{
-		{"16 MiB", 16 * mib, 80 * mib, 112 * mib},
-		{"128 MiB", 128 * mib, 192 * mib, 240 * mib},
-		{"1024 MiB", 1024 * mib, 1088 * mib, 1360 * mib},
+		{"16 MiB", 16 * mib, 96 * mib, 160 * mib},
+		{"128 MiB", 128 * mib, 320 * mib, 384 * mib},
+		{"1024 MiB", 1024 * mib, 2112 * mib, 2176 * mib},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
