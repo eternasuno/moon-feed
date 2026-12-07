@@ -53,6 +53,10 @@ func (unexpectedPageFetch) Fetch(context.Context, model.FetchRequest) (model.Fet
 	return model.FetchResponse{}, errors.New("unexpected scheduler page fetch")
 }
 
+func (unexpectedPageFetch) Unblock(context.Context, model.UnblockRequest) (string, error) {
+	return "", errors.New("unexpected scheduler unblock")
+}
+
 func useFeedFetcher(r *runner.Runner, feeds worker.FeedFetcher) {
 	r.Engine = &worker.Client{Spawner: workertest.PipeSpawner{Deps: worker.ServeDeps{
 		Clock: r.Clock,

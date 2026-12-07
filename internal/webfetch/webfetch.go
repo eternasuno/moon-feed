@@ -1,4 +1,4 @@
-// Package webfetch performs ctx.fetch requests directly or through Browserless.
+// Package webfetch performs ctx.fetch requests directly and ctx.browserless.unblock requests through Browserless.
 package webfetch
 
 import (
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html/charset"
 
@@ -33,25 +34,32 @@ type Client struct {
 
 // Fetch sends req and returns the final response. Non-2xx responses are not errors.
 func (c *Client) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
-	target, err := url.Parse(req.URL)
-	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
-		return model.FetchResponse{}, errors.New("url must be an absolute http or https URL")
+	if _, err := parseTarget(req.URL); err != nil {
+		return model.FetchResponse{}, err
 	}
 
-	cfg := c.Settings.Get()
-	timeout := req.Timeout
+	ctx, cancel := withFetchTimeout(ctx, req.Timeout)
+	defer cancel()
+
+	return c.direct(ctx, req, c.Settings.Get())
+}
+
+func parseTarget(raw string) (*url.URL, error) {
+	target, err := url.Parse(raw)
+	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
+		return nil, errors.New("url must be an absolute http or https URL")
+	}
+
+	return target, nil
+}
+
+// withFetchTimeout applies the request timeout, or the default fetch timeout when it is zero.
+func withFetchTimeout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if timeout <= 0 {
 		timeout = settings.FetchTimeout
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	if req.Browser {
-		return c.render(ctx, target, req, cfg)
-	}
-
-	return c.direct(ctx, req, cfg)
+	return context.WithTimeout(ctx, timeout)
 }
 
 func (c *Client) direct(ctx context.Context, req model.FetchRequest, cfg settings.Settings) (model.FetchResponse, error) {

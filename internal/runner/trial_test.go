@@ -72,6 +72,10 @@ func (f webFunc) Fetch(ctx context.Context, req model.FetchRequest) (model.Fetch
 	return f(ctx, req)
 }
 
+func (webFunc) Unblock(context.Context, model.UnblockRequest) (string, error) {
+	return "", errors.New("unexpected unblock")
+}
+
 func TestTrialFetchesPagesAndRedactsSecrets(t *testing.T) {
 	r, _, claim := fixture(t)
 	cfg := r.Settings.Get()

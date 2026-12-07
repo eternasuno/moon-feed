@@ -1,7 +1,6 @@
 package webfetch_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/ids"
 	"github.com/eternasuno/moon-feed/internal/model"
-	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
 	"github.com/eternasuno/moon-feed/internal/webfetch"
@@ -216,80 +214,6 @@ func TestFetchFailures(t *testing.T) {
 
 			if strings.Contains(err.Error(), "pw") {
 				t.Errorf("error %q exposes URL credentials", err)
-			}
-		})
-	}
-}
-
-func browserlessSettings(v *settings.Settings) {
-	v.BrowserlessEndpoint = "https://chrome.example/"
-	v.BrowserlessToken = "secret-token"
-}
-
-func TestFetchBrowserless(t *testing.T) {
-	var seen *http.Request
-	var payload map[string]any
-	browserless := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		seen = req
-		_ = json.NewDecoder(req.Body).Decode(&payload)
-		header := http.Header{
-			"Content-Type":    {"text/html; charset=utf-8"},
-			"X-Response-Code": {"404"}, "X-Response-Url": {"https://example.test/final"},
-		}
-
-		return response(http.StatusOK, header, "<p>rendered</p>"), nil
-	})
-	c := newClient(t, nil, browserless, browserlessSettings)
-	req := get("https://203.0.114.1/page")
-	req.Browser = true
-	req.Headers = map[string]string{"Accept-Language": "ja"}
-	got, err := c.Fetch(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := model.FetchResponse{
-		Status: http.StatusNotFound, URL: "https://example.test/final", Body: "<p>rendered</p>",
-		Headers: map[string]string{"content-type": "text/html; charset=utf-8"},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Fetch() = %+v, want %+v", got, want)
-	}
-
-	if seen.Method != http.MethodPost || seen.URL.String() != "https://chrome.example/content" ||
-		seen.Header.Get("Authorization") != "Bearer secret-token" {
-		t.Errorf("browserless request = %s %s auth %q", seen.Method, seen.URL, seen.Header.Get("Authorization"))
-	}
-
-	wantPayload := map[string]any{
-		"url": "https://203.0.114.1/page", "setExtraHTTPHeaders": map[string]any{"Accept-Language": "ja"},
-	}
-	if !reflect.DeepEqual(payload, wantPayload) {
-		t.Errorf("payload = %v, want %v", payload, wantPayload)
-	}
-}
-
-func TestFetchBrowserlessFailures(t *testing.T) {
-	failing := roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return response(http.StatusUnauthorized, nil, "bad token"), nil
-	})
-	post := model.FetchRequest{URL: "https://example.test/", Method: http.MethodPost, Browser: true}
-	cases := []struct {
-		name string
-		edit func(*settings.Settings)
-		req  model.FetchRequest
-		want string
-	}{
-		{"not configured", nil, model.FetchRequest{URL: "https://example.test/", Method: http.MethodGet, Browser: true}, "browserless not configured"},
-		{"non-GET", browserlessSettings, post, "browser requests support only GET without a body"},
-		{"private target", browserlessSettings, model.FetchRequest{URL: "http://127.0.0.1/", Method: http.MethodGet, Browser: true}, netguard.ErrForbiddenAddress.Error()},
-		{"service error", browserlessSettings, model.FetchRequest{URL: "https://203.0.114.1/", Method: http.MethodGet, Browser: true}, "browserless returned HTTP 401"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := newClient(t, nil, failing, tc.edit).Fetch(t.Context(), tc.req)
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Fetch() error = %v, want %q", err, tc.want)
 			}
 		})
 	}

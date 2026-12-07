@@ -6,7 +6,7 @@ const fullTextCode = `local page = assert(ctx.fetch('${fixtureURL}/article.html'
 local article = assert(ctx.extract(page.body, page.url))
 local html = page.body
 local heading = ctx.html.select(html, "h1", "textContent")[1]
-local _, browser_err = ctx.fetch(page.url, {browser = true})
+local _, browser_err = ctx.browserless.unblock(page.url)
 ctx.log(page.status, heading)
 ctx.log(browser_err)
 return {

@@ -97,12 +97,7 @@ func setFetchOption(req *model.FetchRequest, name string, value lua.Value) error
 	case "body":
 		req.Body, ok = value.TryString()
 	case "timeout":
-		var seconds float64
-		seconds, ok = lua.ToFloat(value)
-		ok = ok && value.Type() != lua.StringType && seconds > 0 && seconds <= math.MaxInt32
-		req.Timeout = time.Duration(seconds * float64(time.Second))
-	case "browser":
-		req.Browser, ok = value.TryBool()
+		req.Timeout, ok = timeoutOption(value)
 	default:
 		return fmt.Errorf("unknown option %q", name)
 	}
@@ -112,6 +107,14 @@ func setFetchOption(req *model.FetchRequest, name string, value lua.Value) error
 	}
 
 	return nil
+}
+
+// timeoutOption reads a positive number of seconds; numeric strings are rejected.
+func timeoutOption(value lua.Value) (time.Duration, bool) {
+	seconds, ok := lua.ToFloat(value)
+	ok = ok && value.Type() != lua.StringType && seconds > 0 && seconds <= math.MaxInt32
+
+	return time.Duration(seconds * float64(time.Second)), ok
 }
 
 func stringMap(value lua.Value) (map[string]string, bool) {

@@ -24,7 +24,7 @@ func TestFetchMapsRequestAndResponse(t *testing.T) {
 	}}
 	code := `
 		local r = ctx.fetch("https://example.test/a", {
-			method = "post", headers = { ["X-Key"] = "k" }, body = "q=1", timeout = 1.5, browser = true,
+			method = "post", headers = { ["X-Key"] = "k" }, body = "q=1", timeout = 1.5,
 		})
 		ctx.fetch("https://example.test/b")
 		return { status = r.status, url = r.url, body = r.body, type = r.headers["content-type"] }`
@@ -43,7 +43,7 @@ func TestFetchMapsRequestAndResponse(t *testing.T) {
 	wantRequests := []model.FetchRequest{
 		{
 			URL: "https://example.test/a", Method: "POST", Headers: map[string]string{"X-Key": "k"},
-			Body: "q=1", Timeout: 1500 * time.Millisecond, Browser: true,
+			Body: "q=1", Timeout: 1500 * time.Millisecond,
 		},
 		{URL: "https://example.test/b", Method: "GET"},
 	}
@@ -78,7 +78,7 @@ func TestFetchRejectsInvalidArguments(t *testing.T) {
 		`ctx.fetch("u", { timeout = 0 })`:       `invalid option "timeout"`,
 		`ctx.fetch("u", { timeout = "5" })`:     `invalid option "timeout"`,
 		`ctx.fetch("u", { headers = { 1 } })`:   `invalid option "headers"`,
-		`ctx.fetch("u", { browser = "yes" })`:   `invalid option "browser"`,
+		`ctx.fetch("u", { browser = true })`:    `unknown option "browser"`,
 		`ctx.fetch("u", { retries = 2 })`:       `unknown option "retries"`,
 		`ctx.fetch("u", { [1] = "positional"})`: `unknown option ""`,
 	}
