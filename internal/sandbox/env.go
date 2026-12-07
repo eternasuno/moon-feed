@@ -51,7 +51,7 @@ func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
 		r.SetEnvGoFunc(ctx, "fetch", run.luaFetch, 2, false),
 		r.SetEnvGoFunc(ctx, "extract", luaExtract, 2, false),
 		r.SetEnvGoFunc(ctx, "llm", run.luaLLM, 2, false),
-		r.SetEnvGoFunc(html, "xpath", run.luaXPath, 2, false),
+		r.SetEnvGoFunc(html, "select", run.luaSelect, 4, false),
 	)
 	r.SetEnv(ctx, "html", lua.TableValue(html))
 

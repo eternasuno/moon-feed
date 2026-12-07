@@ -49,6 +49,7 @@
         bin="$work/moonfeed"
       fi
 
+      go test -C "$DEVENV_ROOT" -tags workerprocess -count=1 ./internal/worker/
       bin=$(realpath "$bin")
       E2E_MOONFEED_BIN="$bin" E2E_DATA_DIR="$work/data" \
         pnpm --dir "$DEVENV_ROOT/web" exec playwright test "$@"

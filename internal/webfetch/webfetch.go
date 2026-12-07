@@ -18,11 +18,16 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
+// SettingsSource supplies the settings to use for each request.
+type SettingsSource interface {
+	Get() settings.Settings
+}
+
 // Client sends script requests. Direct must enforce the netguard egress policy;
 // Browserless is a plain client for the admin-configured endpoint.
 type Client struct {
 	Direct, Browserless *http.Client
-	Settings            *settings.Service
+	Settings            SettingsSource
 	AllowPrivate        bool
 }
 

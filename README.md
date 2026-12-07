@@ -1,6 +1,6 @@
 # Moonfeed
 
-Moonfeed is a self-hosted, single-user RSS post-processing service. Configure upstream RSS/Atom feeds and write Lua scripts that read the selected feeds, fetch pages, extract articles or call an LLM. Each script publishes its result as RSS at `/rss/<script-id>.xml`. Active scripts run on an interval in a resource-limited sandbox. The editor documents every `ctx` function and can trial-run a draft without publishing, even while the script is paused.
+Moonfeed is a self-hosted, single-user RSS post-processing service. Configure upstream RSS/Atom feeds and write Lua scripts that read the selected feeds, fetch pages, extract articles or call an LLM. Each script publishes its result as RSS at `/rss/<script-id>.xml`. Active scripts run on an interval in a resource-limited worker process. The editor documents every `ctx` function and can trial-run a draft without publishing, even while the script is paused.
 
 ## Run with Docker
 
@@ -11,7 +11,7 @@ docker run -d --name moonfeed -p 8080:8080 \
   -v moonfeed-data:/data \
   -e APP_PASSWORD -e SESSION_SECRET \
   -e APP_URL=http://localhost:8080 \
-  -e GOMEMLIMIT=256MiB --memory 384m \
+  -e GOMEMLIMIT=256MiB --memory 1280m \
   ghcr.io/eternasuno/moon-feed:latest
 ```
 
@@ -27,15 +27,17 @@ Open <http://localhost:8080> and sign in with `APP_PASSWORD`.
 | `PORT` | `8080` | HTTP listen port from 1 to 65535. |
 | `DATA_DIR` | `/data` in Docker, `.data` otherwise | Directory for the SQLite database. |
 | `ALLOW_PRIVATE_NETWORK` | `false` | Allow upstream feed fetches and `ctx.fetch` to reach private, loopback and link-local addresses. |
-| `GOMEMLIMIT` | unset | Go runtime soft memory limit; recommended, see below. |
+| `GOMEMLIMIT` | unset | Go runtime soft memory limit for the service process. See below. |
 
-The settings page stores concurrency, global defaults, User-Agent, and Browserless and LLM configuration in the database. Each script can override its interval, run timeout, VM memory and total cache size. Each feed can override its maximum item count. Run resources are bounded by the script’s VM memory (`memory_mib`) and timeout (`timeout_sec`). The script’s `cache_mib` sets its total cache budget. Feed fetches and `ctx.fetch`, including Browserless, default to a 30-second timeout and have a 5 MiB limit per response body.
+The settings page stores concurrency, global defaults, User-Agent, and Browserless and LLM configuration in the database. Each script can override its interval, run timeout, VM memory and total cache size. Each feed can override its maximum item count. Each scheduled run and trial uses a worker with the effective VM memory limit (`memory_mib`) and timeout (`timeout_sec`). The script’s `cache_mib` sets its total cache budget. Feed fetches and `ctx.fetch`, including Browserless, default to a 30-second timeout and have a 5 MiB limit per response body.
 
 ## Deployment
 
 ### Memory
 
-Moonfeed idles at a few dozen MB. Each script run has its own VM memory limit and timeout. Several concurrent runs with large pages can still add up. Set `GOMEMLIMIT` (for example `256MiB`) as a process-wide backstop and give the container a hard limit somewhat above it (for example `--memory 384m`). Lower the concurrency setting before raising the limits.
+Moonfeed idles at a few dozen MB. Set `GOMEMLIMIT` (for example `256MiB`) as a soft memory limit for the service process. Each worker sets its own Go soft limit to twice its VM memory limit plus 64 MiB. A watchdog stops it after two consecutive 10 ms samples strictly above twice its VM memory limit plus 128 MiB. A single large allocation can exceed the watchdog threshold between samples.
+
+With the default two slots and 128 MiB VM limit, each worker has a 320 MiB soft limit and a 384 MiB watchdog threshold. The Docker example uses `--memory 1280m` to budget about 256 MiB for the service and up to 384 MiB per worker, with room for memory spikes and results. A scheduled result costs the service about one copy of the rendered XML on receipt. A trial also decodes the validated channel. In calibration, a trial with about 59 MiB of XML increased service memory by about 300 MiB. Lower concurrency or script memory limits if the container has less memory.
 
 ### Reverse proxy
 
@@ -45,7 +47,7 @@ Run Moonfeed behind a TLS-terminating reverse proxy and set `APP_URL` to the pub
 - State-changing API requests must carry an `Origin` header equal to it, so the proxy must pass `Origin` through unchanged.
 - Session cookies are marked `Secure` when it uses `https`.
 
-Trial runs answer only when the script finishes, which can take up to the timeout selected for the draft (10 minutes by default). Set the proxy's upstream read timeout to accommodate the longest trial you expect to run. The examples below allow 11 minutes.
+Trial runs use the timeout selected for the draft (10 minutes by default). At the deadline the service stops the worker. The response still waits for any in-flight cache or LLM call in the service to finish. Set the proxy's upstream read timeout to accommodate the longest trial you expect to run. The examples below allow 11 minutes.
 
 Caddy:
 
@@ -93,6 +95,8 @@ docker run ... -v /srv/moonfeed:/data ...
 The database stores the Browserless token and the LLM API key in plain text; the UI and logs only show masks. Protect the data directory and its backups accordingly.
 
 Moonfeed locks the data directory, so a second process on the same directory refuses to start. To back up, stop the container and copy the directory, or use `sqlite3 moonfeed.db ".backup backup.db"` while it runs.
+
+Native Windows support is for development only, without a single-instance lock or file-permission hardening.
 
 ### Failures and restarts
 

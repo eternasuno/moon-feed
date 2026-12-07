@@ -53,6 +53,16 @@ const article = Buffer.concat([
   Buffer.from('</article></body></html>'),
 ]);
 
+const links = `<!doctype html>
+<html><body>
+  <ul class="links">
+    <li><a href="/rss.xml">RSS</a></li>
+    <li><a>Missing URL</a></li>
+    <li><a href="/atom.xml">Atom</a></li>
+  </ul>
+  <a href="/article.html">Article</a>
+</body></html>`;
+
 // A minimal OpenAI-compatible chat endpoint; each answer reports 15 tokens.
 const chat = (request: IncomingMessage, response: ServerResponse) => {
   let body = '';
@@ -92,6 +102,10 @@ const server = createServer((request, response) => {
     case '/article.html':
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(article);
+      break;
+    case '/links.html':
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(links);
       break;
     case '/llm/chat/completions':
       chat(request, response);

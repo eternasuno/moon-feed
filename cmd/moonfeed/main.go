@@ -28,7 +28,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
 	"github.com/eternasuno/moon-feed/internal/upstream"
-	"github.com/eternasuno/moon-feed/internal/webfetch"
+	"github.com/eternasuno/moon-feed/internal/worker"
 	"github.com/eternasuno/moon-feed/web"
 )
 
@@ -49,7 +49,11 @@ type scriptCompiler struct{}
 func (scriptCompiler) Check(code string) error { return sandbox.Check(code) }
 
 func main() {
-	syscall.Umask(0o077)
+	if len(os.Args) > 1 && os.Args[1] == "worker" {
+		os.Exit(worker.Main())
+	}
+
+	restrictFileCreation()
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	slog.SetDefault(logger)
 
@@ -91,7 +95,6 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	direct := netguard.NewClient(cfg.AllowPrivate)
 	fetcher := &upstream.Fetcher{Client: direct, Settings: prefs}
 	plain := &http.Client{}
-	pages := &webfetch.Client{Direct: direct, Browserless: plain, Settings: prefs, AllowPrivate: cfg.AllowPrivate}
 	usage := &llm.Usage{DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs}
 	catalog := &catalog.Service{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Compiler: scriptCompiler{}, Checker: fetcher,
@@ -99,7 +102,8 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	caches := &cache.Store{DB: db, NewID: ids.UUIDv7, Clock: c}
 	gate := runner.NewGate(prefs.Get().Concurrency)
 	runs := &runner.Runner{
-		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Fetcher: fetcher, Web: pages, Cache: caches,
+		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Cache: caches,
+		Engine: &worker.Client{Spawner: worker.ExecSpawner{}}, AllowPrivate: cfg.AllowPrivate,
 		LLM: &llm.Client{HTTP: plain, Settings: prefs}, LLMCalls: usage,
 		Gate: gate, AppURL: cfg.AppURL.String(),
 	}

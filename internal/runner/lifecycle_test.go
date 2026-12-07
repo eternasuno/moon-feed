@@ -14,7 +14,7 @@ import (
 func blockedRun(ctx context.Context, t *testing.T, r *runner.Runner, claim runner.Claim) (chan struct{}, <-chan error) {
 	t.Helper()
 	entered, release := make(chan struct{}), make(chan struct{})
-	r.Fetcher = fetchFunc(func(ctx context.Context, _ model.Feed) (model.FeedData, error) {
+	useFetchers(r, fetchFunc(func(ctx context.Context, _ model.Feed) (model.FeedData, error) {
 		close(entered)
 		select {
 		case <-ctx.Done():
@@ -22,7 +22,7 @@ func blockedRun(ctx context.Context, t *testing.T, r *runner.Runner, claim runne
 		case <-release:
 			return model.FeedData{}, nil
 		}
-	})
+	}), nil)
 	claim.Feeds = []model.Feed{{ID: "blocked"}}
 	claim.Code = `ctx.log("started"); ctx.feeds(); ` + valid
 	done := make(chan error, 1)

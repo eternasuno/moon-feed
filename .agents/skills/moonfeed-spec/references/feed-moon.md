@@ -39,13 +39,15 @@ Go and SQLite on the backend, golua (Lua 5.5) for scripts, SolidJS 2 for the fro
 | Script editor | CodeMirror 6 | Framework-agnostic, Lua mode from legacy-modes, lighter than Monaco |
 | Rendering | Browserless (third-party service) | Not self-hosted; configured in settings |
 
-golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long string and time limit tests (including `-race`) on Go 1.27. It panics on compile errors under a memory limit, so the sandbox compiles outside the limits and recovers panics. Go host calls must implement their own cancellation and response size limits. VM memory accounting covers metered allocations only; a process-wide memory cap is still unverified. If the runtime changes, re-verify Lua 5.5, `utf8` and the resource limit contract first.
+golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long string and time limit tests (including `-race`) on Go 1.27. It panics on compile errors under a memory limit, so the sandbox compiles outside the limits and recovers panics. Go host calls use the run context and enforce their own response size limits. VM memory accounting covers metered allocations only. Each worker also has a Go memory watchdog (section 9). If the runtime changes, re-verify Lua 5.5, `utf8` and the resource limit contract first.
 
 ## 3. Architecture
 
 - **Feeds** configure upstream sources by name, URL and maximum item count N. Scripts fetch feed data on demand and upstream items are never stored.
 - **Scripts** have a name, code, status, interval, timeout, VM memory limit, cache size and selected feeds. A feed can be selected by many scripts. A script’s interval and limits and a feed’s item limit can each override or follow the corresponding global default.
 - The **scheduler** schedules runs for active scripts. A run executes the saved code once in the Lua sandbox; the script fetches its selected feeds live through `ctx.feeds()`. The returned feed is validated, rendered and committed as the output.
+- Each scheduled or trial run starts `moonfeed worker` from the same binary (`os.Executable()`). The worker exits when the run ends. It starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
+- The **worker** runs golua, fetches and parses feeds, and handles `ctx.fetch`, `ctx.extract`, `ctx.html.select`, `ctx.hash` and `ctx.now`. The **service** handles SQLite cache access and LLM calls, checks the daily token quota and records each dispatched call. Log lines stream to the service during the run and survive worker termination once received.
 - The **RSS endpoint** only reads the stored output of each script.
 - The **web UI** manages feeds, scripts and settings, and runs drafts (trial runs) through the same executor.
 
@@ -107,7 +109,7 @@ return {
 - Unknown fields or wrong types are invalid, and so is ending without returning a table. Any invalid value fails the whole run, naming the item index and field.
 - There is no history: each run returns the complete feed.
 
-**Limits** (per run). The script’s effective VM memory limit (`memory_mib`) and total timeout bound each scheduled run. LLM calls share the global daily token limit.
+**Limits** (per run). Scheduled runs and trials use the effective VM memory limit (`memory_mib`), total timeout and worker memory watchdog (section 9). LLM calls share the global daily token limit.
 
 **Trial run**. The editor runs the current draft once with the selected feeds fetched live, the same validation and rendering, and shows the rendered result, logs and errors. A trial works while the script is paused. It uses the draft’s timeout and memory options, or the global defaults. It leaves the output, job state and persisted cache untouched and does not save the draft. Its LLM calls still count toward the daily limit. Its cache access is read-only: stored values are returned, misses run `fn` and keep the result only in memory for the rest of that trial, and no entry is written or marked as used. Trial runs and real runs of the same script run independently.
 
@@ -117,15 +119,15 @@ Ordinary failures of external functions return `nil, err`.
 
 | Function | Returns | Notes |
 | --- | --- | --- |
-| `ctx.feeds()` | array | Feed data for the selected sources, fetched live on the first call and reused for the run. Fetch failures raise an error. If the decoded feed data exceeds the memory limit, the run fails with `feed data exceeds the memory limit` |
+| `ctx.feeds()` | array | Feed data for the selected sources, fetched live on the first call (up to four feeds concurrently) and reused for the run. Fetch failures raise an error. If the decoded feed text exceeds the VM memory budget, the run fails with `feed data exceeds the memory limit` |
 | `ctx.log(...)` | nothing | Shown in trial runs; real runs keep the latest run's lines and show them on the script page |
 | `ctx.now()` | integer | Current UTC milliseconds (injected clock) |
 | `ctx.hash(...)` | string | Lowercase hex SHA-256; arguments are strings or nil, framed like the fingerprint |
 | `ctx.cache(key, fn)` | value | See below |
 | `ctx.fetch(url, opts?)` | `{status, headers, body, url}` | opts: `method`, `headers`, `body`, `timeout`, `browser`. `browser = true` only uses Browserless. `url` is the final URL |
-| `ctx.extract(html, base_url)` | `{title, content, text, byline}` | Readability extraction without requests; `content` is sanitized HTML |
-| `ctx.html.xpath(html, expression)` | array of strings | In document order, element and document root nodes yield outer HTML, attributes yield their values, text nodes yield their text, and comments yield comment text. Scalars yield one string. A node query with no matches yields an empty array. Invalid expressions return `nil, err` with a message starting with `invalid xpath`. Results are charged against VM memory as they are built. Exceeding the limit raises `memory limit exceeded` |
-| `ctx.llm(prompt, opts?)` | string or table | Uses the model from settings. Options are `system` and `json`. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
+| `ctx.extract(html, base_url)` | `{title, content, text, byline}` | Readability extraction without requests. `content` is sanitized HTML |
+| `ctx.html.select(html, css, prop?, opts?)` | array of strings | CSS matches in document order, with an empty array for no matches. Omit `prop` for re-serialized outer HTML, use `textContent` for descendant text, or name an attribute (empty string if missing). `{ fragment = true }` preserves standalone table tags when the first element of the fragment is a table element and drops document wrappers. Invalid selectors return `nil, "invalid selector: ..."`. Results count against VM memory as they are built |
+| `ctx.llm(prompt, opts?)` | string or table | Uses the model from settings. Options are `system` and `json`. Returns `nil, "llm request too large"` before dispatch if the prompt and system message total more than 16 MiB. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
 
 **`ctx.cache(key, fn)`**
 
@@ -139,7 +141,7 @@ Ordinary failures of external functions return `nil, err`.
 
 **Daily token limit**. All scripts and trials share one limit, with 0 disabling the quota. Moonfeed logs every dispatched LLM request, including failures. The daily total sums reported input and output tokens from calls logged since 00:00 UTC. Calls without usage data add zero tokens. Calls already in flight complete, so a day may exceed the limit. The scheduler prunes calls older than 30 days.
 
-**Handled by the host**: response size limits, timeouts and the egress policy for `ctx.fetch`; encodings such as Shift\_JIS, EUC-JP and GBK are converted to UTF-8; `browser = true` without Browserless configured returns `nil, "browserless not configured"`.
+**Handled by the worker**: response size limits, timeouts and the egress policy for `ctx.fetch`; encodings such as Shift\_JIS, EUC-JP and GBK are converted to UTF-8; `browser = true` without Browserless configured returns `nil, "browserless not configured"`.
 
 **Never provided**: file access, system commands, environment variables, `sleep`.
 
@@ -147,7 +149,8 @@ Ordinary failures of external functions return `nil, err`.
 
 - Each script serves RSS 2.0 at a URL based on its immutable id, without login. Renaming or editing the script keeps the URL.
 - The output is the rendered result of the latest successful run, replaced as a whole. Before any success, and after the script is deleted, the URL returns 404.
-- If SQLite cannot store the rendered RSS because of its size, the run fails with `rendered RSS is too large to store`. The previous output stays and the scheduler continues.
+- The worker validates and renders the returned channel with the feed self URL. Its clock supplies `lastBuildDate` after validation and the service stores the same time as `built_at`. Validation and rendering errors bypass secret redaction.
+- The worker refuses to send rendered XML larger than 4 × the VM memory limit + 32 MiB. If the XML exceeds this cap or SQLite cannot store it because of its size, the run fails with `rendered RSS is too large to store`. The previous output stays and the scheduler continues.
 - Channel `title`, `link`, `description` come from the return value. Items keep the returned order.
 - `guid` is emitted with `isPermaLink="false"`; `pubDate` is RFC 822; `description` is sanitized HTML rendered as `<description>`. Text is escaped and characters forbidden in XML are removed from every field except `guid`.
 - Removing a feed from a script, or deleting it, leaves the published output unchanged until the next successful run.
@@ -164,13 +167,19 @@ Ordinary failures of external functions return `nil, err`.
 
 Each script can override its interval, timeout, VM memory and total cache size. The initial global defaults are 60 minutes, 600 seconds, 128 MiB and 100 MiB, respectively. Each feed can override the global maximum item count (initially 20). Validation ranges are in section 13 of the [detailed design](design.md).
 
+The worker uses the User-Agent and Browserless endpoint and token from a settings snapshot at run start. Changes to these settings apply to subsequent runs. The service keeps the LLM API key and reads current LLM settings per call.
+
 The LLM client targets the OpenAI-compatible API without per-vendor adapters. Secrets are stored in plain text in the database; the database file has mode 0600, and the UI and logs only show masks.
 
 ## 9. Resources and security
 
 - The service should idle at a few dozen MB.
-- The script’s effective `memory_mib` and `timeout_sec` bound each run. The memory limit also budgets Go-side conversion of return and cache values. `memory_mib` precisely bounds Lua VM allocations; Go-side processing (HTML parsing, feed decoding, JSON decoding, RSS rendering) can use a further constant multiple of the data size, but never grows without bound. `GOMEMLIMIT` is the process-wide backstop. Host calls are bounded by the remaining run time, including redirects and body reads.
-- Fixed limits include a 15-minute minimum interval, a 30-second default fetch timeout, 5 MiB per HTTP response body for feed fetches and `ctx.fetch` (including Browserless), and 8 MiB per LLM reply. LLM call records are retained for 30 days.
+- A run uses the script’s effective `memory_mib` for metered Lua VM allocations and as the byte budget for feed text and Go-side conversion of return and cache values. Exceeding the VM quota raises `memory limit exceeded`.
+- The worker sets its Go soft limit to 2 × the VM memory limit + 64 MiB and its kill threshold to 2 × the VM memory limit + 128 MiB. With the default 128 MiB VM limit these are 320 MiB and 384 MiB. Two consecutive 10 ms samples strictly above the kill threshold cause exit 86, reported as `memory limit exceeded`. A single large allocation can exceed the threshold between samples. See section 7 of the [detailed design](design.md) for the calibration behind these thresholds (issue #1).
+- At the run deadline the service kills the worker (`TerminateProcess` on Windows) and fails the run with `run deadline exceeded`. The service returns the result after any in-flight parent-side cache or LLM call finishes. The worker’s network requests use the remaining run time, including redirects and body reads.
+- A worker crash or protocol failure fails the run with a message starting with `internal script engine error: worker failed`. The service logs the redacted stderr tail (up to 8 KiB, when attached to the error). Panics in injected functions fail the run and preserve earlier logs. The sandbox reports `internal script engine error` for child-side panics, including panics from feed fetch goroutines. Parent-side cache or LLM panics use the worker failure form.
+- The worker is trusted code. The process boundary isolates script resource use. Scheduled runs and trials share the execution gate (default two slots), with at most one worker per slot. Budget for the service process plus concurrency times the worker peak. A scheduled result costs the service about one copy of the rendered XML on receipt. Trials also decode the validated channel, with about 300 MiB of service memory growth for about 59 MiB of XML in calibration. `GOMEMLIMIT` configures the service’s soft limit.
+- Fixed limits include a 15-minute minimum interval, a 30-second default fetch timeout, 5 MiB per HTTP response body for feed fetches and `ctx.fetch` (including Browserless), and 8 MiB per LLM reply. Inputs over 5 MiB to `ctx.extract` or `ctx.html.select` return `nil, "html too large"`. Wrong argument types and unknown options raise an error. LLM call records are retained for 30 days.
 - Web UI: single-user password login, password from an environment variable; the service refuses to start without it. Output URLs need no login.
 - Upstream feed fetches and `ctx.fetch` share one egress policy: HTTP(S) only, private and loopback targets rejected, every redirect re-validated, connections made to the validated address. The admin-configured LLM base URL and Browserless endpoint are not checked against private ranges; target URLs sent to Browserless are.
 - Data directory mode 0700, database files 0600. Credentials are hidden in logs, previews and errors.

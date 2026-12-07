@@ -27,7 +27,7 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result executio
 	if result.err != nil {
 		run.Status, run.Error = "failed", errorMessage(result.err)
 	} else {
-		run.ItemCount = new(len(result.feed.Items))
+		run.ItemCount = new(result.itemCount)
 	}
 
 	err := r.DB.WriteTx(ctx, func(tx *sql.Tx) error {

@@ -118,6 +118,25 @@ linters:
             - pkg: github.com/eternasuno/moon-feed/
               desc: services may import layers 1 and 2
 
+        worker:
+          list-mode: lax
+          files:
+            - "**/internal/worker/*.go"
+            - "!$test"
+          allow:
+            - github.com/eternasuno/moon-feed/internal/clock$
+            - github.com/eternasuno/moon-feed/internal/model$
+            - github.com/eternasuno/moon-feed/internal/netguard$
+            - github.com/eternasuno/moon-feed/internal/settings$
+            - github.com/eternasuno/moon-feed/internal/luavalue$
+            - github.com/eternasuno/moon-feed/internal/upstream$
+            - github.com/eternasuno/moon-feed/internal/webfetch$
+            - github.com/eternasuno/moon-feed/internal/sandbox$
+            - github.com/eternasuno/moon-feed/internal/rss$
+          deny:
+            - pkg: github.com/eternasuno/moon-feed/
+              desc: worker may import foundation packages, settings, luavalue, RSS and the feed, web and sandbox services
+
         runner:
           list-mode: lax
           files:
@@ -140,9 +159,10 @@ linters:
             - github.com/eternasuno/moon-feed/internal/rss$
             - github.com/eternasuno/moon-feed/internal/catalog$
             - github.com/eternasuno/moon-feed/internal/cache$
+            - github.com/eternasuno/moon-feed/internal/worker$
           deny:
             - pkg: github.com/eternasuno/moon-feed/
-              desc: runner may import layers 1 through 3
+              desc: runner may import layers 1 through 3 and worker
 
         scheduler:
           list-mode: lax

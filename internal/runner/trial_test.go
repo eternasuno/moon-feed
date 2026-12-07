@@ -80,9 +80,9 @@ func TestTrialFetchesPagesAndRedactsSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.Web = webFunc(func(_ context.Context, req model.FetchRequest) (model.FetchResponse, error) {
+	useFetchers(r, nil, webFunc(func(_ context.Context, req model.FetchRequest) (model.FetchResponse, error) {
 		return model.FetchResponse{Status: 200, URL: req.URL, Body: "page body"}, nil
-	})
+	}))
 	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: `
 		local page = ctx.fetch("https://example.test/page")
 		ctx.log(page.body, "tok-secret")
@@ -159,7 +159,7 @@ func TestTrialAndRealRunAreIndependent(t *testing.T) {
 	}
 
 	realEntered, release := make(chan struct{}), make(chan struct{})
-	r.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	useFetchers(r, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		if feed.ID != feedID {
 			close(realEntered)
 			select {
@@ -174,7 +174,7 @@ func TestTrialAndRealRunAreIndependent(t *testing.T) {
 		}
 
 		return model.FeedData{ID: feed.ID, URL: feed.URL}, nil
-	})
+	}), nil)
 	claim.Feeds = []model.Feed{{ID: "real-snapshot"}}
 	claim.Code = `ctx.feeds(); ` + valid
 	if err := r.Gate.Acquire(t.Context()); err != nil {
@@ -279,11 +279,11 @@ func TestTrialUsesDefaultsAfterWaitingForGate(t *testing.T) {
 	timers := make(chan time.Duration, 1)
 	r.Clock = trialClock{Fake: fake, timers: timers}
 	fetched := make(chan model.Feed, 1)
-	r.Fetcher = fetchFunc(func(_ context.Context, feed model.Feed) (model.FeedData, error) {
+	useFetchers(r, fetchFunc(func(_ context.Context, feed model.Feed) (model.FeedData, error) {
 		fetched <- feed
 
 		return model.FeedData{}, nil
-	})
+	}), nil)
 	if err := r.Gate.Acquire(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestTrialUsesDefaultsAfterWaitingForGate(t *testing.T) {
 func TestTrialAppliesTimeoutOverride(t *testing.T) {
 	r, fake, _ := fixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
-	r.Web = webFunc(func(ctx context.Context, _ model.FetchRequest) (model.FetchResponse, error) {
+	useFetchers(r, nil, webFunc(func(ctx context.Context, _ model.FetchRequest) (model.FetchResponse, error) {
 		close(entered)
 		select {
 		case <-ctx.Done():
@@ -339,7 +339,7 @@ func TestTrialAppliesTimeoutOverride(t *testing.T) {
 		case <-release:
 			return model.FetchResponse{}, nil
 		}
-	})
+	}))
 	var result runner.TrialResult
 	done := make(chan error, 1)
 	go func() {

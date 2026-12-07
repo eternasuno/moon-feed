@@ -16,6 +16,8 @@ import (
 	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/worker"
+	"github.com/eternasuno/moon-feed/internal/worker/workertest"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -26,6 +28,27 @@ type fetchFunc func(context.Context, model.Feed) (model.FeedData, error)
 
 func (f fetchFunc) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 	return f(ctx, feed)
+}
+
+func useFetchers(r *runner.Runner, feeds worker.FeedFetcher, pages worker.PageFetcher) {
+	if feeds == nil {
+		feeds = fetchFunc(func(context.Context, model.Feed) (model.FeedData, error) {
+			return model.FeedData{}, errors.New("unexpected feed fetch")
+		})
+	}
+
+	if pages == nil {
+		pages = webFunc(func(context.Context, model.FetchRequest) (model.FetchResponse, error) {
+			return model.FetchResponse{}, errors.New("unexpected page fetch")
+		})
+	}
+
+	r.Engine = &worker.Client{Spawner: workertest.PipeSpawner{Deps: worker.ServeDeps{
+		Clock: r.Clock,
+		Fetchers: func(worker.Start) (worker.FeedFetcher, worker.PageFetcher) {
+			return feeds, pages
+		},
+	}}}
 }
 
 func fixture(t *testing.T) (*runner.Runner, *clock.Fake, runner.Claim) {
@@ -44,6 +67,7 @@ func fixture(t *testing.T) (*runner.Runner, *clock.Fake, runner.Claim) {
 	}
 
 	r := &runner.Runner{DB: db, Clock: fake, NewID: newID, Settings: prefs, Gate: runner.NewGate(2), AppURL: "https://moon.test"}
+	useFetchers(r, nil, nil)
 	r.Cache = &cache.Store{DB: db, Clock: fake, NewID: newID}
 	now := fake.Now().UnixMilli()
 	cfg := prefs.Get()
@@ -154,7 +178,7 @@ func TestFailedRunKeepsOutputAndCacheWrites(t *testing.T) {
 	claim.RunID = r.NewID()
 	claimJob(t, r, claim)
 	started, stopped := make(chan struct{}), make(chan struct{})
-	r.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	useFetchers(r, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		if feed.Name == "blocked" {
 			close(started)
 			<-ctx.Done()
@@ -166,7 +190,7 @@ func TestFailedRunKeepsOutputAndCacheWrites(t *testing.T) {
 		<-started
 
 		return model.FeedData{}, errors.New("feed failing: upstream unavailable")
-	})
+	}), nil)
 	claim.Feeds = []model.Feed{{Name: "blocked"}, {Name: "failing"}}
 	claim.Code = `ctx.cache("new", function() return 42 end); ctx.log("before"); ctx.feeds(); ` + strings.Replace(valid, `"result"`, `"replacement"`, 1)
 	run(t, r, claim)
@@ -241,9 +265,9 @@ func TestRunBoundsCombinedFeedData(t *testing.T) {
 			claim.Feeds = []model.Feed{{ID: "first"}, {ID: "second"}}
 			claim.Code = `assert(#ctx.feeds() == 2); ` + valid
 			text := strings.Repeat("é", 300*1024)
-			r.Fetcher = fetchFunc(func(_ context.Context, feed model.Feed) (model.FeedData, error) {
+			useFetchers(r, fetchFunc(func(_ context.Context, feed model.Feed) (model.FeedData, error) {
 				return model.FeedData{ID: feed.ID, Items: []model.Item{{Content: &text}}}, nil
-			})
+			}), nil)
 
 			run(t, r, claim)
 			status, reason, _, _, _ := state(t, r, claim.ScriptID)
@@ -288,6 +312,35 @@ func TestInvalidReturnReportsFieldPath(t *testing.T) {
 	if status != "failed" || !strings.Contains(reason, "items[1].pubDate") {
 		t.Fatalf("status=%s error=%s", status, reason)
 	}
+}
+
+func TestOutputValidationPreservesFieldPath(t *testing.T) {
+	r, _, claim := fixture(t)
+	cfg := r.Settings.Get()
+	cfg.BrowserlessToken = "title"
+	if err := r.Settings.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	claim.Code = `return {link="",description="",items={}}`
+	const want = "title: missing"
+	t.Run("scheduled", func(t *testing.T) {
+		run(t, r, claim)
+		status, reason, _, _, _ := state(t, r, claim.ScriptID)
+		if status != "failed" || reason != want {
+			t.Fatalf("status=%s error=%q, want failed and %q", status, reason, want)
+		}
+	})
+	t.Run("trial", func(t *testing.T) {
+		res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: claim.Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if res.OK || res.Error != want {
+			t.Fatalf("trial OK=%t error=%q, want false and %q", res.OK, res.Error, want)
+		}
+	})
 }
 
 func TestRunAppliesClaimMemoryLimit(t *testing.T) {

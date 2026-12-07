@@ -4,6 +4,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/cache"
@@ -14,16 +15,12 @@ import (
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
-// Fetcher supplies the current feed for a feed snapshot.
-type Fetcher interface {
-	Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error)
-}
-
-// WebFetcher performs ctx.fetch requests.
-type WebFetcher interface {
-	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
+// Engine executes a script with the parent-side host services.
+type Engine interface {
+	Run(ctx context.Context, host worker.ParentHost, start worker.Start) worker.Result
 }
 
 // LanguageModel answers ctx.llm prompts and reports dispatched calls.
@@ -58,19 +55,21 @@ type Runner struct {
 	Clock    clock.Clock
 	NewID    ids.NewID
 	Settings *settings.Service
-	Fetcher  Fetcher
-	Web      WebFetcher
-	LLM      LanguageModel
-	LLMCalls LLMCalls
-	Cache    *cache.Store
-	Gate     *Gate
-	AppURL   string
+	// Engine runs one script; production uses worker.Client.
+	Engine Engine
+	// AllowPrivate is passed to the worker's egress-guarded HTTP client.
+	AllowPrivate bool
+	LLM          LanguageModel
+	LLMCalls     LLMCalls
+	Cache        *cache.Store
+	Gate         *Gate
+	AppURL       string
 }
 
 // Run executes a claim whose gate slot is held by the caller. Only database errors are fatal.
 func (r *Runner) Run(ctx context.Context, claim Claim) error {
 	host := scriptHost{runner: r, claim: claim, touched: make(map[string]struct{}), logs: []string{}}
-	result := r.execute(ctx, claim.Code, &host)
+	result := r.execute(ctx, claim.Code, &host, false)
 	if host.dbErr != nil {
 		return host.dbErr
 	}
@@ -88,13 +87,14 @@ func (r *Runner) Run(ctx context.Context, claim Claim) error {
 }
 
 type execution struct {
-	feed  *rss.Channel
-	xml   []byte
-	built time.Time
-	err   error
+	feed      *rss.Channel
+	xml       []byte
+	itemCount int
+	built     time.Time
+	err       error
 }
 
-func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (result execution) {
+func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wantFeed bool) (result execution) {
 	cfg := r.Settings.Get()
 	host.secrets = cfg
 	limit := host.claim.Limits.Timeout
@@ -115,29 +115,44 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (re
 		}
 	}()
 
-	limits := sandbox.DefaultLimits
-	limits.Memory = host.claim.Limits.MemoryBytes
-	run := sandbox.Run(timedCtx, code, host, limits)
-	if run.Err != nil {
-		return execution{err: errors.New(cfg.Redact(run.Err.Error()))}
+	start := r.workerStart(timedCtx, code, host.claim, cfg, wantFeed)
+	run := r.Engine.Run(timedCtx, host, start)
+	var outputErr *worker.OutputError
+	if errors.As(run.Err, &outputErr) {
+		return execution{err: run.Err}
 	}
 
-	return r.render(host.claim.ScriptID, run.Value)
+	if run.Err != nil {
+		return execution{err: redactRunError(ctx, host.claim.ScriptID, cfg, run.Err)}
+	}
+
+	return execution{feed: run.Feed, xml: run.XML, itemCount: run.ItemCount, built: run.Built}
 }
 
-func (r *Runner) render(scriptID string, value any) execution {
-	feed, err := rss.Validate(value)
-	if err != nil {
-		return execution{err: err}
+func (r *Runner) workerStart(ctx context.Context, code string, claim Claim, cfg settings.Settings, wantFeed bool) worker.Start {
+	limits := sandbox.DefaultLimits
+	limits.Memory = claim.Limits.MemoryBytes
+	cfg.LLMAPIKey = ""
+	start := worker.Start{
+		Code: code, Limits: limits, Feeds: claim.Feeds, Settings: cfg, AllowPrivate: r.AllowPrivate,
+		SelfURL: r.AppURL + "/rss/" + claim.ScriptID + ".xml", WantFeed: wantFeed,
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		start.HasDeadline = true
+		start.DeadlineUnixMilli = deadline.UnixMilli()
 	}
 
-	built := r.Clock.Now()
-	xml, err := rss.Render(feed, r.AppURL+"/rss/"+scriptID+".xml", built)
-	if err != nil {
-		return execution{err: err}
+	return start
+}
+
+func redactRunError(ctx context.Context, scriptID string, cfg settings.Settings, err error) error {
+	var engineErr *worker.EngineError
+	if errors.As(err, &engineErr) {
+		slog.WarnContext(ctx, "script worker failed", "script_id", scriptID,
+			"diagnostics", cfg.Redact(engineErr.Diagnostics))
 	}
 
-	return execution{feed: &feed, xml: xml, built: built}
+	return errors.New(cfg.Redact(err.Error()))
 }
 
 // golua uses a wall-clock deadline to interrupt CPU-only scripts.

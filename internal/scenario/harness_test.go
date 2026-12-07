@@ -25,6 +25,8 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
 	"github.com/eternasuno/moon-feed/internal/upstream"
+	"github.com/eternasuno/moon-feed/internal/worker"
+	"github.com/eternasuno/moon-feed/internal/worker/workertest"
 	"github.com/mmcdole/gofeed"
 )
 
@@ -93,8 +95,12 @@ func newFixture(t *testing.T) *fixture {
 	usage := &llm.Usage{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs}
 	logger := slog.New(slog.DiscardHandler)
 	gate := runner.NewGate(prefs.Get().Concurrency)
+	engine := &worker.Client{Spawner: workertest.PipeSpawner{Deps: worker.ServeDeps{
+		Clock:    c.Fake,
+		Fetchers: worker.HTTPFetchers(func(bool) *http.Client { return client }, client),
+	}}}
 	runs := &runner.Runner{
-		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Fetcher: fetcher,
+		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Engine: engine,
 		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, AppURL: origin,
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate, LLMCalls: usage}
