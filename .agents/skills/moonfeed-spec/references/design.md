@@ -42,11 +42,11 @@ internal/ids/          NewID function (uuid.NewV7 by default), replaceable in te
 internal/apperr/       error codes shared by services and httpapi
 internal/store/        open SQLite, permissions, migrations, transaction helpers; store/migrations
 internal/netguard/     egress policy: private-range-rejecting dialer, redirect checks, http.Client factory
-internal/fingerprint/  length-prefixed SHA-256 framing shared by fingerprints and ctx.hash
+internal/fingerprint/  length-prefixed SHA-256 framing shared by item IDs and ctx.hash
 internal/model/        Feed configuration, FeedData and Item input types shared by upstream, sandbox and runner
 internal/scriptdocs/   embedded Markdown for LLM-facing script docs
 internal/settings/     settings model, defaults, validation, atomic snapshot, redaction
-internal/upstream/     fetch one feed, parse RSS/Atom, first N, fingerprints, dedupe
+internal/upstream/     fetch one feed, parse RSS/Atom, first N, item IDs, dedupe
 internal/webfetch/     ctx.fetch (direct requests through netguard, UTF-8 conversion), ctx.browserless.unblock
 internal/luavalue/     Lua <-> Go value conversion and the cache JSON codec
 internal/sandbox/      golua runtime: allowlisted environment, limits, ctx table, entry chunk, error classification
@@ -124,11 +124,11 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 
 - `Fetch(ctx, feed model.Feed) (model.FeedData, error)`: plain GET through the netguard client with the settings User-Agent; deadline 30 seconds, bounded by the run deadline; body capped at 5 MiB (exceeding fails, no truncation); non-2xx fails.
 - Parse with gofeed; only `rss` and `atom` feed types succeed (JSON Feed and unknown bodies fail). A valid feed with no items succeeds.
-- Items: take the first `coalesce(max_items, default_max_items)` in document order (resolved in the snapshot transaction), map fields, compute fingerprints, keep the first occurrence of each fingerprint.
-- Field mapping uses gofeed's universal fields: `Description` (RSS `<description>`, Atom `<summary>`), `Content` (RSS `<content:encoded>`, Atom `<content>`), `Link`, `Title`, `PublishedParsed` else `UpdatedParsed`. gofeed cannot tell a missing element from an empty one, so both become nil (in the input and in the fingerprint).
+- Items: take the first `coalesce(max_items, default_max_items)` in document order (resolved in the snapshot transaction), map fields, compute item IDs, keep the first occurrence of each item ID.
+- Field mapping uses gofeed's universal fields: `Description` (RSS `<description>`, Atom `<summary>`), `Content` (RSS `<content:encoded>`, Atom `<content>`), `Link`, `Title`, `PublishedParsed` else `UpdatedParsed`. gofeed cannot tell a missing element from an empty one, so both become nil (in the input and in the item ID).
 - Errors name the feed: `feed "<name>": <reason>`.
 
-**Framing (internal/fingerprint)**: for each value write `0x00` for nil, or `0x01`, an 8-byte big-endian length and the UTF-8 bytes; SHA-256 over the concatenation; lowercase hex. The fingerprint frames `title, description, content, link`. `ctx.hash` frames its arguments in order. Test vectors live in `fingerprint` tests.
+**Framing (internal/fingerprint)**: for each value write `0x00` for nil, or `0x01`, an 8-byte big-endian length and the UTF-8 bytes; SHA-256 over the concatenation; lowercase hex. The item ID frames `feed id, title, description, content, link`. `ctx.hash` frames its arguments in order. Test vectors live in `fingerprint` tests.
 
 ## 7. Sandbox (internal/sandbox)
 

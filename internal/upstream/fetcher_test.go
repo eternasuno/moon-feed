@@ -38,7 +38,7 @@ func TestFetchMapsRSSAndAtom(t *testing.T) {
 	want := model.FeedData{
 		ID: "feed-id", Name: "News source", URL: feedURL, Title: new("News"), Link: new("https://example.test/"), Description: new("About"),
 		Items: []model.Item{{
-			ID: fingerprint.Hash(&title, &summary, &content, &link), Title: &title, Link: &link,
+			ID: itemID(&title, &summary, &content, &link), Title: &title, Link: &link,
 			Description: &summary, Content: &content, PubDate: new(int64(1704164645000)),
 		}},
 	}
@@ -67,7 +67,7 @@ func TestFetchLimitsBeforeDeduplicating(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []model.Item{{ID: fingerprint.Hash(new("A"), nil, nil, nil), Title: new("A"), PubDate: new(int64(1704164645000))}}
+	want := []model.Item{{ID: itemID(new("A"), nil, nil, nil), Title: new("A"), PubDate: new(int64(1704164645000))}}
 	if !reflect.DeepEqual(got.Items, want) {
 		t.Fatalf("items = %+v, want only the first A with its publication date", got.Items)
 	}
@@ -84,7 +84,7 @@ func TestFetchEmptyAndMissingFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := model.FeedData{ID: "feed-id", Name: "News source", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
+	want := model.FeedData{ID: "feed-id", Name: "News source", URL: feedURL, Items: []model.Item{{ID: itemID(nil, nil, nil, nil)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, items %+v, want nil text and date fields and a single fingerprint", got, got.Items)
 	}
@@ -106,7 +106,7 @@ func TestFetchIgnoresRSSFieldFallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := model.FeedData{ID: "feed-id", Name: "News source", URL: feedURL, Items: []model.Item{{ID: fingerprint.Hash(nil, nil, nil, nil)}}}
+	want := model.FeedData{ID: "feed-id", Name: "News source", URL: feedURL, Items: []model.Item{{ID: itemID(nil, nil, nil, nil)}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, items %+v, want one item with no mapped fields", got, got.Items)
 	}
@@ -124,8 +124,8 @@ func TestFetchUsesUpdatedAndAllowsMissingDates(t *testing.T) {
 
 	updated, undated := "Updated", "Undated"
 	want := []model.Item{
-		{ID: fingerprint.Hash(&updated, nil, nil, nil), Title: &updated, PubDate: new(int64(1704164645123))},
-		{ID: fingerprint.Hash(&undated, nil, nil, nil), Title: &undated},
+		{ID: itemID(&updated, nil, nil, nil), Title: &updated, PubDate: new(int64(1704164645123))},
+		{ID: itemID(&undated, nil, nil, nil), Title: &undated},
 	}
 	if !reflect.DeepEqual(got.Items, want) {
 		t.Fatalf("items = %+v, want updated and undated items in order", got.Items)
@@ -212,6 +212,30 @@ func TestFetchPreservesEarlierDeadlineAndTransportError(t *testing.T) {
 	if strings.Contains(err.Error(), "private-token") {
 		t.Fatalf("Fetch error includes the URL token: %v", err)
 	}
+}
+
+func TestFetchScopesItemIDsToFeed(t *testing.T) {
+	body := `<rss version="2.0"><channel><title>News</title><item><title>Same</title></item></channel></rss>`
+	f := newFetcher(t, respond(http.StatusOK, body))
+	first, err := f.Fetch(t.Context(), configuredFeed(10))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := configuredFeed(10)
+	other.ID = "other-feed-id"
+	second, err := f.Fetch(t.Context(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first.Items[0].ID == second.Items[0].ID || second.Items[0].ID != fingerprint.Hash(&other.ID, new("Same"), nil, nil, nil) {
+		t.Fatalf("item IDs = %q and %q, want distinct IDs framed with each feed ID", first.Items[0].ID, second.Items[0].ID)
+	}
+}
+
+func itemID(fields ...*string) string {
+	return fingerprint.Hash(append([]*string{new("feed-id")}, fields...)...)
 }
 
 func configuredFeed(maxItems int) model.Feed {

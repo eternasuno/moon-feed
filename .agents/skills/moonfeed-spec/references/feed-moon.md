@@ -57,12 +57,12 @@ golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long st
 2. **Snapshot**. A scheduled run reads code, selected feeds (URL and effective N) and effective execution limits in the transaction that claims its job. A trial reads the requested feeds in one read transaction. Transactions close before fetching or running Lua. Changes to the execution snapshot apply to subsequent runs.
 3. **Execute**. Run the script file once as the entry point, with `ctx` as its only global.
 4. **Fetch on demand**. The first `ctx.feeds()` call fetches every selected feed in the snapshot with a plain GET through the egress policy, within the run deadline and the response size limit. A fetch succeeds only if the body parses as RSS or Atom; a valid feed with no items succeeds. Any failed fetch makes `ctx.feeds()` raise an error, which fails the run. A run that never calls `ctx.feeds()` fetches nothing; later calls return the same data.
-5. **Build input**. For each feed: take the first N upstream items in list order, compute fingerprints, keep the first occurrence of each fingerprint. Feeds are ordered by creation time, then id.
+5. **Build input**. For each feed: take the first N upstream items in list order, compute item IDs, keep the first occurrence of each item ID. Feeds are ordered by creation time, then id.
 6. **Validate and render**. Validate the return value (section 5) and render the RSS document before committing anything.
 7. **Commit**. One write transaction checks that the job still owns the run ID, updates the schedule and records the result in run history. On success it also replaces the output and sweeps the cache, even if the configuration changed during the run. If the job is gone or belongs to another run, the commit writes nothing.
 8. **Failure**. Fetch failures, Lua errors, resource limits and invalid return values fail the run. The previous output stays and the script shows the latest failure reason. Failed runs follow the same scheduling rules as successful runs. The newest 50 scheduled runs are kept with bounded error messages.
 
-**Fingerprint**: lowercase hex SHA-256 over upstream `title`, `description`, `content`, `link` in that order, each encoded as a presence byte plus length-prefixed UTF-8. A missing or empty upstream field is nil (feed parsers cannot tell them apart). Changing any of the four fields produces a new fingerprint. `ctx.hash` uses the same framing and does distinguish nil from the empty string.
+**Item ID**: lowercase hex SHA-256 over the configured feed ID and the upstream `title`, `description`, `content`, `link` in that order, each encoded as a presence byte plus length-prefixed UTF-8. A missing or empty upstream field is nil (feed parsers cannot tell them apart). Including the feed ID makes the ID unique across feeds, so scripts use it directly as `guid` and in cache keys. Changing any of the four fields, or re-creating the feed, produces a new ID. `ctx.hash` uses the same framing and does distinguish nil from the empty string.
 
 ## 5. Script specification
 
@@ -91,7 +91,7 @@ A script is a Lua 5.5 file executed top to bottom as the entry point. Its only g
 | `content` | `<content:encoded>` | `<content>` |
 | `pub_date` | `<pubDate>` | `<published>`, else `<updated>` |
 
-- `id` is the fingerprint, unique within a feed. Items keep upstream order.
+- `id` is the item ID, unique across feeds. Items keep upstream order.
 - The configured feed `name` is always a string. Upstream text fields may be nil. `pub_date` is integer UTC milliseconds, nil when missing or unparsable.
 - A script without feeds gets an empty array.
 
@@ -122,7 +122,7 @@ Ordinary failures of external functions return `nil, err`.
 | `ctx.feeds()` | array | Feed data for the selected sources, fetched live on the first call (up to four feeds concurrently) and reused for the run. Fetch failures raise an error. If the decoded feed text exceeds the VM memory budget, the run fails with `feed data exceeds the memory limit` |
 | `ctx.log(...)` | nothing | Shown in trial runs; real runs keep the latest run's lines and show them on the script page |
 | `ctx.now()` | integer | Current UTC milliseconds (injected clock) |
-| `ctx.hash(...)` | string | Lowercase hex SHA-256; arguments are strings or nil, framed like the fingerprint |
+| `ctx.hash(...)` | string | Lowercase hex SHA-256; arguments are strings or nil, framed like the item ID |
 | `ctx.cache(key, fn)` | value | See below |
 | `ctx.fetch(url, opts?)` | `{status, headers, body, url}` | Direct requests. Options are `method`, `headers`, `body`, and `timeout`. `url` is the final URL |
 | `ctx.browserless.unblock(url, opts?)` | string | Rendered HTML, or `nil, err` on ordinary failure. Options are `timeout` (1–3600 seconds, default 30, bounded by the run deadline) and `proxy` (`"residential"` or `"datacenter"`, with no proxy when omitted) |
@@ -132,7 +132,7 @@ Ordinary failures of external functions return `nil, err`.
 
 **`ctx.cache(key, fn)`**
 
-- Per-script store; `key` is a non-empty string (usually built with `ctx.hash`).
+- Per-script store; `key` is a non-empty string (usually `item.id` with a purpose prefix, or `ctx.hash` over long or arbitrary strings).
 - A stored key returns its value without calling `fn`, including when the value is `false`. A hit raises a Lua error before loading the value if its stored size exceeds the current memory limit.
 - On a miss, `fn` runs: an error propagates and nothing is stored; `nil` is returned and not stored; an eligible value is stored immediately and returned.
 - Storable values: strings (valid UTF-8), booleans, finite numbers (integers preserved exactly), and tables of these that are either dense arrays or string-keyed maps, without cycles. Anything else raises an error. A returned value equals what a later hit returns.
