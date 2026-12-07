@@ -1,0 +1,395 @@
+//go:build calibrate && unix
+
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/sandbox"
+)
+
+const calibrationMiB = 1 << 20
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "worker-calibrate" {
+		_, stop := sampleCalibrationMemory()
+		code := Main()
+		fmt.Fprintf(os.Stderr, "peak_go_bytes=%d\n", stop())
+		os.Exit(code)
+	}
+
+	if len(os.Args) == 3 && os.Args[1] == "parent-calibrate" {
+		os.Exit(calibrateParent(os.Args[2]))
+	}
+
+	os.Exit(m.Run())
+}
+
+func sampleCalibrationMemory() (uint64, func() uint64) {
+	baseline := memoryInUse()
+	stop := make(chan struct{})
+	result := make(chan uint64, 1)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	go func() {
+		defer ticker.Stop()
+		peak := baseline
+		for {
+			select {
+			case <-ticker.C:
+				peak = max(peak, memoryInUse())
+			case <-stop:
+				result <- max(peak, memoryInUse())
+
+				return
+			}
+		}
+	}()
+
+	return baseline, func() uint64 {
+		close(stop)
+
+		return <-result
+	}
+}
+
+type calibrationSpawner struct {
+	ExecSpawner
+	process Process
+}
+
+func (s *calibrationSpawner) Spawn() (Process, error) {
+	process, err := s.ExecSpawner.Spawn()
+	s.process = process
+
+	return process, err
+}
+
+type calibrationWorkload struct {
+	name, code    string
+	vmMiB         uint64
+	measureParent bool
+}
+
+type calibrationSample struct {
+	Outcome             string
+	RSS, GoPeak, Parent uint64
+}
+
+func TestCalibrate(t *testing.T) {
+	server := calibrationServer()
+	defer server.Close()
+	feeds := make([]model.Feed, 8)
+	for i := range feeds {
+		id := fmt.Sprintf("feed-%d", i+1)
+		feeds[i] = model.Feed{ID: id, Name: id, URL: server.URL + "/feeds/" + id, MaxItems: 200}
+	}
+
+	fetchHTML := fmt.Sprintf(`local page = assert(ctx.fetch(%q))
+		assert(page.status == 200)
+		local html = page.body
+	`, server.URL+"/article")
+	extract := fetchHTML + `assert(ctx.extract(html, page.url)); return {}`
+	xpath := fetchHTML + `
+		local links = assert(ctx.html.xpath(html, "//a/@href"))
+		local paragraphs = assert(ctx.html.xpath(html, "//p"))
+		assert(#links > 0 and #paragraphs > 0)
+		return {}
+	`
+	bigFetch := fmt.Sprintf(`
+		local page = assert(ctx.fetch(%q))
+		assert(page.status == 200 and #page.body == 5 * 1024 * 1024)
+		local body, t = page.body, {}
+		for i = 1, 4 do t[i] = body .. i end
+		assert(#t == 4)
+		return {}
+	`, server.URL+"/body")
+	workloads := []calibrationWorkload{
+		{name: "empty", code: `return {}`, vmMiB: 128},
+		{name: "extract 5 MiB", code: extract, vmMiB: 128},
+		{name: "xpath 5 MiB", code: xpath, vmMiB: 128},
+		{name: "feeds", code: calibrationFeeds, vmMiB: 128},
+		{name: "big fetch", code: bigFetch, vmMiB: 128},
+		{name: "large result", code: calibrationLargeResult, vmMiB: 128, measureParent: true},
+		{name: "extract 5 MiB", code: extract, vmMiB: 16},
+		{name: "large result", code: calibrationLargeResult, vmMiB: 16, measureParent: true},
+		{name: "extract 5 MiB", code: extract, vmMiB: 512},
+		{name: "large result", code: calibrationLargeResult, vmMiB: 512, measureParent: true},
+	}
+
+	t.Logf("%-22s %6s %51s %10s %10s %10s %10s", "Workload", "VM MiB", "Outcome", "RSS MiB", "Go MiB", "Kill MiB", "Parent MiB")
+	for _, workload := range workloads {
+		var samples [3]calibrationSample
+		for i := range samples {
+			if workload.measureParent {
+				samples[i] = runParentCalibration(t, workload.vmMiB)
+			} else {
+				samples[i] = measureCalibration(t, workload, feeds)
+			}
+		}
+
+		logCalibration(t, workload, samples)
+	}
+
+	var concurrent [2][3]calibrationSample
+	for pair := range concurrent[0] {
+		start := make(chan struct{})
+		var done [2]chan calibrationSample
+		for i := range done {
+			done[i] = make(chan calibrationSample, 1)
+			go func() {
+				<-start
+				done[i] <- measureCalibration(t, workloads[1], feeds)
+			}()
+		}
+
+		close(start)
+		for i := range done {
+			concurrent[i][pair] = <-done[i]
+		}
+	}
+
+	for i, samples := range concurrent {
+		workload := workloads[1]
+		workload.name = fmt.Sprintf("concurrent extract %d", i+1)
+		logCalibration(t, workload, samples)
+	}
+}
+
+func calibrateParent(vm string) int {
+	vmMiB, err := strconv.ParseUint(vm, 10, 64)
+	if err == nil {
+		workload := calibrationWorkload{name: "large result", code: calibrationLargeResult, vmMiB: vmMiB, measureParent: true}
+		var sample calibrationSample
+		sample, err = runCalibration(context.Background(), workload, nil)
+		if err == nil {
+			err = json.NewEncoder(os.Stdout).Encode(sample)
+		}
+	}
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+
+		return 1
+	}
+
+	return 0
+}
+
+func runParentCalibration(t *testing.T, vmMiB uint64) calibrationSample {
+	t.Helper()
+	// Linux can include the spawning process's memory in the worker's RSS high-water mark.
+	// Decode each large result in a fresh parent so it cannot skew subsequent workers.
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), executable, "parent-calibrate", strconv.FormatUint(vmMiB, 10))
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("calibrate parent at %d MiB: %v", vmMiB, err)
+	}
+
+	var sample calibrationSample
+	if err := json.Unmarshal(output, &sample); err != nil {
+		t.Fatal(err)
+	}
+
+	return sample
+}
+
+func measureCalibration(t *testing.T, workload calibrationWorkload, feeds []model.Feed) calibrationSample {
+	t.Helper()
+	sample, err := runCalibration(t.Context(), workload, feeds)
+	if err != nil {
+		t.Errorf("%s: %v", workload.name, err)
+	}
+
+	return sample
+}
+
+func runCalibration(ctx context.Context, workload calibrationWorkload, feeds []model.Feed) (calibrationSample, error) {
+	limits := sandbox.DefaultLimits
+	limits.Memory = workload.vmMiB * calibrationMiB
+	start := Start{Code: workload.code, Limits: limits, AllowPrivate: true}
+	if workload.name == "feeds" {
+		start.Feeds = feeds
+	}
+
+	spawner := &calibrationSpawner{ExecSpawner: ExecSpawner{Args: []string{"worker-calibrate"}}}
+	client := Client{Spawner: spawner}
+	var baseline uint64
+	var stop func() uint64
+	if workload.measureParent {
+		debug.FreeOSMemory()
+		baseline, stop = sampleCalibrationMemory()
+	}
+
+	res := client.Run(ctx, nil, start)
+	sample := calibrationSample{Outcome: "ok"}
+	if stop != nil {
+		sample.Parent = stop() - baseline
+		runtime.KeepAlive(res.Value)
+	}
+
+	if res.Err != nil {
+		sample.Outcome = res.Err.Error()
+	}
+
+	if spawner.process == nil {
+		return sample, fmt.Errorf("failed to spawn worker: %w", res.Err)
+	}
+
+	state := spawner.process.(*execProcess).cmd.ProcessState
+	sample.RSS = uint64(state.SysUsage().(*syscall.Rusage).Maxrss)
+	if runtime.GOOS == "linux" {
+		sample.RSS *= 1024
+	}
+
+	diagnostics := spawner.process.Diagnostics()
+	if state.ExitCode() == ExitMemory {
+		sample.Outcome += " (watchdog kill)"
+	} else {
+		for line := range strings.Lines(diagnostics) {
+			if value, ok := strings.CutPrefix(line, "peak_go_bytes="); ok {
+				sample.GoPeak, _ = strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+			}
+		}
+
+		if sample.GoPeak == 0 {
+			return sample, fmt.Errorf("missing worker memory sample (exit %d): %q", state.ExitCode(), diagnostics)
+		}
+	}
+
+	return sample, nil
+}
+
+func logCalibration(t *testing.T, workload calibrationWorkload, samples [3]calibrationSample) {
+	t.Helper()
+	var rss, goPeak, parent uint64
+	var outcomes []string
+	counts := make(map[string]int)
+	for _, sample := range samples {
+		rss = max(rss, sample.RSS)
+		goPeak = max(goPeak, sample.GoPeak)
+		parent = max(parent, sample.Parent)
+		if counts[sample.Outcome] == 0 {
+			outcomes = append(outcomes, sample.Outcome)
+		}
+
+		counts[sample.Outcome]++
+	}
+
+	for i, outcome := range outcomes {
+		outcomes[i] = fmt.Sprintf("%s [%d/3]", outcome, counts[outcome])
+	}
+
+	_, kill := memoryThresholds(workload.vmMiB * calibrationMiB)
+	goMiB, parentMiB := "-", "-"
+	if goPeak > 0 {
+		goMiB = fmt.Sprintf("%.2f", float64(goPeak)/calibrationMiB)
+	}
+
+	if workload.measureParent {
+		parentMiB = fmt.Sprintf("%.2f", float64(parent)/calibrationMiB)
+	}
+
+	t.Logf("%-22s %6d %51s %10.2f %10s %10.2f %10s", workload.name, workload.vmMiB,
+		strings.Join(outcomes, "; "), float64(rss)/calibrationMiB, goMiB, float64(kill)/calibrationMiB, parentMiB)
+}
+
+func calibrationServer() *httptest.Server {
+	html := calibrationHTML()
+	rss := calibrationRSS()
+	body := strings.Repeat("x", 5*calibrationMiB)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/article", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, html)
+	})
+	mux.HandleFunc("/feeds/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
+		_, _ = io.WriteString(w, rss)
+	})
+	mux.HandleFunc("/body", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = io.WriteString(w, body)
+	})
+
+	return httptest.NewServer(mux)
+}
+
+func calibrationHTML() string {
+	const prefix = `<!doctype html><html lang="en"><head><title>Restoring the riverfront</title></head><body><main><article><h1>Restoring the riverfront</h1>`
+	const suffix = `</article></main></body></html>`
+	const section = `<div class="section"><div class="prose">
+		<p>The riverfront restoration team recorded rising water levels after the winter rains. Surveyors returned in spring to compare erosion around the trail and check how the new planting beds were holding up.</p>
+		<p>Residents reviewed the <a href="/reports/%06d">field report</a> at a public meeting. They asked the city to keep the trail open during repairs and to publish water quality results throughout the summer.</p>
+		<p>The next phase will add shade trees along the paths and rebuild parts of the riverbank where storms stripped away soil. Volunteers will collect photographs at the same sites each month.</p>
+	</div></div>`
+	var html strings.Builder
+	html.Grow(5 * calibrationMiB)
+	html.WriteString(prefix)
+	for i := 1; html.Len()+len(section)+len(suffix) <= 5*calibrationMiB; i++ {
+		fmt.Fprintf(&html, section, i)
+	}
+
+	html.WriteString(suffix)
+
+	return html.String()
+}
+
+func calibrationRSS() string {
+	const items = 200
+	var rss strings.Builder
+	rss.Grow(4 * calibrationMiB)
+	rss.WriteString(`<?xml version="1.0"?><rss version="2.0"><channel><title>River news</title><link>https://example.test/</link><description>Local reporting</description>`)
+	for i := 1; i <= items; i++ {
+		fmt.Fprintf(&rss, `<item><guid isPermaLink="false">%d</guid><title>River report %d</title><description>`, i, i)
+		const paragraph = "Surveyors collected water samples along the restored riverbank and compared their readings with the previous month's report. "
+		for range (4*calibrationMiB/items - 100) / len(paragraph) {
+			rss.WriteString(paragraph)
+		}
+
+		rss.WriteString(`</description></item>`)
+	}
+
+	rss.WriteString(`</channel></rss>`)
+
+	return rss.String()
+}
+
+const calibrationFeeds = `
+	local feeds = ctx.feeds()
+	assert(#feeds == 8)
+	for _, feed in ipairs(feeds) do assert(#feed.items == 200) end
+	return {}
+`
+
+const calibrationLargeResult = `
+	local items = {}
+	local description = string.rep("a", 30 * 1024 - 5)
+	for i = 1, 2000 do
+		items[i] = {
+			guid = tostring(i), title = "River report " .. i, link = "https://example.test/report/" .. i,
+			description = description .. string.format("%05d", i), pubDate = 0,
+		}
+	end
+	return {title = "River reports", link = "https://example.test/", description = "Local reporting", items = items}
+`

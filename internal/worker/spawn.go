@@ -11,16 +11,24 @@ import (
 )
 
 // ExecSpawner starts a worker using the current executable.
-type ExecSpawner struct{}
+type ExecSpawner struct {
+	// Args are the worker arguments; nil means ["worker"]. Native process tests use other values.
+	Args []string
+}
 
 // Spawn starts the worker with only the environment required by the operating system.
-func (ExecSpawner) Spawn() (Process, error) {
+func (s ExecSpawner) Spawn() (Process, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
 
-	cmd := exec.Command(executable, "worker") // #nosec G204 -- Run our own executable with a fixed argument.
+	args := s.Args
+	if args == nil {
+		args = []string{"worker"}
+	}
+
+	cmd := exec.Command(executable, args...) // #nosec G204 -- Run our own executable with arguments set by code.
 	cmd.Env = []string{}
 	if runtime.GOOS == "windows" {
 		cmd.Env = append(cmd.Env, "SYSTEMROOT="+os.Getenv("SYSTEMROOT"))
