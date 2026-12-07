@@ -107,14 +107,14 @@ test('wraps fetch rejection as a network ApiError', async () => {
   });
 });
 
-test('rethrows the fetch error when its signal is aborted', async () => {
+test('preserves the signal reason when a fetch is cancelled', async () => {
   const controller = new AbortController();
   const error = new DOMException('Cancelled', 'AbortError');
   const fetchMock = stubFetch().mockImplementation(async (_path, init) => {
     expect(init?.signal).toBe(controller.signal);
     expect(init?.signal?.aborted).toBe(false);
-    controller.abort();
-    throw error;
+    controller.abort(error);
+    throw new TypeError('Fetch interrupted');
   });
 
   await expect(

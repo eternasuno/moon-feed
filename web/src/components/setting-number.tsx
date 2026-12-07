@@ -17,13 +17,20 @@ export const SettingNumber = (
     hint?: string;
   }
 ) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const range = () => {
+    const min = props.min.toLocaleString(locale());
+    const max = props.max?.toLocaleString(locale());
+
+    return max === undefined ? `≥ ${min}` : `${min}–${max}`;
+  };
 
   return (
     <NumberField
       name={props.name}
       label={t(`settings.${props.name}`)}
       unit={t(`settings.unit.${props.unit}`)}
+      range={range()}
       hint={props.hint}
       value={props.settings[props.name]}
       min={props.min}

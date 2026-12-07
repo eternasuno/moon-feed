@@ -1,112 +1,63 @@
-import { createMemo, For, type ParentProps, Show } from 'solid-js';
+import { createUniqueId, For, Show } from 'solid-js';
 import type { Feed, ScriptDetail, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { ErrorAlert } from '../feedback';
-import { fieldError, OverridableNumberField, TextField } from '../form-fields';
+import {
+  LimitField,
+  SettingsError,
+  type SettingsField,
+  settingsField,
+} from './settings-fields';
 
-export const ScriptSettings = (
-  props: ParentProps<{
-    script: ScriptDetail | null;
-    feeds: Array<Feed>;
-    defaults: Settings;
-    error: unknown;
-    saving: boolean;
-  }>
-) => {
-  const { t } = useI18n();
-
-  return (
-    <fieldset
-      disabled={props.saving}
-      class="fieldset grid gap-3 rounded-box border border-base-300 bg-base-100 p-4 sm:grid-cols-2"
-    >
-      <legend class="fieldset-legend">{t('script.settings')}</legend>
-      <TextField
-        name="name"
-        label={t('script.name')}
-        value={props.script?.name ?? ''}
-        error={fieldError(props.error, 'name')}
-        required
-      />
-      <ScriptScheduleFields
-        script={props.script}
-        defaults={props.defaults}
-        error={props.error}
-      />
-      <ScriptLimitFields
-        script={props.script}
-        defaults={props.defaults}
-        error={props.error}
-      />
-      <FeedSelection
-        feeds={props.feeds}
-        selected={props.script?.feed_ids ?? []}
-        error={fieldError(props.error, 'feed_ids')}
-      />
-      {props.children}
-    </fieldset>
-  );
-};
-
-type LimitProps = {
-  script: ScriptDetail | null;
+type SettingsProps = {
+  initial: ScriptDetail | null;
+  feeds: Array<Feed>;
   defaults: Settings;
   error: unknown;
 };
 
-const ScriptScheduleFields = (props: LimitProps) => {
-  const { t } = useI18n();
-
-  return (
-    <OverridableNumberField
-      name="interval_min"
-      label={t('script.interval')}
-      value={props.script?.interval_min ?? null}
-      global={props.defaults.default_interval_min}
-      unit={t('settings.unit.minutes')}
-      min={15}
-      max={525600}
-      error={fieldError(props.error, 'interval_min')}
+export const ScriptSettings = (props: SettingsProps) => (
+  <div class="grid w-full max-w-4xl gap-6">
+    <ScriptName
+      initial={props.initial?.name ?? ''}
+      error={settingsField(props.error) === 'name' ? props.error : null}
     />
-  );
-};
+    <FeedSelection
+      feeds={props.feeds}
+      selected={props.initial?.feed_ids ?? []}
+      error={settingsField(props.error) === 'feed_ids' ? props.error : null}
+    />
+    <RunLimits
+      initial={props.initial}
+      defaults={props.defaults}
+      error={props.error}
+    />
+  </div>
+);
 
-const ScriptLimitFields = (props: LimitProps) => {
+const ScriptName = (props: { initial: string; error: unknown }) => {
   const { t } = useI18n();
+  const id = createUniqueId();
 
   return (
-    <>
-      <OverridableNumberField
-        name="timeout_sec"
-        label={t('script.timeout')}
-        value={props.script?.timeout_sec ?? null}
-        global={props.defaults.default_timeout_sec}
-        unit={t('settings.unit.seconds')}
-        min={30}
-        max={3600}
-        error={fieldError(props.error, 'timeout_sec')}
+    <div class="grid gap-2">
+      <label for={id} class="text-sm font-semibold">
+        {t('script.name')}
+      </label>
+      <input
+        id={id}
+        name="name"
+        class={[
+          'input w-full max-w-lg',
+          { 'input-error': Boolean(props.error) },
+        ]}
+        defaultValue={props.initial}
+        pattern={'.*\\S.*'}
+        required
+        aria-invalid={props.error ? 'true' : undefined}
+        aria-describedby={props.error ? `${id}-error` : undefined}
       />
-      <OverridableNumberField
-        name="memory_mib"
-        label={t('script.memory')}
-        value={props.script?.memory_mib ?? null}
-        global={props.defaults.default_memory_mib}
-        unit={t('settings.unit.mib')}
-        min={16}
-        max={1024}
-        error={fieldError(props.error, 'memory_mib')}
-      />
-      <OverridableNumberField
-        name="cache_mib"
-        label={t('script.cache')}
-        value={props.script?.cache_mib ?? null}
-        global={props.defaults.default_cache_mib}
-        unit={t('settings.unit.mib')}
-        min={1}
-        max={1024}
-        error={fieldError(props.error, 'cache_mib')}
-      />
-    </>
+      <SettingsError id={`${id}-error`} error={props.error} />
+    </div>
   );
 };
 
@@ -116,34 +67,117 @@ const FeedSelection = (props: {
   error: unknown;
 }) => {
   const { t } = useI18n();
-  const selected = createMemo(() => new Set(props.selected), {
-    name: 'saved feed selection',
-  });
+  const id = createUniqueId();
 
   return (
-    <fieldset class="fieldset min-w-0 sm:col-span-2">
-      <legend class="fieldset-legend">{t('script.selection')}</legend>
-      <Show when={props.feeds.length} fallback={<p>{t('feeds.empty')}</p>}>
-        <div class="grid max-h-44 gap-2 overflow-y-auto p-1 sm:grid-cols-2">
+    <fieldset
+      aria-describedby={props.error ? id : undefined}
+      class="grid gap-2"
+    >
+      <legend class="mb-2 text-sm font-semibold">
+        {t('script.selection')}
+      </legend>
+      <Show
+        when={props.feeds.length}
+        fallback={
+          <p
+            class="text-sm text-base-content/70"
+            tabindex={-1}
+            data-field="feed_ids"
+          >
+            {t('script.noFeeds')}
+          </p>
+        }
+      >
+        <div class="grid gap-2 sm:grid-cols-2">
           <For each={props.feeds}>
             {(feed) => (
-              <label class="flex items-start gap-2 wrap-anywhere">
+              <label class="flex cursor-pointer items-start gap-3 rounded-box border border-base-300 p-3 text-sm">
                 <input
                   type="checkbox"
-                  class="checkbox checkbox-sm"
                   name="feed_ids"
                   value={feed.id}
-                  defaultChecked={selected().has(feed.id)}
+                  class="checkbox checkbox-primary checkbox-sm shrink-0"
+                  defaultChecked={props.selected.includes(feed.id)}
+                  aria-invalid={props.error ? 'true' : undefined}
+                  aria-describedby={props.error ? id : undefined}
                 />
-                {feed.name}
+                <span class="min-w-0 wrap-anywhere">{feed.name}</span>
               </label>
             )}
           </For>
         </div>
       </Show>
-      <Show when={props.error}>
-        {(error) => <ErrorAlert error={error()} />}
-      </Show>
+      <SettingsError id={id} error={props.error} />
     </fieldset>
+  );
+};
+
+const RunLimits = (
+  props: Pick<SettingsProps, 'initial' | 'defaults' | 'error'>
+) => {
+  const { t } = useI18n();
+  const errorFor = (field: SettingsField) =>
+    settingsField(props.error) === field ? props.error : null;
+
+  return (
+    <section class="grid gap-3">
+      <h2 class="text-sm font-semibold">{t('script.limits')}</h2>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <LimitField
+          name="interval_min"
+          label={t('script.interval')}
+          value={props.initial?.interval_min ?? null}
+          global={props.defaults.default_interval_min}
+          unit={t('settings.unit.minutes')}
+          min={15}
+          max={525600}
+          error={errorFor('interval_min')}
+        />
+        <LimitField
+          name="timeout_sec"
+          label={t('script.timeout')}
+          value={props.initial?.timeout_sec ?? null}
+          global={props.defaults.default_timeout_sec}
+          unit={t('settings.unit.seconds')}
+          min={30}
+          max={3600}
+          error={errorFor('timeout_sec')}
+        />
+        <StorageLimits {...props} />
+      </div>
+    </section>
+  );
+};
+
+const StorageLimits = (
+  props: Pick<SettingsProps, 'initial' | 'defaults' | 'error'>
+) => {
+  const { t } = useI18n();
+  const field = () => settingsField(props.error);
+
+  return (
+    <>
+      <LimitField
+        name="memory_mib"
+        label={t('script.memory')}
+        value={props.initial?.memory_mib ?? null}
+        global={props.defaults.default_memory_mib}
+        unit={t('settings.unit.mib')}
+        min={16}
+        max={1024}
+        error={field() === 'memory_mib' ? props.error : null}
+      />
+      <LimitField
+        name="cache_mib"
+        label={t('script.cache')}
+        value={props.initial?.cache_mib ?? null}
+        global={props.defaults.default_cache_mib}
+        unit={t('settings.unit.mib')}
+        min={1}
+        max={1024}
+        error={field() === 'cache_mib' ? props.error : null}
+      />
+    </>
   );
 };

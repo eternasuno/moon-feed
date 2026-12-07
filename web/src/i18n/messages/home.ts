@@ -1,6 +1,9 @@
 export const zh = {
   'home.stats': '运行统计',
   'home.total': '脚本总数',
+  'home.feeds': '订阅源',
+  'home.failedOnly': '仅显示失败的脚本',
+  'home.clearFilter': '清除筛选',
   'home.succeeded': '上次运行成功',
   'home.failed': '上次运行失败',
   'home.running': '正在运行',
@@ -26,6 +29,9 @@ export const zh = {
 export const en = {
   'home.stats': 'Run statistics',
   'home.total': 'Total scripts',
+  'home.feeds': 'Feeds',
+  'home.failedOnly': 'Show failed scripts only',
+  'home.clearFilter': 'Clear filter',
   'home.succeeded': 'Succeeded last run',
   'home.failed': 'Failed last run',
   'home.running': 'Running now',

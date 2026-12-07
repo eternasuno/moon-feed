@@ -47,10 +47,11 @@ test('Add a feed — unreachable URL', async ({ page }) => {
   await expect(urlField).toHaveValue(url);
   await editor.getByRole('button', { name: '取消' }).click();
   await page.reload();
-  const list = page.getByRole('list', { name: '订阅源', exact: true });
-  const empty = page.getByRole('heading', { name: '还没有订阅源' });
+  const list = page.getByRole('list', { name: '全部订阅源', exact: true });
+  const empty = page.getByText('还没有订阅源', { exact: true });
   await expect(list.or(empty)).toBeVisible();
   await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
+  await expect(list.getByText(url, { exact: true })).toHaveCount(0);
 });
 
 test('Delete a feed selected by scripts', async ({ page, request }) => {
@@ -70,13 +71,21 @@ test('Delete a feed selected by scripts', async ({ page, request }) => {
   }
 
   await page.goto('/feeds');
-  const title = `删除「${name}」`;
-  await page.getByRole('button', { name: title }).click();
-  const dialog = page.getByRole('dialog', { name: title });
-  const listedScripts = dialog.getByRole('listitem');
+  await page
+    .getByRole('button', { name: `删除「${name}」`, exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: `删除“${name}”？`,
+    exact: true,
+  });
+  const listedScripts = dialog
+    .getByRole('list', { name: '使用此订阅源的脚本', exact: true })
+    .getByRole('listitem');
   await expect(listedScripts).toHaveCount(scripts.length);
   for (const script of scripts) {
-    await expect(listedScripts.filter({ hasText: script })).toBeVisible();
+    await expect(
+      listedScripts.getByRole('link', { name: script, exact: true })
+    ).toBeVisible();
   }
 
   await expect(dialog).toContainText(

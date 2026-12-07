@@ -1,45 +1,54 @@
 import { useNavigate } from '@solidjs/router';
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { createSignal, onCleanup } from 'solid-js';
 import { remove } from '../../api/scripts';
 import type { ScriptDetail } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { ConfirmDialog } from '../confirm-dialog';
 import { useToast } from '../toast';
 
-export const DeleteScript = (props: {
+type DeleteProps = {
   script: ScriptDetail;
+  disabled: boolean;
   onDeleted: () => void;
-}) => {
+};
+
+export const DeleteScript = (props: DeleteProps) => {
   const { t } = useI18n();
-  const [open, setOpen] = createSignal(false, { name: 'script delete dialog' });
+  const [open, setOpen] = createSignal(false, {
+    name: 'delete script dialog open',
+  });
+  const deletion = useDeleteScript(props);
 
   return (
-    <>
+    <section class="flex flex-wrap items-center justify-between gap-3 rounded-box border border-error/40 p-4">
+      <h2 class="text-sm font-semibold">{t('script.danger')}</h2>
       <button
         type="button"
-        class="btn btn-error btn-outline justify-self-start"
-        onClick={() => setOpen(true)}
+        class="btn btn-error btn-outline btn-sm"
+        aria-haspopup="dialog"
+        disabled={props.disabled}
+        onClick={() => {
+          deletion.clearError();
+          setOpen(true);
+        }}
       >
         {t('script.delete')}
       </button>
-      <Show when={open()}>
-        <DeleteScriptDialog
-          script={props.script}
-          onDeleted={props.onDeleted}
-          onClose={() => setOpen(false)}
-        />
-      </Show>
-    </>
+      <ConfirmDialog
+        open={open()}
+        title={t('script.deleteTitle', { name: props.script.name })}
+        message={t('script.deleteNote')}
+        confirmLabel={t('script.delete')}
+        pending={deletion.pending()}
+        error={deletion.error()}
+        onClose={() => setOpen(false)}
+        onConfirm={() => void deletion.confirm()}
+      />
+    </section>
   );
 };
 
-type DialogProps = {
-  script: ScriptDetail;
-  onDeleted: () => void;
-  onClose: () => void;
-};
-
-const useDeleteScript = (props: DialogProps) => {
+const useDeleteScript = (props: DeleteProps) => {
   const { t } = useI18n();
   const toast = useToast();
   const navigate = useNavigate();
@@ -47,20 +56,19 @@ const useDeleteScript = (props: DialogProps) => {
     name: 'deleting script',
   });
   const [error, setError] = createSignal<unknown>(null, {
-    name: 'delete script error',
+    name: 'script deletion error',
   });
   const controller = new AbortController();
+  const { signal } = controller;
   onCleanup(() => controller.abort());
   const confirm = async () => {
     if (pending()) return;
 
-    const { signal } = controller;
     setPending(true);
     setError(null);
     try {
       await remove(props.script.id, signal);
-      if (signal.aborted) return;
-
+      signal.throwIfAborted();
       props.onDeleted();
       toast.show(t('script.deleted'));
       navigate('/', { replace: true });
@@ -71,23 +79,5 @@ const useDeleteScript = (props: DialogProps) => {
     }
   };
 
-  return { pending, error, confirm };
-};
-
-const DeleteScriptDialog = (props: DialogProps) => {
-  const { t } = useI18n();
-  const deletion = useDeleteScript(props);
-
-  return (
-    <ConfirmDialog
-      open
-      title={t('script.deleteTitle', { name: props.script.name })}
-      message={t('script.deleteNote')}
-      confirmLabel={t('script.delete')}
-      pending={deletion.pending()}
-      error={deletion.error()}
-      onConfirm={() => void deletion.confirm()}
-      onClose={props.onClose}
-    />
-  );
+  return { pending, error, clearError: () => setError(null), confirm };
 };

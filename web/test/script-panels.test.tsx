@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { getSettings } from '../src/api/client';
 import * as scripts from '../src/api/scripts';
-import { makeRun, makeScriptDetail } from './fixtures';
+import { makeRun, makeScriptDetail, makeSettings } from './fixtures';
 import { renderApp } from './render';
 
 const detail = makeScriptDetail();
@@ -15,16 +16,30 @@ beforeEach(() => {
   }));
 });
 
+const expectInheritedLimit = (label: string, value: number) => {
+  const input = screen.getByRole('spinbutton', { name: label });
+  expect(input).toBeVisible();
+  expect(input).toBeDisabled();
+  expect(input).toHaveValue(value);
+};
+
 test('switches a script back to the global interval', async () => {
+  const globalInterval = 120;
+  vi.mocked(getSettings).mockResolvedValue({
+    ...makeSettings(),
+    default_interval_min: globalInterval,
+  });
   const { user } = renderApp(route);
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   const interval = await screen.findByRole('spinbutton', {
     name: 'Run interval',
   });
+  expect(interval).toBeEnabled();
   expect(interval).toHaveValue(detail.interval_min);
   await user.click(
-    screen.getByRole('checkbox', { name: 'Use the global setting (60 min)' })
+    screen.getByRole('switch', { name: 'Run interval Use global default' })
   );
-  expect(interval).not.toBeVisible();
+  expectInheritedLimit('Run interval', globalInterval);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText('Script saved.')).toBeVisible();
@@ -61,11 +76,21 @@ test('requires confirmation before deleting a script', async () => {
   localStorage.setItem(`moonfeed.draft.${detail.id}`, '-- unsaved Lua');
   const { user } = renderApp(route);
   await screen.findByText('Unsaved draft');
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   const button = screen.getByRole('button', { name: 'Delete script' });
   await user.click(button);
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', {
+    name: `Delete “${detail.name}”?`,
+  });
+  expect(dialog).toHaveTextContent(
+    'This script and its RSS output will be deleted.'
+  );
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(
+      screen.queryByRole('dialog', { name: `Delete “${detail.name}”?` })
+    ).not.toBeInTheDocument();
+  });
   expect(scripts.remove).not.toHaveBeenCalled();
 
   await user.click(button);
@@ -84,6 +109,7 @@ test('requires confirmation before deleting a script', async () => {
 test('pauses and resumes a script without replacing its unsaved settings', async () => {
   const { user } = renderApp(route);
   const pause = await screen.findByRole('button', { name: 'Pause script' });
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   const name = screen.getByRole('textbox', { name: 'Script name' });
   await user.type(name, ' draft');
   await user.click(pause);
@@ -129,40 +155,51 @@ test.each([
   {
     field: 'timeout_sec',
     label: 'Run timeout',
-    value: 600,
+    value: 720,
     unit: 's',
     override: 90,
   },
   {
     field: 'memory_mib',
     label: 'Memory limit',
-    value: 128,
+    value: 256,
     unit: 'MiB',
     override: 64,
   },
   {
     field: 'cache_mib',
     label: 'Cache limit',
-    value: 100,
+    value: 200,
     unit: 'MiB',
     override: 25,
   },
 ])(
   'can override and follow the global $label',
   async ({ field, label, value, unit, override }) => {
-    const { user } = renderApp(route);
-    const global = await screen.findByRole('checkbox', {
-      name: `Use the global setting (${value} ${unit})`,
+    vi.mocked(getSettings).mockResolvedValue({
+      ...makeSettings(),
+      [`default_${field}`]: value,
     });
+    const { user } = renderApp(route);
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+    const global = screen.getByRole('switch', {
+      name: `${label} Use global default`,
+    });
+    expect(global).toHaveAccessibleDescription(new RegExp(`${value} ${unit}`));
     expect(global).toBeChecked();
-    expect(
-      screen.queryByRole('spinbutton', { name: label })
-    ).not.toBeInTheDocument();
+    expectInheritedLimit(label, value);
     await user.click(global);
     const input = screen.getByRole('spinbutton', { name: label });
+    expect(input).toBeEnabled();
     expect(input).toHaveValue(value);
     await user.clear(input);
     await user.type(input, String(override));
+    await user.click(global);
+    expectInheritedLimit(label, value);
+    await user.click(global);
+    const customInput = screen.getByRole('spinbutton', { name: label });
+    expect(customInput).toBeEnabled();
+    expect(customInput).toHaveValue(override);
     const save = screen.getByRole('button', { name: 'Save' });
     await user.click(save);
 
@@ -174,7 +211,7 @@ test.each([
       expect.any(AbortSignal)
     );
     await user.click(global);
-    expect(input).not.toBeVisible();
+    expectInheritedLimit(label, value);
     await user.click(save);
     expect(scripts.update).toHaveBeenNthCalledWith(
       2,

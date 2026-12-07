@@ -123,8 +123,8 @@ export type Settings = {
   llm_api_key: string;
   llm_model: string;
   llm_timeout_sec: number;
-  /** Zero means unlimited. */
-  llm_daily_token_limit: number;
+  /** Zero means unlimited. Values above Number.MAX_SAFE_INTEGER use bigint. */
+  llm_daily_token_limit: number | bigint;
 };
 
 /** A null secret keeps the stored one; an empty string clears it. */
@@ -132,6 +132,6 @@ export type SettingsUpdate = Omit<
   Settings,
   'browserless_token' | 'llm_api_key'
 > & {
-  browserless_token: string | null;
-  llm_api_key: string | null;
+  browserless_token?: string | null;
+  llm_api_key?: string | null;
 };

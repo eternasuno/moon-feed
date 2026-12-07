@@ -35,7 +35,7 @@ export type Locale = keyof typeof messages;
 
 export type MessageKey = keyof typeof messages.zh;
 
-type Translate = (
+export type Translate = (
   key: MessageKey,
   params?: Record<string, string | number>
 ) => string;
@@ -79,22 +79,20 @@ const syncLocale = (locale: Locale) => {
 const isMessageKey = (key: string): key is MessageKey =>
   Object.hasOwn(messages.zh, key);
 
+const detailedErrorCodes = new Set(['validation', 'upstream', 'script']);
+
 export const translateError = (error: unknown, t: Translate): string => {
   if (!(error instanceof ApiError)) {
     return t('errors.internal');
   }
 
   const key = `errors.${error.code}`;
-  if (!isMessageKey(key)) {
+  if (key === 'errors.detail' || !isMessageKey(key)) {
     return error.message;
   }
 
   const message = t(key);
-  if (
-    error.code === 'validation' ||
-    error.code === 'upstream' ||
-    error.code === 'script'
-  ) {
+  if (detailedErrorCodes.has(error.code) && error.message) {
     return t('errors.detail', { message, detail: error.message });
   }
 
@@ -105,14 +103,24 @@ export const I18nProvider = (props: ParentProps) => {
   const [locale, setLocale] = createSignal(initialLocale(), { name: 'locale' });
   createEffect(locale, syncLocale, { name: 'document locale' });
 
-  const t: Translate = (key, params) =>
-    messages[locale()][key].replace(
+  const t: Translate = (key, params) => {
+    const language = locale();
+
+    return messages[language][key].replace(
       /\{(\w+)\}/g,
-      (placeholder, name: string) =>
-        params && Object.hasOwn(params, name)
-          ? String(params[name])
-          : placeholder
+      (placeholder, name: string) => {
+        if (!params || !Object.hasOwn(params, name)) {
+          return placeholder;
+        }
+
+        const value = params[name];
+
+        return typeof value === 'number'
+          ? value.toLocaleString(language)
+          : value;
+      }
     );
+  };
 
   const value = {
     t,

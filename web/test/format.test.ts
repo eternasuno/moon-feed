@@ -9,8 +9,9 @@ const hour = 60 * minute;
 const day = 24 * hour;
 
 test.each([
-  { offset: -59_000, expected: 'now' },
-  { offset: 59_000, expected: 'now' },
+  { offset: -59_000, expected: '59 seconds ago' },
+  { offset: 0, expected: 'now' },
+  { offset: 59_000, expected: 'in 59 seconds' },
   { offset: -2 * minute, expected: '2 minutes ago' },
   { offset: 3 * minute, expected: 'in 3 minutes' },
   { offset: -3 * hour, expected: '3 hours ago' },

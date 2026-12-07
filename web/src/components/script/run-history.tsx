@@ -1,25 +1,18 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { getRun, listRuns } from '../../api/scripts';
 import type { RunSummary } from '../../api/types';
-import { formatDateTime } from '../../format';
 import { useI18n } from '../../i18n';
 import { withAbort } from '../../resources';
 import { AsyncBoundary } from '../feedback';
+import { RelativeTime } from '../time';
 import { RunStatus } from './script-header';
 import { ScriptLogs } from './script-trial';
 
-export const RunHistory = (props: { scriptId: string }) => {
-  const { t } = useI18n();
-
-  return (
-    <section class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 p-4">
-      <h2 class="font-semibold">{t('script.history')}</h2>
-      <AsyncBoundary>
-        <RunList scriptId={props.scriptId} />
-      </AsyncBoundary>
-    </section>
-  );
-};
+export const RunHistory = (props: { scriptId: string }) => (
+  <AsyncBoundary>
+    <RunList scriptId={props.scriptId} />
+  </AsyncBoundary>
+);
 
 const RunList = (props: { scriptId: string }) => {
   const { t } = useI18n();
@@ -36,10 +29,13 @@ const RunList = (props: { scriptId: string }) => {
     <Show
       when={runs().length}
       fallback={
-        <p class="text-sm text-base-content/70">{t('script.noRuns')}</p>
+        <p class="py-4 text-sm text-base-content/70">{t('script.noRuns')}</p>
       }
     >
-      <ul class="grid gap-2" aria-label={t('script.history')}>
+      <ul
+        class="divide-y divide-base-300 rounded-box border border-base-300"
+        aria-label={t('script.history')}
+      >
         <For each={runs()}>
           {(run) => <RunRow scriptId={props.scriptId} run={run} />}
         </For>
@@ -49,34 +45,18 @@ const RunList = (props: { scriptId: string }) => {
 };
 
 const RunRow = (props: { scriptId: string; run: RunSummary }) => {
-  const { t, locale } = useI18n();
-  const [open, setOpen] = createSignal(false, { name: 'run logs open' });
-  const seconds = () =>
-    ((props.run.finished_at - props.run.started_at) / 1000).toLocaleString(
-      locale(),
-      { maximumFractionDigits: 1 }
-    );
+  const [open, setOpen] = createSignal(false, {
+    name: 'scheduled run logs open',
+  });
 
   return (
-    <li class="rounded-box border border-base-300">
+    <li>
       <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary class="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm">
-          <RunStatus status={props.run.status} />
-          <time datetime={new Date(props.run.started_at).toISOString()}>
-            {formatDateTime(props.run.started_at, locale())}
-          </time>
-          <span>{t('script.runDuration', { seconds: seconds() })}</span>
-          <Show when={props.run.item_count !== null}>
-            <span>
-              {t('script.runItems', { count: props.run.item_count ?? 0 })}
-            </span>
-          </Show>
-          <Show when={props.run.error}>
-            {(error) => <span class="wrap-anywhere text-error">{error()}</span>}
-          </Show>
+        <summary class="cursor-pointer px-4 py-3 text-sm">
+          <RunSnapshot run={props.run} />
         </summary>
         <Show when={open()}>
-          <div class="border-t border-base-300 p-3">
+          <div class="px-4 pb-4">
             <AsyncBoundary>
               <RunLogs scriptId={props.scriptId} runId={props.run.id} />
             </AsyncBoundary>
@@ -87,14 +67,48 @@ const RunRow = (props: { scriptId: string; run: RunSummary }) => {
   );
 };
 
+const RunSnapshot = (props: { run: RunSummary }) => {
+  const { t, locale } = useI18n();
+  const seconds = () =>
+    ((props.run.finished_at - props.run.started_at) / 1000).toLocaleString(
+      locale(),
+      { maximumFractionDigits: 2 }
+    );
+
+  return (
+    <>
+      <span class="ml-2 inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        <RunStatus status={props.run.status} />
+        <RelativeTime value={props.run.started_at} />
+        <span class="text-base-content/70">
+          {t('script.runDuration', { seconds: seconds() })}
+        </span>
+        <Show when={props.run.item_count != null}>
+          <span>
+            {t('script.runItems', {
+              count: (props.run.item_count ?? 0).toLocaleString(locale()),
+            })}
+          </span>
+        </Show>
+      </span>
+      <Show when={props.run.error}>
+        {(error) => (
+          <span class="mt-1 block text-error wrap-anywhere">{error()}</span>
+        )}
+      </Show>
+    </>
+  );
+};
+
 const RunLogs = (props: { scriptId: string; runId: string }) => {
   const run = createMemo(
     () => {
-      const { scriptId, runId } = props;
+      const scriptId = props.scriptId;
+      const runId = props.runId;
 
       return withAbort((signal) => getRun(scriptId, runId, signal));
     },
-    { name: 'run logs' }
+    { name: 'scheduled run logs' }
   );
 
   return <ScriptLogs label="script.runLogs" logs={run().logs} />;

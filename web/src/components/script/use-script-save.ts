@@ -4,64 +4,49 @@ import { create, update } from '../../api/scripts';
 import type { ScriptDetail, ScriptInput } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { useToast } from '../toast';
-import { highlightScriptError } from './code-mirror';
 import type { ScriptEditorSession } from './use-script-editor';
 
-const highlightSaveError = (
-  session: ScriptEditorSession,
-  code: string,
-  error: unknown
+export const useScriptSave = (
+  setSaved: (script: ScriptDetail) => void,
+  reportError: (code: string, error: unknown) => void
 ) => {
-  if (session.text() === code && error instanceof Error) {
-    highlightScriptError(session.view, error.message);
-  }
-};
-
-export const useScriptSave = (setSaved: (script: ScriptDetail) => void) => {
   const { t } = useI18n();
-  const navigate = useNavigate();
   const toast = useToast();
+  const navigate = useNavigate();
   const [saving, setSaving] = createSignal(false, { name: 'saving script' });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'save script error',
-  });
   const controller = new AbortController();
   const { signal } = controller;
   onCleanup(() => controller.abort());
-  const publish = (script: ScriptDetail, previousId: string | undefined) => {
-    setSaved(script);
-    toast.show(t('script.saved'));
-    if (!previousId) {
-      navigate(`/scripts/${encodeURIComponent(script.id)}`, { replace: true });
-    }
-  };
   const save = async (
     id: string | undefined,
     input: ScriptInput,
     session: ScriptEditorSession
   ) => {
     setSaving(true);
-    setError(null);
-    highlightScriptError(session.view, '');
+    reportError(input.code, null);
     try {
-      const script = id
-        ? await update(id, input, signal)
-        : await create(input, signal);
-      if (signal.aborted) return;
+      const script = await (id
+        ? update(id, input, signal)
+        : create(input, signal));
+      signal.throwIfAborted();
 
       session.commit(script.code, script.id);
-      publish(script, id);
+      setSaved(script);
+      toast.show(t('script.saved'));
+      if (!id) {
+        navigate(`/scripts/${encodeURIComponent(script.id)}`, {
+          replace: true,
+        });
+      }
     } catch (failure) {
-      if (signal.aborted) return;
-
-      setError(failure);
-      highlightSaveError(session, input.code, failure);
+      setSaving(false);
+      if (!signal.aborted) reportError(input.code, failure);
     } finally {
       setSaving(false);
     }
   };
 
-  return { saving, error, save };
+  return { saving, save };
 };
 
 export const useScriptStatus = (setSaved: (script: ScriptDetail) => void) => {
@@ -75,12 +60,15 @@ export const useScriptStatus = (setSaved: (script: ScriptDetail) => void) => {
   const { signal } = controller;
   onCleanup(() => controller.abort());
   const toggleStatus = async (script: ScriptDetail) => {
-    const status = script.status === 'active' ? 'paused' : 'active';
+    if (pending()) return;
+
     setPending(true);
     setError(null);
+    const status = script.status === 'active' ? 'paused' : 'active';
     try {
       const updated = await update(script.id, { status }, signal);
-      if (!signal.aborted) setSaved(updated);
+      signal.throwIfAborted();
+      setSaved(updated);
     } catch (failure) {
       if (!signal.aborted) setError(failure);
     } finally {

@@ -1,4 +1,4 @@
-const units: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
+const units: ReadonlyArray<readonly [Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 24 * 3600],
   ['month', 30 * 24 * 3600],
   ['day', 24 * 3600],
@@ -7,7 +7,7 @@ const units: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
 ];
 
 export const formatRelative = (value: number, now: number, locale: string) => {
-  const seconds = (value - now) / 1000;
+  const seconds = Math.trunc((value - now) / 1000);
   const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) {
@@ -15,7 +15,7 @@ export const formatRelative = (value: number, now: number, locale: string) => {
     }
   }
 
-  return format.format(0, 'second');
+  return format.format(seconds, 'second');
 };
 
 export const formatDateTime = (value: number, locale: string) =>
@@ -24,8 +24,10 @@ export const formatDateTime = (value: number, locale: string) =>
     timeStyle: 'short',
   }).format(value);
 
-export const safeHttpUrl = (value: string | undefined) => {
-  if (!value) return undefined;
+export const safeHttpUrl = (value: string | null | undefined) => {
+  if (!value) {
+    return undefined;
+  }
 
   try {
     const url = new URL(value);

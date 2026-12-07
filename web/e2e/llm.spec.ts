@@ -12,6 +12,7 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   page,
 }) => {
   await page.goto('/settings');
+  await page.getByRole('tab', { name: 'LLM', exact: true }).click();
   await page
     .getByRole('textbox', { name: '接口地址' })
     .fill(`${fixtureURL}/llm`);
@@ -31,6 +32,6 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   ).toBeVisible();
 
   await page.goto('/');
-  const usage = page.getByText('今日 LLM token').locator('..');
-  await expect(usage).toContainText('30 / 不限');
+  const usage = page.getByText('今日 LLM token', { exact: true }).locator('..');
+  await expect(usage.getByText('30 / 不限', { exact: true })).toBeVisible();
 });

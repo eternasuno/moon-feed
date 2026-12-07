@@ -1,17 +1,13 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { trial } from '../../api/scripts';
 import type { TrialRequest, TrialResult } from '../../api/types';
-import { formatDateTime, safeHttpUrl } from '../../format';
+import { safeHttpUrl } from '../../format';
 import { type MessageKey, useI18n } from '../../i18n';
 import { ErrorAlert } from '../feedback';
-
-type TrialItem = NonNullable<TrialResult['feed']>['items'][number];
-
-const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : '';
+import { RelativeTime } from '../time';
 
 export const useScriptTrial = (
-  reportError: (code: string, message: string) => void
+  reportError: (input: TrialRequest, error: unknown) => boolean
 ) => {
   const [pending, setPending] = createSignal(false, { name: 'trial pending' });
   const [result, setResult] = createSignal<TrialResult | null>(null, {
@@ -21,23 +17,23 @@ export const useScriptTrial = (
     name: 'trial request error',
   });
   const controller = new AbortController();
+  const { signal } = controller;
   onCleanup(() => controller.abort());
   const run = async (input: TrialRequest) => {
     setPending(true);
     setResult(null);
     setError(null);
-    reportError(input.code, '');
+    reportError(input, '');
     try {
-      const outcome = await trial(input, controller.signal);
-      if (controller.signal.aborted) return;
+      const outcome = await trial(input, signal);
+      signal.throwIfAborted();
 
       setResult(outcome);
-      reportError(input.code, outcome.error);
+      reportError(input, outcome.error);
     } catch (failure) {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
 
-      setError(failure);
-      reportError(input.code, errorMessage(failure));
+      if (!reportError(input, failure)) setError(failure);
     } finally {
       setPending(false);
     }
@@ -49,58 +45,79 @@ export const useScriptTrial = (
 export const TrialOutput = (props: {
   result: TrialResult | null;
   error: unknown;
-}) => (
-  <>
-    <Show when={props.error}>{(error) => <ErrorAlert error={error()} />}</Show>
-    <Show when={props.result}>
-      {(result) => <TrialSummary result={result()} />}
-    </Show>
-  </>
-);
-
-const TrialSummary = (props: { result: TrialResult }) => {
+}) => {
   const { t } = useI18n();
 
   return (
-    <section class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 p-4">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <Show when={props.error || props.result}>
+      <section class="grid min-w-0 gap-4 rounded-box border border-base-300 p-4 sm:p-5">
         <h2 class="font-semibold">{t('script.trialResult')}</h2>
-        <p class="text-sm text-base-content/70">
-          {t('script.elapsed', { ms: props.result.elapsed_ms })}
-        </p>
-      </div>
+        <Show when={props.error}>
+          {(error) => <ErrorAlert error={error()} />}
+        </Show>
+        <Show when={props.result}>
+          {(result) => <TrialResultDetails result={result()} />}
+        </Show>
+      </section>
+    </Show>
+  );
+};
+
+const TrialResultDetails = (props: { result: TrialResult }) => {
+  const { t, locale } = useI18n();
+
+  return (
+    <>
+      <p class="text-sm text-base-content/70" role="status">
+        {t('script.elapsed', {
+          ms: props.result.elapsed_ms.toLocaleString(locale()),
+        })}
+      </p>
       <Show when={props.result.error}>
-        <p
-          role="alert"
-          class="alert alert-error alert-soft whitespace-pre-wrap wrap-anywhere"
-        >
-          {props.result.error}
-        </p>
+        {(error) => (
+          <p
+            role="alert"
+            class="alert alert-error alert-soft whitespace-pre-wrap wrap-anywhere"
+          >
+            {error()}
+          </p>
+        )}
       </Show>
       <Show when={props.result.feed}>
         {(feed) => <TrialItems items={feed().items} />}
       </Show>
       <Show when={props.result.xml}>
-        <section class="grid min-w-0 gap-1">
-          <h3 class="font-medium">{t('script.xml')}</h3>
-          <pre class="max-h-72 overflow-auto rounded-box bg-base-200 p-3 text-sm">
-            {props.result.xml}
-          </pre>
-        </section>
+        {(xml) => (
+          <details class="rounded-box border border-base-300 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">
+              {t('script.xml')}
+            </summary>
+            <pre class="mt-3 max-h-80 overflow-auto rounded-field bg-base-200 p-3 text-xs">
+              {xml()}
+            </pre>
+          </details>
+        )}
       </Show>
       <ScriptLogs label="script.trialLogs" logs={props.result.logs} />
-    </section>
+    </>
   );
 };
+
+type TrialItem = NonNullable<TrialResult['feed']>['items'][number];
 
 const TrialItems = (props: { items: Array<TrialItem> }) => {
   const { t } = useI18n();
 
   return (
     <section class="grid gap-2">
-      <h3 class="font-medium">{t('script.items')}</h3>
-      <Show when={props.items.length} fallback={<p>{t('script.noItems')}</p>}>
-        <ul class="grid gap-2">
+      <h3 class="text-sm font-semibold">{t('script.items')}</h3>
+      <Show
+        when={props.items.length}
+        fallback={
+          <p class="text-sm text-base-content/70">{t('script.noItems')}</p>
+        }
+      >
+        <ul class="divide-y divide-base-300">
           <For each={props.items}>{(item) => <TrialItemRow item={item} />}</For>
         </ul>
       </Show>
@@ -108,42 +125,33 @@ const TrialItems = (props: { items: Array<TrialItem> }) => {
   );
 };
 
-const TrialItemRow = (props: { item: TrialItem }) => {
-  const { locale } = useI18n();
-
-  return (
-    <li class="grid min-w-0 gap-1 rounded-box border border-base-300 p-3 text-sm wrap-anywhere">
-      <h4 class="font-medium">{props.item.title}</h4>
-      <Show when={props.item.link}>
-        <Show
-          when={safeHttpUrl(props.item.link)}
-          fallback={<span>{props.item.link}</span>}
-        >
-          {(url) => (
-            <a
-              class="link link-primary"
-              href={url()}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {props.item.link}
-            </a>
-          )}
-        </Show>
+const TrialItemRow = (props: { item: TrialItem }) => (
+  <li class="grid min-w-0 gap-2 py-3 text-sm wrap-anywhere">
+    <h4 class="font-semibold">
+      <Show when={safeHttpUrl(props.item.link)} fallback={props.item.title}>
+        {(url) => (
+          <a
+            class="link link-primary"
+            href={url()}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {props.item.title}
+          </a>
+        )}
       </Show>
-      <time datetime={new Date(props.item.pub_date).toISOString()}>
-        {formatDateTime(props.item.pub_date, locale())}
-      </time>
-      <Show when={props.item.description}>
-        {/* /api/trial sanitizes descriptions with the RSS output policy. */}
-        <div
-          class="prose prose-sm max-h-96 max-w-none overflow-auto rounded-field bg-base-200 p-3 wrap-anywhere"
-          innerHTML={props.item.description}
-        />
-      </Show>
-    </li>
-  );
-};
+    </h4>
+    <div class="text-xs text-base-content/70">
+      <RelativeTime value={props.item.pub_date} />
+    </div>
+    <Show when={props.item.description}>
+      {(description) => (
+        // Trial descriptions are sanitized by the server using its RSS output policy.
+        <div class="prose prose-sm max-w-none" innerHTML={description()} />
+      )}
+    </Show>
+  </li>
+);
 
 export const ScriptLogs = (props: {
   label: MessageKey;
@@ -152,15 +160,15 @@ export const ScriptLogs = (props: {
   const { t } = useI18n();
 
   return (
-    <section class="grid min-w-0 gap-1">
-      <h3 class="font-medium">{t(props.label)}</h3>
+    <section class="grid min-w-0 gap-2">
+      <h3 class="text-sm font-semibold">{t(props.label)}</h3>
       <Show
         when={props.logs.length}
         fallback={
           <p class="text-sm text-base-content/70">{t('script.noLogs')}</p>
         }
       >
-        <pre class="max-h-56 overflow-auto rounded-box bg-base-200 p-3 text-sm whitespace-pre-wrap wrap-anywhere">
+        <pre class="max-h-80 overflow-auto rounded-box bg-base-200 p-3 text-xs whitespace-pre-wrap wrap-anywhere">
           {props.logs.join('\n')}
         </pre>
       </Show>

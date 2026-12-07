@@ -1,8 +1,7 @@
 import { Show } from 'solid-js';
 import type { RunSummary, ScriptDetail, ScriptSummary } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { CopyButton, ErrorAlert } from '../feedback';
-import { PageHeader } from '../page-header';
+import { CopyButton } from '../feedback';
 
 const statusClasses = {
   never: 'badge-neutral',
@@ -25,14 +24,13 @@ export const RunStatus = (props: {
 
 export const ScriptStatus = (props: { script: ScriptSummary }) => {
   const { t } = useI18n();
-  const outcome = () =>
-    props.script.state === 'running'
-      ? 'running'
-      : (props.script.last_run?.status ?? 'never');
+  const lastStatus = () => props.script.last_run?.status ?? 'never';
 
   return (
     <>
-      <RunStatus status={outcome()} />
+      <RunStatus
+        status={props.script.state === 'running' ? 'running' : lastStatus()}
+      />
       <Show when={props.script.status === 'paused'}>
         <span class="badge badge-soft badge-warning">
           {t('scripts.status.paused')}
@@ -42,46 +40,65 @@ export const ScriptStatus = (props: { script: ScriptSummary }) => {
   );
 };
 
-export const ScriptHeader = (props: {
+type HeaderProps = {
   script: ScriptDetail | null;
   saving: boolean;
-  error: unknown;
+  blocked: boolean;
   onStatusChange: (script: ScriptDetail) => void;
-}) => {
+};
+
+export const ScriptHeader = (props: HeaderProps) => {
   const { t } = useI18n();
 
   return (
-    <div>
-      <PageHeader
-        title={props.script?.name ?? t('scripts.new')}
-        action={
+    <header class="grid min-w-0 gap-4">
+      <a href="/" class="link link-hover w-fit text-sm">
+        <span aria-hidden="true">← </span>
+        {t('script.back')}
+      </a>
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 class="text-2xl font-semibold wrap-anywhere">
+            {props.script?.name ?? t('scripts.new')}
+          </h1>
           <Show when={props.script}>
-            {(script) => (
-              <div class="flex flex-wrap items-center gap-2">
-                <ScriptStatus script={script()} />
-                <button
-                  type="button"
-                  class="btn"
-                  disabled={props.saving}
-                  onClick={() => props.onStatusChange(script())}
-                >
-                  {t(
-                    script().status === 'paused'
-                      ? 'script.resume'
-                      : 'script.pause'
-                  )}
-                </button>
-              </div>
-            )}
+            {(script) => <ScriptStatus script={script()} />}
           </Show>
-        }
-      />
-      <Show when={props.error}>
-        {(error) => <ErrorAlert error={error()} />}
-      </Show>
+        </div>
+        <HeaderActions {...props} />
+      </div>
       <Show when={props.script}>
         {(script) => <OutputDetails script={script()} />}
       </Show>
+    </header>
+  );
+};
+
+const HeaderActions = (props: HeaderProps) => {
+  const { t } = useI18n();
+
+  return (
+    <div class="flex flex-wrap items-center gap-2">
+      <Show when={props.script}>
+        {(script) => (
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            disabled={props.blocked}
+            onClick={() => props.onStatusChange(script())}
+          >
+            {t(script().status === 'paused' ? 'script.resume' : 'script.pause')}
+          </button>
+        )}
+      </Show>
+      <button
+        type="submit"
+        class="btn btn-primary btn-sm min-w-24"
+        disabled={props.blocked}
+        aria-busy={props.saving ? 'true' : 'false'}
+      >
+        {t(props.saving ? 'script.saving' : 'script.save')}
+      </button>
     </div>
   );
 };
@@ -90,31 +107,29 @@ const OutputDetails = (props: { script: ScriptDetail }) => {
   const { t } = useI18n();
 
   return (
-    <dl class="grid gap-2 text-sm">
+    <>
       <Show when={props.script.output_url}>
         {(url) => (
-          <div>
-            <dt class="text-base-content/70">{t('script.outputUrl')}</dt>
-            <dd class="flex items-center gap-2 wrap-anywhere">
-              <code>{url()}</code>
-              <CopyButton
-                text={url()}
-                label={t('scripts.copyUrl', { name: props.script.name })}
-              />
-            </dd>
+          <div class="flex min-w-0 items-start gap-2 rounded-box bg-base-200 px-3 py-2">
+            <div class="grid min-w-0 grow gap-1">
+              <span class="text-xs font-semibold">{t('script.outputUrl')}</span>
+              <span class="font-mono text-xs wrap-anywhere">{url()}</span>
+            </div>
+            <CopyButton
+              text={url()}
+              label={t('scripts.copyUrl', { name: props.script.name })}
+            />
           </div>
         )}
       </Show>
       <Show when={props.script.last_run?.error}>
         {(error) => (
-          <div>
-            <dt class="text-base-content/70">{t('scripts.lastError')}</dt>
-            <dd class="whitespace-pre-wrap wrap-anywhere text-error">
-              {error()}
-            </dd>
+          <div class="alert alert-error alert-soft block wrap-anywhere">
+            <p class="font-semibold">{t('scripts.lastError')}</p>
+            <p class="whitespace-pre-wrap">{error()}</p>
           </div>
         )}
       </Show>
-    </dl>
+    </>
   );
 };

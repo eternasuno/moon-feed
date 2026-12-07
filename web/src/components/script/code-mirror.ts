@@ -10,12 +10,7 @@ import {
   StateEffect,
   StateField,
 } from '@codemirror/state';
-import {
-  Decoration,
-  type DecorationSet,
-  EditorView,
-  keymap,
-} from '@codemirror/view';
+import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import type { Locale } from '../../i18n';
@@ -64,27 +59,18 @@ const themeHighlight = HighlightStyle.define([
 ]);
 
 const editorTheme = EditorView.theme({
-  '&': {
-    maxHeight: '75vh',
-    backgroundColor: 'var(--color-base-100)',
-    color: 'var(--color-base-content)',
-  },
-  '.cm-content, .cm-gutter': { minHeight: '24rem' },
-  '.cm-content': {
-    caretColor: 'var(--color-base-content)',
-    fontFamily: 'var(--font-mono)',
-  },
-  '.cm-cursor, .cm-dropCursor': {
-    borderLeftColor: 'var(--color-base-content)',
-  },
+  '&': { maxHeight: '65dvh', fontSize: '0.875rem' },
+  '.cm-scroller': { minHeight: 'min(22rem, 55dvh)' },
+  '.cm-content': { padding: '0.5rem 0', caretColor: 'currentColor' },
+  '.cm-line': { padding: '0 0.75rem' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },
   '.cm-gutters': {
     backgroundColor: 'var(--color-base-200)',
     borderRight: '1px solid var(--color-base-300)',
-    color: 'color-mix(in oklab, var(--color-base-content) 45%, transparent)',
+    color: 'color-mix(in oklab, var(--color-base-content) 70%, transparent)',
   },
   '.cm-activeLine, .cm-activeLineGutter': {
-    backgroundColor:
-      'color-mix(in oklab, var(--color-primary) 8%, transparent)',
+    backgroundColor: 'var(--color-base-200)',
   },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection':
     {
@@ -134,31 +120,24 @@ const localizedEditor = ({ label, locale }: EditorLanguage) => [
   locale === 'zh' ? EditorState.phrases.of(zhPhrases) : [],
 ];
 
-const saveKeymap = (onSave: () => void) =>
-  keymap.of([
-    {
-      key: 'Mod-s',
-      preventDefault: true,
-      run: () => {
-        onSave();
+const editorReadOnly = new Compartment();
 
-        return true;
-      },
-    },
-  ]);
+const editorAvailability = (disabled: boolean) => [
+  EditorState.readOnly.of(disabled),
+  EditorView.editable.of(!disabled),
+];
 
 type LuaEditorOptions = {
   parent: HTMLElement;
   code: string;
   language: EditorLanguage;
-  onChange: (code: string) => void;
-  onSave: () => void;
+  onChange: (code: string, fromSavedCode: boolean) => void;
 };
 
 export const createLuaEditor = (options: LuaEditorOptions) => {
   let language = options.language;
   const extensions = [
-    saveKeymap(options.onSave),
+    editorReadOnly.of(editorAvailability(false)),
     basicSetup,
     luaLanguage,
     editorTheme,
@@ -167,7 +146,12 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
     editorLanguage.of(localizedEditor(language)),
     EditorView.lineWrapping,
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) options.onChange(update.state.doc.toString());
+      if (!update.docChanged) return;
+
+      const fromSavedCode = update.transactions.some((transaction) =>
+        transaction.isUserEvent('sync.savedCode')
+      );
+      options.onChange(update.state.doc.toString(), fromSavedCode);
     }),
   ];
   const view = new EditorView({
@@ -178,6 +162,10 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
 
   return {
     view,
+    setDisabled: (disabled: boolean) =>
+      view.dispatch({
+        effects: editorReadOnly.reconfigure(editorAvailability(disabled)),
+      }),
     localize: (next: EditorLanguage) => {
       if (next.locale === language.locale) return;
 
@@ -189,8 +177,15 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
   };
 };
 
-export const highlightScriptError = (view: EditorView, message: string) => {
-  const line = Number(/\bscript:(\d+):/.exec(message)?.[1]);
+export const scriptErrorLine = (error: unknown) => {
+  const message = error instanceof Error ? error.message : error;
+
+  return typeof message === 'string'
+    ? Number(/^script:(\d+):/.exec(message)?.[1])
+    : NaN;
+};
+
+export const highlightScriptError = (view: EditorView, line: number) => {
   if (!Number.isSafeInteger(line) || line < 1 || line > view.state.doc.lines) {
     view.dispatch({ effects: markErrorLine.of(null) });
 

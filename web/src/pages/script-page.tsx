@@ -1,33 +1,25 @@
 import { useParams } from '@solidjs/router';
-import { createMemo, createSignal, Show } from 'solid-js';
-import { getSettings } from '../api/client';
+import { createEffect, createMemo, createUniqueId, Show } from 'solid-js';
+import { ApiError, getSettings } from '../api/client';
 import { list } from '../api/feeds';
 import { get } from '../api/scripts';
-import type {
-  Feed,
-  ScriptDetail,
-  ScriptInput,
-  Settings,
-  TrialRequest,
-} from '../api/types';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
-import { fieldError } from '../components/form-fields';
-import { highlightScriptError } from '../components/script/code-mirror';
 import { DeleteScript } from '../components/script/delete-script';
 import { RunHistory } from '../components/script/run-history';
 import { ScriptDocs } from '../components/script/script-docs';
 import { ScriptHeader } from '../components/script/script-header';
 import { ScriptSettings } from '../components/script/script-settings';
+import { ScriptLogs, TrialOutput } from '../components/script/script-trial';
 import {
-  ScriptLogs,
-  TrialOutput,
-  useScriptTrial,
-} from '../components/script/script-trial';
-import { useScriptEditor } from '../components/script/use-script-editor';
+  useWorkspace,
+  type Workspace,
+  type WorkspaceProps,
+} from '../components/script/use-workspace';
 import {
-  useScriptSave,
-  useScriptStatus,
-} from '../components/script/use-script-save';
+  useWorkspaceTabs,
+  WorkspacePanel,
+  WorkspaceTabs,
+} from '../components/script/workspace-tabs';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
 
@@ -35,7 +27,7 @@ export const ScriptPage = () => {
   const params = useParams<{ id?: string }>();
 
   return (
-    <Show when={params.id ?? 'new'} keyed>
+    <Show keyed when={params.id ?? 'new'}>
       {(id) => (
         <AsyncBoundary>
           <LoadedScript id={id} />
@@ -46,263 +38,220 @@ export const ScriptPage = () => {
 };
 
 const LoadedScript = (props: { id: string }) => {
-  const script = createMemo(
+  const data = createMemo(
     () => {
       const id = props.id;
 
-      return id === 'new' ? null : withAbort((signal) => get(id, signal));
+      return withAbort((signal) =>
+        Promise.all([
+          id === 'new' ? null : get(id, signal),
+          list(signal),
+          getSettings(signal),
+        ])
+      );
     },
-    { name: 'script details' }
+    { name: 'script workspace data' }
   );
-  const feeds = createMemo(() => withAbort(list), {
-    name: 'script feeds',
-  });
-  const settings = createMemo(() => withAbort(getSettings), {
-    name: 'script global settings',
-  });
 
   return (
     <ScriptWorkspace
       id={props.id}
-      initial={script()}
-      feeds={feeds()}
-      defaults={settings()}
+      initial={data()[0]}
+      feeds={data()[1]}
+      defaults={data()[2]}
     />
   );
 };
 
-const readOverride = (data: FormData, field: string) => {
-  const value = data.get(field);
-
-  return value === null ? null : Number(value);
-};
-
-const readTrialInput = (
-  form: HTMLFormElement,
-  code: string,
-  scriptId?: string
-): TrialRequest => {
-  const data = new FormData(form);
-  const timeout = readOverride(data, 'timeout_sec');
-  const memory = readOverride(data, 'memory_mib');
-
-  return {
-    ...(scriptId ? { script_id: scriptId } : {}),
-    code,
-    feed_ids: data.getAll('feed_ids').map(String),
-    ...(timeout === null ? {} : { timeout_sec: timeout }),
-    ...(memory === null ? {} : { memory_mib: memory }),
-  };
-};
-
-const readScriptInput = (form: HTMLFormElement, code: string): ScriptInput => {
-  const data = new FormData(form);
-
-  return {
-    name: String(data.get('name') ?? '').trim(),
-    code,
-    interval_min: readOverride(data, 'interval_min'),
-    timeout_sec: readOverride(data, 'timeout_sec'),
-    memory_mib: readOverride(data, 'memory_mib'),
-    cache_mib: readOverride(data, 'cache_mib'),
-    feed_ids: data.getAll('feed_ids').map(String),
-  };
-};
-
-type WorkspaceProps = {
-  id: string;
-  initial: ScriptDetail | null;
-  feeds: Array<Feed>;
-  defaults: Settings;
-};
-
-const useScriptWorkspace = (props: WorkspaceProps) => {
-  let form: HTMLFormElement | undefined;
-  let parent: HTMLElement | undefined;
-  const [saved, setSaved] = createSignal(() => props.initial, {
-    name: 'saved script',
-  });
-  const mutation = useScriptSave(setSaved);
-  const status = useScriptStatus(setSaved);
-  const busy = () => mutation.saving() || status.pending();
-  const { editor, dirty } = useScriptEditor({
-    parent: () => parent,
-    id: () => props.id,
-    initial: () => saved()?.code ?? '',
-    onSave: () => form?.requestSubmit(),
-  });
-  const preview = useScriptTrial((code, message) => {
-    const session = editor();
-    if (session?.text() === code) highlightScriptError(session.view, message);
-  });
-
-  return {
-    saved,
-    saving: busy,
-    error: mutation.error,
-    status,
-    editor,
-    dirty,
-    preview,
-    formRef: (element: HTMLFormElement) => {
-      form = element;
-    },
-    editorRef: (element: HTMLElement) => {
-      parent = element;
-    },
-    save: (element: HTMLFormElement) => {
-      const session = editor();
-      if (session && !busy())
-        void mutation.save(
-          saved()?.id,
-          readScriptInput(element, session.text()),
-          session
-        );
-    },
-    trial: () => {
-      const session = editor();
-      const requestPending = busy() || preview.pending();
-      if (!form || !session || requestPending) return;
-
-      void preview.run(readTrialInput(form, session.text(), saved()?.id));
-    },
-  };
-};
-
 const ScriptWorkspace = (props: WorkspaceProps) => {
-  const workspace = useScriptWorkspace(props);
+  const { t } = useI18n();
+  const workspace = useWorkspace(props);
+  const tabs = useWorkspaceTabs();
+  const { errors } = workspace;
+  const hasCodeError = () => isCodeFieldError(errors.saveError());
 
   return (
-    <div class="grid gap-6">
+    <form
+      ref={(form) => {
+        workspace.refs.form = form;
+      }}
+      class="grid min-w-0 gap-5"
+      novalidate
+      onSubmit={workspace.actions.save}
+      onInput={errors.clear}
+    >
       <ScriptHeader
         script={workspace.saved()}
-        saving={workspace.saving()}
-        error={workspace.status.error()}
-        onStatusChange={(script) => {
-          if (!workspace.saving()) void workspace.status.toggleStatus(script);
+        saving={workspace.mutation.saving()}
+        blocked={workspace.blocked() || !workspace.editor.editor()}
+        onStatusChange={(script) => void workspace.status.toggleStatus(script)}
+      />
+      <Show when={workspace.status.error()}>
+        {(error) => <ErrorAlert error={error()} />}
+      </Show>
+      <Show when={hasCodeError() ? null : errors.saveError()}>
+        {(error) => <ErrorAlert error={error()} />}
+      </Show>
+      <div aria-live="polite">
+        <Show when={workspace.editor.dirty()}>
+          <span class="badge badge-soft badge-warning">
+            {t('script.draft')}
+          </span>
+        </Show>
+      </div>
+      <WorkspaceTabs
+        {...tabs}
+        selected={errors.tab()}
+        hasHistory={Boolean(workspace.saved())}
+        onSelect={errors.setTab}
+      />
+      <WorkspacePanel {...tabs} tab="code" active={errors.tab() === 'code'}>
+        <CodePanel workspace={workspace} />
+      </WorkspacePanel>
+      <WorkspacePanel
+        {...tabs}
+        tab="settings"
+        active={errors.tab() === 'settings'}
+      >
+        <SettingsPanel
+          initial={props.initial}
+          feeds={props.feeds}
+          defaults={props.defaults}
+          workspace={workspace}
+        />
+      </WorkspacePanel>
+      <Show when={workspace.saved()?.id}>
+        {(id) => (
+          <WorkspacePanel
+            {...tabs}
+            tab="history"
+            active={errors.tab() === 'history'}
+          >
+            <Show when={errors.tab() === 'history'}>
+              <RunHistory scriptId={id()} />
+            </Show>
+          </WorkspacePanel>
+        )}
+      </Show>
+    </form>
+  );
+};
+
+const SettingsPanel = (
+  props: Omit<WorkspaceProps, 'id'> & { workspace: Workspace }
+) => (
+  <fieldset
+    class="grid w-full max-w-4xl gap-8"
+    disabled={props.workspace.blocked()}
+  >
+    <ScriptSettings
+      initial={props.initial}
+      feeds={props.feeds}
+      defaults={props.defaults}
+      error={props.workspace.errors.fieldError()}
+    />
+    <Show when={props.workspace.saved()}>
+      {(script) => (
+        <DeleteScript
+          script={script()}
+          disabled={props.workspace.blocked()}
+          onDeleted={() => props.workspace.editor.editor()?.clearDraft()}
+        />
+      )}
+    </Show>
+  </fieldset>
+);
+
+const isCodeFieldError = (error: unknown) =>
+  error instanceof ApiError && error.field === 'code';
+
+const CodePanel = (props: { workspace: Workspace }) => {
+  const { t } = useI18n();
+  const errorId = createUniqueId();
+  const codeError = () => {
+    const error = props.workspace.errors.saveError();
+
+    return isCodeFieldError(error) ? error : null;
+  };
+  useCodeErrorDescription(
+    () => props.workspace.editor.editor()?.view.contentDOM,
+    codeError,
+    errorId
+  );
+
+  return (
+    <div class="grid min-w-0 gap-4">
+      <h2 class="text-sm font-semibold">{t('script.editor')}</h2>
+      <div
+        ref={(host) => {
+          props.workspace.refs.editorHost = host;
         }}
+        class="min-w-0 overflow-hidden rounded-box border border-base-300"
       />
-      <ScriptForm
-        workspace={workspace}
-        initial={props.initial}
-        feeds={props.feeds}
-        defaults={props.defaults}
+      <Show when={codeError()}>
+        {(error) => <ErrorAlert id={errorId} error={error()} />}
+      </Show>
+      <CodeActions workspace={props.workspace} />
+      <TrialOutput
+        result={props.workspace.preview.result()}
+        error={props.workspace.preview.error()}
       />
-      <Show when={workspace.saved()}>
-        {(script) => <RunHistory scriptId={script().id} />}
+      <Show when={props.workspace.saved()}>
+        {(script) => (
+          <div class="border-t border-base-300 pt-4">
+            <ScriptLogs label="script.lastLogs" logs={script().last_logs} />
+          </div>
+        )}
       </Show>
     </div>
   );
 };
 
-type Workspace = ReturnType<typeof useScriptWorkspace>;
+const useCodeErrorDescription = (
+  getContent: () => HTMLElement | undefined,
+  codeError: () => unknown,
+  errorId: string
+) => {
+  createEffect(
+    () => ({ content: getContent(), invalid: Boolean(codeError()) }),
+    ({ content, invalid }) => {
+      if (!content) return;
 
-const ScriptForm = (props: {
-  workspace: Workspace;
-  initial: ScriptDetail | null;
-  feeds: Array<Feed>;
-  defaults: Settings;
-}) => (
-  <form
-    ref={props.workspace.formRef}
-    class="grid min-w-0 gap-4"
-    onSubmit={(event) => {
-      event.preventDefault();
-      props.workspace.save(event.currentTarget);
-    }}
-  >
-    <ScriptSettings
-      script={props.initial}
-      feeds={props.feeds}
-      defaults={props.defaults}
-      error={props.workspace.error()}
-      saving={props.workspace.saving()}
-    >
-      <Show when={props.workspace.saved()}>
-        {(script) => (
-          <DeleteScript
-            script={script()}
-            onDeleted={() => props.workspace.editor()?.clearDraft()}
-          />
-        )}
-      </Show>
-    </ScriptSettings>
-    <EditorPanel workspace={props.workspace} />
-    <TrialOutput
-      result={props.workspace.preview.result()}
-      error={props.workspace.preview.error()}
-    />
-  </form>
-);
-
-const EditorPanel = (props: { workspace: Workspace }) => {
-  const { t } = useI18n();
-  const scriptError = () => {
-    const error = props.workspace.error();
-    const settingsFields = [
-      'name',
-      'interval_min',
-      'timeout_sec',
-      'memory_mib',
-      'cache_mib',
-      'feed_ids',
-    ];
-
-    return settingsFields.some((field) => fieldError(error, field))
-      ? null
-      : error;
-  };
-
-  return (
-    <section class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-semibold">{t('script.editor')}</h2>
-        <ScriptDocs />
-      </div>
-      <div
-        class="overflow-hidden rounded-box border border-base-300"
-        ref={props.workspace.editorRef}
-      />
-      <Show when={props.workspace.dirty()}>
-        <p role="status" class="text-sm text-warning">
-          {t('script.draft')}
-        </p>
-      </Show>
-      <Show when={scriptError()}>
-        {(error) => <ErrorAlert error={error()} />}
-      </Show>
-      <ScriptActions workspace={props.workspace} />
-      <Show when={props.workspace.saved()}>
-        {(script) => (
-          <ScriptLogs label="script.lastLogs" logs={script().last_logs} />
-        )}
-      </Show>
-    </section>
+      if (invalid) {
+        content.setAttribute('aria-invalid', 'true');
+        content.setAttribute('aria-describedby', errorId);
+      } else {
+        content.removeAttribute('aria-invalid');
+        content.removeAttribute('aria-describedby');
+      }
+    },
+    { name: 'script editor error description' }
   );
 };
 
-const ScriptActions = (props: { workspace: Workspace }) => {
+const CodeActions = (props: { workspace: Workspace }) => {
   const { t } = useI18n();
-  const disabled = () => props.workspace.saving() || !props.workspace.editor();
+  const pending = () => props.workspace.preview.pending();
 
   return (
-    <div class="flex flex-wrap items-center gap-2">
-      <button type="submit" class="btn btn-primary" disabled={disabled()}>
-        {t(props.workspace.saving() ? 'script.saving' : 'script.save')}
-      </button>
+    <div class="flex flex-wrap items-center gap-3">
+      <ScriptDocs disabled={props.workspace.blocked()} />
       <button
         type="button"
-        class="btn"
-        disabled={disabled() || props.workspace.preview.pending()}
-        onClick={() => props.workspace.trial()}
+        class="btn btn-primary btn-soft btn-sm"
+        disabled={
+          props.workspace.blocked() ||
+          pending() ||
+          !props.workspace.editor.editor()
+        }
+        aria-busy={pending() ? 'true' : 'false'}
+        onClick={props.workspace.actions.trial}
       >
         {t('script.trial')}
       </button>
-      <Show when={props.workspace.preview.pending()}>
-        <p role="status" class="text-sm">
-          {t('script.trialPending')}
-        </p>
-      </Show>
+      <span role="status" class="text-sm text-base-content/70">
+        <Show when={pending()}>{t('script.trialPending')}</Show>
+      </span>
     </div>
   );
 };

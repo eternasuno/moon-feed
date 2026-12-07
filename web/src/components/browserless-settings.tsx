@@ -1,27 +1,25 @@
-import type { Settings } from '../api/types';
 import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
-import { Section } from './page-header';
 import { SecretField } from './secret-field';
+import type { SectionProps } from './setting-number';
 
-export const BrowserlessSection = (props: {
-  settings: Settings;
-  error: unknown;
-}) => {
+export const BrowserlessSection = (props: SectionProps) => {
   const { t } = useI18n();
 
   return (
-    <Section
-      title={t('settings.browserless')}
-      description={t('settings.browserlessHint')}
-    >
+    <div class="grid gap-5 border-t border-base-300 pt-5">
+      <header class="grid gap-1">
+        <h2 class="font-semibold">{t('settings.browserless')}</h2>
+        <p class="text-sm text-base-content/70">
+          {t('settings.browserlessHint')}
+        </p>
+      </header>
       <TextField
         name="browserless_endpoint"
         type="url"
         label={t('settings.browserless_endpoint')}
         hint={t('settings.endpointHint')}
         value={props.settings.browserless_endpoint}
-        placeholder="https://chrome.example.com"
         error={fieldError(props.error, 'browserless_endpoint')}
       />
       <SecretField
@@ -31,6 +29,6 @@ export const BrowserlessSection = (props: {
         mask={props.settings.browserless_token}
         error={props.error}
       />
-    </Section>
+    </div>
   );
 };
