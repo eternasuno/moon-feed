@@ -26,18 +26,7 @@ type Store struct {
 
 // Lookup returns the stored JSON and whether the key exists.
 func (s *Store) Lookup(ctx context.Context, scriptID, key string) ([]byte, bool, error) {
-	var data []byte
-	err := s.DB.Read.QueryRowContext(ctx, `SELECT value FROM cache_entries WHERE script_id = ? AND key = ?`,
-		scriptID, key).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-
-	if err != nil {
-		return nil, false, fmt.Errorf("lookup cache entry: %w", err)
-	}
-
-	return data, true, nil
+	return s.LookupWithinLimit(ctx, scriptID, key, math.MaxInt64)
 }
 
 // ErrEntryTooLarge reports a cache hit whose value exceeds the lookup budget.

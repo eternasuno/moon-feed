@@ -225,7 +225,6 @@ linters:
     funlen:
       lines: 40
       statements: 40
-      ignore-comments: true
 
     gosec:
       excludes:

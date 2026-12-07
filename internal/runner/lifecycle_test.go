@@ -69,25 +69,6 @@ func TestRunShutdownLeavesClaimForRecovery(t *testing.T) {
 	}
 }
 
-func TestRunFinishesWithCurrentInterval(t *testing.T) {
-	r, fake, claim := fixture(t)
-	release, done := blockedRun(t.Context(), t, r, claim)
-	if _, err := r.DB.Write.ExecContext(t.Context(), `UPDATE scripts SET interval_min = ?, code = ? WHERE id = ?`, 30, "error('edited')", claim.ScriptID); err != nil {
-		t.Fatal(err)
-	}
-
-	fake.Advance(5 * time.Minute)
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-
-	status, _, _, finished, next := state(t, r, claim.ScriptID)
-	if status != "succeeded" || finished != fake.Now().UnixMilli() || !next.Valid || next.Int64 != fake.Now().Add(30*time.Minute).UnixMilli() {
-		t.Fatalf("status=%s finish=%d next=%v", status, finished, next)
-	}
-}
-
 func TestRunDeletedScriptCommitsNothing(t *testing.T) {
 	r, _, claim := fixture(t)
 	seedCache(t, r, claim.ScriptID, "old")

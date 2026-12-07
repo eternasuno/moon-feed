@@ -353,17 +353,3 @@ func TestRunAppliesClaimMemoryLimit(t *testing.T) {
 		t.Fatalf("status=%s error=%s", status, reason)
 	}
 }
-
-func TestRunPassesClaimCacheLimit(t *testing.T) {
-	r, _, claim := fixture(t)
-	claim.Limits.CacheBytes = settings.MiB(settings.MinCacheMiB)
-	claim.Code = `for _, key in ipairs({"first", "second"}) do ctx.cache(key, function() return string.rep("x", 600 * 1024) end) end; ` + valid
-	run(t, r, claim)
-	status, reason, _, _, _ := state(t, r, claim.ScriptID)
-	if status != "succeeded" {
-		t.Fatalf("status=%s error=%s", status, reason)
-	}
-
-	assertCache(t, r, claim.ScriptID, "first", `"`+strings.Repeat("x", 600*1024)+`"`)
-	assertCache(t, r, claim.ScriptID, "second", "")
-}

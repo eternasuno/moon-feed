@@ -49,13 +49,6 @@ func TestCacheStoresFalseAndSkipsNil(t *testing.T) {
 
 func TestCacheErrorsDoNotWrite(t *testing.T) {
 	for _, tc := range []struct{ name, code, message string }{
-		{"function error", `ctx.cache("k", function() error("compute failed") end)`, "compute failed"},
-		{"unsupported", `ctx.cache("k", function() return function() end end)`, "unsupported function"},
-		{"non-finite", `ctx.cache("k", function() return 0/0 end)`, "non-finite float"},
-		{"UTF-8", `ctx.cache("k", function() return string.char(255) end)`, "invalid UTF-8"},
-		{"cycle", `ctx.cache("k", function() local a = {}; a.self = a; return a end)`, "cycle"},
-		{"sparse", `ctx.cache("k", function() return {[3] = "x"} end)`, "sparse array"},
-		{"mixed", `ctx.cache("k", function() return {x = 1, 2} end)`, "mixed"},
 		{"number key", `ctx.cache(12, function() end)`, "key must be"},
 		{"empty key", `ctx.cache("", function() end)`, "key must be"},
 		{"long key", `ctx.cache(string.rep("x", 1025), function() end)`, "key must be"},

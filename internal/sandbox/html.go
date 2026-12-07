@@ -71,16 +71,13 @@ func extract(document, base string) (map[string]any, error) {
 	value := map[string]any{
 		"content": contentPolicy.Sanitize(content.String()), "text": strings.TrimSpace(text.String()),
 	}
-	optionalText(value, "title", nonEmpty(article.Title()))
-	optionalText(value, "byline", nonEmpty(article.Byline()))
-
-	return value, nil
-}
-
-func nonEmpty(text string) *string {
-	if text == "" {
-		return nil
+	if title := article.Title(); title != "" {
+		value["title"] = title
 	}
 
-	return &text
+	if byline := article.Byline(); byline != "" {
+		value["byline"] = byline
+	}
+
+	return value, nil
 }

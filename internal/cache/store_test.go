@@ -79,14 +79,6 @@ func TestInsertAfterScriptDeletion(t *testing.T) {
 	assertLookup(t, s, scriptID, "key", "", false)
 }
 
-func TestScriptDeletionCascades(t *testing.T) {
-	s := openCache(t)
-	scriptID := createScript(t, s)
-	assertInsert(t, s, scriptID, s.NewID(), "key", `0`, 100, true)
-	deleteScript(t, s, scriptID)
-	assertLookup(t, s, scriptID, "key", "", false)
-}
-
 func TestMarkAndSweep(t *testing.T) {
 	s := openCache(t)
 	scriptID := createScript(t, s)

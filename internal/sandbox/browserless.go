@@ -43,20 +43,10 @@ func unblockRequest(urlArg, optsArg lua.Value) (model.UnblockRequest, error) {
 	}
 
 	req := model.UnblockRequest{URL: target}
-	if optsArg.IsNil() {
-		return req, nil
-	}
-
-	opts, ok := optsArg.TryTable()
-	if !ok {
-		return model.UnblockRequest{}, errors.New("options must be a table")
-	}
-
-	for key, value, _ := opts.Next(lua.NilValue); !key.IsNil(); key, value, _ = opts.Next(key) {
-		name, _ := key.TryString()
-		if err := setUnblockOption(&req, name, value); err != nil {
-			return model.UnblockRequest{}, err
-		}
+	if err := readOptions(optsArg, func(name string, value lua.Value) error {
+		return setUnblockOption(&req, name, value)
+	}); err != nil {
+		return model.UnblockRequest{}, err
 	}
 
 	return req, nil

@@ -87,12 +87,10 @@ export const TextField = (
 
 export const NumberField = (
   props: FieldBase & {
-    value: number | null;
+    value: number;
     unit: string;
     min?: number;
     max?: number;
-    required?: boolean;
-    placeholder?: string;
   }
 ) => {
   const id = createUniqueId();
@@ -105,11 +103,10 @@ export const NumberField = (
           name={props.name}
           type="number"
           inputmode="numeric"
-          defaultValue={props.value === null ? '' : String(props.value)}
+          defaultValue={String(props.value)}
           min={props.min}
           max={props.max}
-          required={props.required}
-          placeholder={props.placeholder}
+          required
           aria-invalid={props.error ? 'true' : undefined}
           aria-describedby={[`${id}-unit`, describedBy(props, id)]
             .filter(Boolean)

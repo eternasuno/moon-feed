@@ -139,7 +139,8 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 	f.startScheduler(t)
 	<-scheduled.entered
 	<-f.clock.ready
-	result := f.startTrial(t, trialInput{ScriptID: id, Code: feedTitle, FeedIDs: []string{draft.ID}})
+	draftCode := `local f = ctx.feeds()[1]; return {title="Draft " .. f.title, link=f.link, description=f.description, items={}}`
+	result := f.startTrial(t, trialInput{ScriptID: id, Code: draftCode, FeedIDs: []string{draft.ID}})
 	select {
 	case <-preview.entered:
 	case rec := <-result:
@@ -152,7 +153,7 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
 	}
 
-	assertPreview(t, decode[trialResult](t, rec), "Atom channel")
+	assertPreview(t, decode[trialResult](t, rec), "Draft Atom channel")
 	if state := f.script(t, id); state.State != "running" {
 		t.Fatalf("trial changed real run state: %+v", state)
 	}

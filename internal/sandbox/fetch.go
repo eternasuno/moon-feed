@@ -64,20 +64,10 @@ func fetchRequest(urlArg, optsArg lua.Value) (model.FetchRequest, error) {
 	}
 
 	req := model.FetchRequest{URL: target, Method: http.MethodGet}
-	if optsArg.IsNil() {
-		return req, nil
-	}
-
-	opts, ok := optsArg.TryTable()
-	if !ok {
-		return model.FetchRequest{}, errors.New("options must be a table")
-	}
-
-	for key, value, _ := opts.Next(lua.NilValue); !key.IsNil(); key, value, _ = opts.Next(key) {
-		name, _ := key.TryString()
-		if err := setFetchOption(&req, name, value); err != nil {
-			return model.FetchRequest{}, err
-		}
+	if err := readOptions(optsArg, func(name string, value lua.Value) error {
+		return setFetchOption(&req, name, value)
+	}); err != nil {
+		return model.FetchRequest{}, err
 	}
 
 	return req, nil
@@ -107,6 +97,26 @@ func setFetchOption(req *model.FetchRequest, name string, value lua.Value) error
 
 	if !ok {
 		return fmt.Errorf("invalid option %q", name)
+	}
+
+	return nil
+}
+
+func readOptions(arg lua.Value, setOption func(string, lua.Value) error) error {
+	if arg.IsNil() {
+		return nil
+	}
+
+	opts, ok := arg.TryTable()
+	if !ok {
+		return errors.New("options must be a table")
+	}
+
+	for key, value, _ := opts.Next(lua.NilValue); !key.IsNil(); key, value, _ = opts.Next(key) {
+		name, _ := key.TryString()
+		if err := setOption(name, value); err != nil {
+			return err
+		}
 	}
 
 	return nil

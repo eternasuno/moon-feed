@@ -56,18 +56,12 @@ export const AsyncBoundary = (props: ParentProps<{ on?: unknown }>) => (
   </Errored>
 );
 
-export const EmptyState = (
-  props: ParentProps<{ icon: IconName; title: string; body?: string }>
-) => (
+export const EmptyState = (props: { icon: IconName; title: string }) => (
   <div class="grid justify-items-center gap-3 rounded-box border border-dashed border-base-300 bg-base-100 px-6 py-12 text-center">
     <span class="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
       <Icon name={props.icon} class="size-6" />
     </span>
     <h2 class="text-lg font-semibold">{props.title}</h2>
-    <Show when={props.body}>
-      <p class="max-w-md text-sm text-base-content/70">{props.body}</p>
-    </Show>
-    {props.children}
   </div>
 );
 

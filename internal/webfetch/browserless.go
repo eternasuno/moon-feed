@@ -69,10 +69,7 @@ func (c *Client) Unblock(ctx context.Context, req model.UnblockRequest) (string,
 
 // postUnblock sends the request and returns the capped body of a 2xx response.
 func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest, cfg settings.Settings) ([]byte, error) {
-	payload, err := json.Marshal(unblockRequest{URL: req.URL, Content: true})
-	if err != nil {
-		return nil, fmt.Errorf("encode browserless request: %w", err)
-	}
+	payload, _ := json.Marshal(unblockRequest{URL: req.URL, Content: true})
 
 	endpoint := strings.TrimRight(cfg.BrowserlessEndpoint, "/") + "/unblock"
 	if req.Proxy != "" {

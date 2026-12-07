@@ -64,8 +64,8 @@ func (r *Runner) Trial(ctx context.Context, req TrialRequest) (TrialResult, erro
 	}
 
 	return TrialResult{
-		OK: result.err == nil, Error: errorMessage(result.err), Logs: host.logs,
-		Feed: result.feed, XML: string(result.xml), ElapsedMS: r.Clock.Now().Sub(started).Milliseconds(),
+		OK: result.Err == nil, Error: errorMessage(result.Err), Logs: host.logs,
+		Feed: result.Feed, XML: string(result.XML), ElapsedMS: r.Clock.Now().Sub(started).Milliseconds(),
 	}, nil
 }
 

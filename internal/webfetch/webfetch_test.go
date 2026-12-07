@@ -12,10 +12,8 @@ import (
 
 	"golang.org/x/text/encoding/japanese"
 
-	"github.com/eternasuno/moon-feed/internal/ids"
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/settings"
-	"github.com/eternasuno/moon-feed/internal/store"
 	"github.com/eternasuno/moon-feed/internal/webfetch"
 )
 
@@ -32,38 +30,26 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func response(status int, header http.Header, body string) *http.Response {
-	if header == nil {
-		header = http.Header{}
-	}
-
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func newClient(t *testing.T, direct, browserless roundTripFunc, edit func(*settings.Settings)) *webfetch.Client {
-	t.Helper()
-	db, err := store.OpenMemory(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+type testSettings struct {
+	value settings.Settings
+}
 
-	t.Cleanup(func() { _ = db.Close() })
-	svc, err := settings.Load(t.Context(), db, ids.Sequence(), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
+func (s testSettings) Get() settings.Settings {
+	return s.value
+}
 
-	cfg := svc.Get()
+func newClient(direct, browserless roundTripFunc, edit func(*settings.Settings)) *webfetch.Client {
+	cfg := settings.Defaults("test")
 	if edit != nil {
 		edit(&cfg)
 	}
 
-	if err := svc.Save(t.Context(), cfg); err != nil {
-		t.Fatal(err)
-	}
-
 	return &webfetch.Client{
 		Direct: &http.Client{Transport: direct}, Browserless: &http.Client{Transport: browserless},
-		Settings: svc,
+		Settings: testSettings{value: cfg},
 	}
 }
 
@@ -86,7 +72,7 @@ func TestFetchDirect(t *testing.T) {
 
 		return response(http.StatusNotFound, header, `{"missing":true}`), nil
 	})
-	c := newClient(t, direct, nil, nil)
+	c := newClient(direct, nil, nil)
 	got, err := c.Fetch(t.Context(), model.FetchRequest{
 		URL: "https://example.test/start", Method: http.MethodPost, Body: "q=1",
 		Headers: map[string]string{"X-Key": "k"},
@@ -114,7 +100,7 @@ func TestFetchDirect(t *testing.T) {
 
 func TestFetchHeaderOverridesUserAgent(t *testing.T) {
 	var agent string
-	c := newClient(t, func(req *http.Request) (*http.Response, error) {
+	c := newClient(func(req *http.Request) (*http.Response, error) {
 		agent = req.Header.Get("User-Agent")
 
 		return response(http.StatusOK, nil, ""), nil
@@ -147,7 +133,7 @@ func TestFetchDecodesTextualBodies(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := newClient(t, func(*http.Request) (*http.Response, error) {
+			c := newClient(func(*http.Request) (*http.Response, error) {
 				return response(http.StatusOK, http.Header{"Content-Type": {tc.contentType}}, tc.body), nil
 			}, nil, nil)
 			got, err := c.Fetch(t.Context(), get("https://example.test/"))
@@ -164,7 +150,7 @@ func TestFetchDecodesTextualBodies(t *testing.T) {
 
 func TestFetchTimeout(t *testing.T) {
 	var remaining time.Duration
-	c := newClient(t, func(req *http.Request) (*http.Response, error) {
+	c := newClient(func(req *http.Request) (*http.Response, error) {
 		deadline, _ := req.Context().Deadline()
 		remaining = time.Until(deadline)
 
@@ -207,7 +193,7 @@ func TestFetchFailures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := newClient(t, tc.transport, nil, nil).Fetch(t.Context(), get(tc.url))
+			_, err := newClient(tc.transport, nil, nil).Fetch(t.Context(), get(tc.url))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Fetch() error = %v, want %q", err, tc.want)
 			}

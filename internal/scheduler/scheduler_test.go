@@ -87,7 +87,7 @@ func setup(t *testing.T) (*scheduler.Scheduler, pollClock) {
 		return model.FeedData{}, errors.New("unexpected scheduler feed fetch")
 	}))
 
-	return &scheduler.Scheduler{DB: db, Clock: fake, Runner: r, Gate: gate, LLMCalls: pruneFunc(func(context.Context) error { return nil })}, fake
+	return &scheduler.Scheduler{DB: db, Clock: fake, Runner: r, LLMCalls: pruneFunc(func(context.Context) error { return nil })}, fake
 }
 
 func insertScript(t *testing.T, s *scheduler.Scheduler, next, started *int64) (id, feedID string) {
@@ -379,10 +379,10 @@ func TestSchedulerUsesScriptTimeoutAndFeedDefault(t *testing.T) {
 	}
 
 	fake.Advance(time.Duration(settings.MinTimeoutSec) * time.Second)
-	if err := s.Gate.Acquire(t.Context()); err != nil {
+	if err := s.Runner.Gate.Acquire(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	s.Gate.Release()
+	s.Runner.Gate.Release()
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

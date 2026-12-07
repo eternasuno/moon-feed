@@ -13,8 +13,6 @@ if (!E2E_MOONFEED_BIN || !E2E_DATA_DIR) {
 
 export default defineConfig({
   testDir: './e2e',
-  outputDir: './test-results',
-  fullyParallel: false,
   workers: 1,
   use: {
     baseURL: appURL,
@@ -27,7 +25,7 @@ export default defineConfig({
       name: 'chromium',
       testMatch: '**/*.spec.ts',
       dependencies: ['setup'],
-      use: { browserName: 'chromium', storageState },
+      use: { storageState },
     },
   ],
   webServer: [

@@ -171,9 +171,8 @@ func TestSchedulingRuns_Restart(t *testing.T) {
 	f.clock.Advance(20 * time.Minute)
 	restarted := *f.scheduler
 	runs := *restarted.Runner
-	gate := runner.NewGate(f.prefs.Get().Concurrency)
-	runs.Gate = gate
-	restarted.Runner, restarted.Gate = &runs, gate
+	runs.Gate = runner.NewGate(f.prefs.Get().Concurrency)
+	restarted.Runner = &runs
 	if err := restarted.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}

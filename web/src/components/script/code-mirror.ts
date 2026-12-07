@@ -147,7 +147,7 @@ const saveKeymap = (onSave: () => void) =>
     },
   ]);
 
-export type LuaEditorOptions = {
+type LuaEditorOptions = {
   parent: HTMLElement;
   code: string;
   language: EditorLanguage;
