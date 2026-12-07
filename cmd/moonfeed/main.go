@@ -49,7 +49,7 @@ type scriptCompiler struct{}
 func (scriptCompiler) Check(code string) error { return sandbox.Check(code) }
 
 func main() {
-	syscall.Umask(0o077)
+	restrictFileCreation()
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	slog.SetDefault(logger)
 

@@ -9,9 +9,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 
 	_ "modernc.org/sqlite" // Register the SQLite driver with database/sql.
 )
@@ -54,8 +55,7 @@ func Open(ctx context.Context, dir string) (_ *DB, err error) {
 		return nil, err
 	}
 
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: sqlitePragmas}
-	db, err := open(ctx, dsn.String(), true)
+	db, err := open(ctx, databaseURI(path), true)
 	if err != nil {
 		return nil, err
 	}
@@ -91,22 +91,15 @@ func open(ctx context.Context, dsn string, wal bool) (_ *DB, err error) {
 	return db, nil
 }
 
-func lockDirectory(path string) (*os.File, error) {
-	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- Path is a fixed filename under the configured data directory.
-	if err != nil {
-		return nil, fmt.Errorf("open store lock file: %w", err)
+func databaseURI(path string) string {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
 	}
 
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		closeErr := lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.Join(fmt.Errorf("another instance holds the store lock: %w", err), closeErr)
-		}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: sqlitePragmas}
 
-		return nil, errors.Join(fmt.Errorf("lock store directory: %w", err), closeErr)
-	}
-
-	return lock, nil
+	return dsn.String()
 }
 
 func prepareDatabaseFile(ctx context.Context, path string) error {
@@ -122,6 +115,10 @@ func prepareDatabaseFile(ctx context.Context, path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("stat database file: %w", err)
+	}
+
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 
 	if mode := info.Mode().Perm(); mode&^0o600 != 0 {

@@ -48,8 +48,34 @@ jobs:
       - name: Frontend build
         run: pnpm --dir web build
 
+      - name: Cross-compile
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/moonfeed
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/moonfeed
+
       - name: Go lint
         run: go tool golangci-lint run ./...
 
       - name: Go test
         run: go test -race -timeout=30s ./...
+
+      - name: Native store smoke
+        run: go test -tags native -run TestNativeOpenReopen ./internal/store/
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Go vet
+        run: go vet ./internal/store/
+
+      - name: Native store tests
+        run: go test -tags native ./internal/store/

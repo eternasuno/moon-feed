@@ -94,6 +94,8 @@ The database stores the Browserless token and the LLM API key in plain text; the
 
 Moonfeed locks the data directory, so a second process on the same directory refuses to start. To back up, stop the container and copy the directory, or use `sqlite3 moonfeed.db ".backup backup.db"` while it runs.
 
+Native Windows support is for development only, without a single-instance lock or file-permission hardening.
+
 ### Failures and restarts
 
 Expected conditions such as a missing record, a script deleted during its run, or a value too large for SQLite to store are handled as normal results (an oversized RSS output fails only that run and keeps the previous output; an oversized cache value is not stored). An unexpected database error in an HTTP request returns 500 for that request only. An unexpected database error in background scheduling or runs (disk, I/O, corruption, or a bug) is logged and Moonfeed exits with a non-zero status. Run it under a restart policy (`--restart unless-stopped`, a systemd `Restart=on-failure` unit, or your orchestrator's equivalent). On startup, runs interrupted by a crash or shutdown are recorded as failed with "interrupted by restart" and scheduled again if the script is active. On `SIGTERM` it stops starting runs and waits up to 10 seconds for HTTP requests and runs to stop; runs still in progress are recovered on the next start.

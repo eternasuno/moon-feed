@@ -94,7 +94,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Timestamps are `INTEGER` UTC Unix milliseconds in `*_at` columns.
 - Data read and written as a whole and never queried is stored as JSON `TEXT`.
 - Every connection sets `foreign_keys(1)`, `busy_timeout(5000)`, `synchronous(NORMAL)` through the modernc DSN; `journal_mode=WAL` on open; verify `PRAGMA foreign_keys` returns 1 before migrating. The write pool has exactly one connection; reads use a separate pool.
-- Permissions: `umask(0077)` at startup; the database file is created with mode 0600 before opening.
+- Permissions: `umask(0077)` at startup; the database file is created with mode 0600 before opening. Native Windows support is for development only, without a single-instance lock or file-permission hardening.
 - During early development, edit the initial Goose Go schema in `internal/store/migrations/001_init.go` in place and recreate the database after a schema change.
 
 ### 5.2 Tables
