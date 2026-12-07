@@ -130,11 +130,18 @@ func TestHTMLSelectFragmentRoundTrip(t *testing.T) {
 		local opts = {fragment = true}
 		local row = ctx.html.select("<table><tr><td>A</td><td>B</td></tr></table>", "tr")[1]
 		local mixed = "<div></div><tr><td>A</td></tr>"
+		local function tags(html) return ctx.html.select(html, "div, tr, td", nil, opts) end
 		return { cells = ctx.html.select(row, "td", nil, opts),
-			mixedTags = ctx.html.select(mixed, "div, tr, td", nil, opts) }`
+			mixedTags = tags(mixed),
+			leadingNodes = tags("  <!-- c -->text<tr><td>A</td></tr>"),
+			trailingDiv = tags("<tr><td>A</td></tr><div>D</div>"),
+			strayCell = ctx.html.select("<tr><td>A</td></tr><td>B</td>", "tr", nil, opts) }`
 	assertSelectResult(t, code, map[string]any{
-		"cells":     []any{"<td>A</td>", "<td>B</td>"},
-		"mixedTags": []any{"<div></div>"},
+		"cells":        []any{"<td>A</td>", "<td>B</td>"},
+		"mixedTags":    []any{"<div></div>"},
+		"leadingNodes": []any{"<tr><td>A</td></tr>", "<td>A</td>"},
+		"trailingDiv":  []any{"<tr><td>A</td></tr>", "<td>A</td>", "<div>D</div>"},
+		"strayCell":    []any{"<tr><td>A</td></tr>", "<tr><td>B</td></tr>"},
 	})
 }
 

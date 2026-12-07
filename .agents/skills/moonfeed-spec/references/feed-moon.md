@@ -126,7 +126,7 @@ Ordinary failures of external functions return `nil, err`.
 | `ctx.cache(key, fn)` | value | See below |
 | `ctx.fetch(url, opts?)` | `{status, headers, body, url}` | opts: `method`, `headers`, `body`, `timeout`, `browser`. `browser = true` only uses Browserless. `url` is the final URL |
 | `ctx.extract(html, base_url)` | `{title, content, text, byline}` | Readability extraction without requests. `content` is sanitized HTML |
-| `ctx.html.select(html, css, prop?, opts?)` | array of strings | CSS matches in document order, with an empty array for no matches. Omit `prop` for re-serialized outer HTML, use `textContent` for descendant text, or name an attribute (empty string if missing). `{ fragment = true }` preserves standalone table tags when the fragment starts with the table element and drops document wrappers. Invalid selectors return `nil, "invalid selector: ..."`. Results count against VM memory as they are built |
+| `ctx.html.select(html, css, prop?, opts?)` | array of strings | CSS matches in document order, with an empty array for no matches. Omit `prop` for re-serialized outer HTML, use `textContent` for descendant text, or name an attribute (empty string if missing). `{ fragment = true }` preserves standalone table tags when the first element of the fragment is a table element and drops document wrappers. Invalid selectors return `nil, "invalid selector: ..."`. Results count against VM memory as they are built |
 | `ctx.llm(prompt, opts?)` | string or table | Uses the model from settings. Options are `system` and `json`. Returns `nil, "llm request too large"` before dispatch if the prompt and system message total more than 16 MiB. Returns `nil, "daily token limit exceeded"` once the daily limit is used up |
 
 **`ctx.cache(key, fn)`**
