@@ -16,9 +16,11 @@ const (
 
 // Fixed resource limits that are not user-configurable.
 const (
-	FetchTimeout     = 30 * time.Second // per HTTP request when ctx.fetch passes no timeout
-	MaxBodyBytes     = 5 << 20          // per HTTP response body
-	LLMCallRetention = 30 * 24 * time.Hour
+	FetchTimeout       = 30 * time.Second // per HTTP request when ctx.fetch passes no timeout
+	MinFetchTimeoutSec = 1                // timeout option bounds of ctx.fetch and ctx.browserless.unblock
+	MaxFetchTimeoutSec = MaxTimeoutSec
+	MaxBodyBytes       = 5 << 20 // per HTTP response body
+	LLMCallRetention   = 30 * 24 * time.Hour
 )
 
 // MiB converts a mebibyte count to bytes.

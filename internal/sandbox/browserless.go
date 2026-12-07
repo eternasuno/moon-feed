@@ -66,7 +66,10 @@ func setUnblockOption(req *model.UnblockRequest, name string, value lua.Value) e
 	var ok bool
 	switch name {
 	case "timeout":
-		req.Timeout, ok = timeoutOption(value)
+		var err error
+		req.Timeout, err = timeoutOption(value)
+
+		return err
 	case "proxy":
 		req.Proxy, ok = value.TryString()
 		if ok && req.Proxy != "residential" && req.Proxy != "datacenter" {

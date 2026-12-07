@@ -3,7 +3,6 @@ package sandbox
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	lua "github.com/arnodel/golua/runtime"
 	"github.com/eternasuno/moon-feed/internal/luavalue"
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 func (run *execution) luaFetch(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
@@ -97,7 +97,10 @@ func setFetchOption(req *model.FetchRequest, name string, value lua.Value) error
 	case "body":
 		req.Body, ok = value.TryString()
 	case "timeout":
-		req.Timeout, ok = timeoutOption(value)
+		var err error
+		req.Timeout, err = timeoutOption(value)
+
+		return err
 	default:
 		return fmt.Errorf("unknown option %q", name)
 	}
@@ -109,12 +112,22 @@ func setFetchOption(req *model.FetchRequest, name string, value lua.Value) error
 	return nil
 }
 
-// timeoutOption reads a positive number of seconds; numeric strings are rejected.
-func timeoutOption(value lua.Value) (time.Duration, bool) {
-	seconds, ok := lua.ToFloat(value)
-	ok = ok && value.Type() != lua.StringType && seconds > 0 && seconds <= math.MaxInt32
+var errTimeoutRange = fmt.Errorf("timeout must be between %d and %d seconds",
+	settings.MinFetchTimeoutSec, settings.MaxFetchTimeoutSec)
 
-	return time.Duration(seconds * float64(time.Second)), ok
+// timeoutOption reads a number of seconds within the fetch timeout bounds; numeric strings are rejected.
+func timeoutOption(value lua.Value) (time.Duration, error) {
+	seconds, ok := lua.ToFloat(value)
+	if !ok || value.Type() == lua.StringType {
+		return 0, errors.New(`invalid option "timeout"`)
+	}
+
+	// The negated form also rejects NaN.
+	if !(seconds >= settings.MinFetchTimeoutSec && seconds <= settings.MaxFetchTimeoutSec) {
+		return 0, errTimeoutRange
+	}
+
+	return time.Duration(seconds * float64(time.Second)), nil
 }
 
 func stringMap(value lua.Value) (map[string]string, bool) {
