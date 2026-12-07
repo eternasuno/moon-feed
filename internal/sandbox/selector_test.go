@@ -315,12 +315,20 @@ func TestHTMLSelectStopsOnDeadline(t *testing.T) {
 		local matches = ctx.html.select(string.rep("<!-- skipped -->", 1001) .. "<i>x</i>", "i")
 		ctx.log("selection completed")
 		return { count = #matches }`
-	result := Run(ctx, code, nil, DefaultLimits)
+	host := &selectLogHost{}
+	result := Run(ctx, code, host, DefaultLimits)
 	assertSelectError(t, result.Err, "run deadline exceeded")
-	if !errors.Is(result.Err, context.DeadlineExceeded) || len(result.Logs) != 0 {
-		t.Fatalf("Run = %+v, want context deadline exceeded during selection", result)
+	if !errors.Is(result.Err, context.DeadlineExceeded) || len(host.logs) != 0 {
+		t.Fatalf("Run = %+v, host logs = %q, want context deadline exceeded during selection", result, host.logs)
 	}
 }
+
+type selectLogHost struct {
+	Host
+	logs []string
+}
+
+func (h *selectLogHost) Log(line string) { h.logs = append(h.logs, line) }
 
 // Expire after execution starts and before the traversal completes.
 type expiringSelectContext struct {

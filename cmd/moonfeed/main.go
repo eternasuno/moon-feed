@@ -107,7 +107,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 		LLM: &llm.Client{HTTP: plain, Settings: prefs}, LLMCalls: usage,
 		Gate: gate, AppURL: cfg.AppURL.String(),
 	}
-	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate, LLMCalls: usage}
+	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}
 	if err := schedule.Recover(ctx); err != nil {
 		return nil, err
 	}

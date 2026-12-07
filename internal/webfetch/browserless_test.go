@@ -37,7 +37,7 @@ func TestUnblock(t *testing.T) {
 
 				return response(http.StatusOK, header, `{"content":"<p>月</p>","cookies":[],"screenshot":null,"browserWSEndpoint":null}`), nil
 			})
-			c := newClient(t, nil, browserless, browserlessSettings)
+			c := newClient(nil, browserless, browserlessSettings)
 			got, err := c.Unblock(t.Context(), model.UnblockRequest{URL: "https://203.0.114.1/page", Proxy: tc.proxy})
 			if err != nil {
 				t.Fatal(err)
@@ -83,7 +83,7 @@ func TestUnblockAppliesTimeout(t *testing.T) {
 
 				return response(http.StatusOK, nil, `{"content":""}`), nil
 			})
-			c := newClient(t, nil, browserless, browserlessSettings)
+			c := newClient(nil, browserless, browserlessSettings)
 			if _, err := c.Unblock(t.Context(), model.UnblockRequest{URL: "https://203.0.114.1/", Timeout: tc.timeout}); err != nil {
 				t.Fatal(err)
 			}
@@ -122,7 +122,7 @@ func TestUnblockFailures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := newClient(t, nil, tc.reply, tc.edit).Unblock(t.Context(), model.UnblockRequest{URL: tc.url})
+			_, err := newClient(nil, tc.reply, tc.edit).Unblock(t.Context(), model.UnblockRequest{URL: tc.url})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Unblock() error = %v, want %q", err, tc.want)
 			}

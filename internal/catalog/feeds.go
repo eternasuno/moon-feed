@@ -132,17 +132,16 @@ func (s *Service) UpdateFeed(ctx context.Context, id string, patch FeedPatch) (F
 		return Feed{}, err
 	}
 
-	checkedURL, err := s.checkURLChange(ctx, id, patch.URL)
-	if err != nil {
+	if err := s.checkURLChange(ctx, id, patch.URL); err != nil {
 		return Feed{}, err
 	}
 
 	var feed Feed
-	err = s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE feeds SET
 			name = coalesce(?, name), url = coalesce(?, url),
 			max_items = CASE WHEN ? THEN ? ELSE max_items END, updated_at = ?
-			WHERE id = ?`, patch.Name, checkedURL, patch.MaxItems.Set, patch.MaxItems.Value, s.Clock.Now().UnixMilli(), id)
+			WHERE id = ?`, patch.Name, patch.URL, patch.MaxItems.Set, patch.MaxItems.Value, s.Clock.Now().UnixMilli(), id)
 		if err := requireRow(result, err); err != nil {
 			return err
 		}
@@ -158,9 +157,9 @@ func (s *Service) UpdateFeed(ctx context.Context, id string, patch FeedPatch) (F
 	return feed, nil
 }
 
-func (s *Service) checkURLChange(ctx context.Context, id string, requested *string) (*string, error) {
+func (s *Service) checkURLChange(ctx context.Context, id string, requested *string) error {
 	if requested == nil {
-		return nil, nil
+		return nil
 	}
 
 	var current string
@@ -170,18 +169,16 @@ func (s *Service) checkURLChange(ctx context.Context, id string, requested *stri
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("read feed URL: %w", err)
+		return fmt.Errorf("read feed URL: %w", err)
 	}
 
 	if *requested == current {
-		return requested, nil
+		return nil
 	}
 
-	if _, err := s.checkFeed(ctx, *requested); err != nil {
-		return nil, err
-	}
+	_, err = s.checkFeed(ctx, *requested)
 
-	return requested, nil
+	return err
 }
 
 func (s *Service) DeleteFeed(ctx context.Context, id string) error {

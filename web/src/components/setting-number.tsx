@@ -28,7 +28,6 @@ export const SettingNumber = (
       value={props.settings[props.name]}
       min={props.min}
       max={props.max}
-      required
       error={fieldError(props.error, props.name)}
     />
   );

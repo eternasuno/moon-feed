@@ -38,10 +38,9 @@ var DefaultLimits = Limits{
 	LogLines: 1000, LogBytes: 256 << 10,
 }
 
-// Result contains the converted first return value, retained logs and any failure.
+// Result contains the converted first return value and any failure.
 type Result struct {
 	Value any
-	Logs  []string
 	Err   error
 }
 
@@ -57,7 +56,6 @@ func Run(ctx context.Context, code string, host Host, lim Limits) (result Result
 	}
 
 	run := execution{ctx: ctx, host: host, limits: lim}
-	defer func() { result.Logs = run.logs }()
 	result.Value, result.Err = run.run(code)
 	if run.cacheErr != nil {
 		return Result{Err: run.cacheErr}
@@ -80,7 +78,7 @@ type execution struct {
 	feeds     []model.FeedData
 	feedsErr  error
 	feedsRead bool
-	logs      []string
+	logLines  int
 	logBytes  int
 	truncated bool
 }

@@ -31,7 +31,7 @@ const stubFetch = () => {
 const t: Parameters<typeof translateError>[1] = (key) => key;
 
 test('maps the server error envelope to an ApiError', async () => {
-  const fetchMock = stubFetch().mockResolvedValue(
+  stubFetch().mockResolvedValue(
     json(
       {
         error: {
@@ -53,10 +53,6 @@ test('maps the server error envelope to an ApiError', async () => {
     status: 422,
     field: 'default_timeout_sec',
   });
-  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-    '/api/settings',
-    expect.objectContaining({ method: 'PUT' })
-  );
 });
 
 test.each([

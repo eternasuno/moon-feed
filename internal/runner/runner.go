@@ -11,7 +11,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/ids"
 	"github.com/eternasuno/moon-feed/internal/model"
-	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
@@ -86,15 +85,7 @@ func (r *Runner) Run(ctx context.Context, claim Claim) error {
 	return err
 }
 
-type execution struct {
-	feed      *rss.Channel
-	xml       []byte
-	itemCount int
-	built     time.Time
-	err       error
-}
-
-func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wantFeed bool) (result execution) {
+func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wantFeed bool) (result worker.Result) {
 	cfg := r.Settings.Get()
 	host.secrets = cfg
 	limit := host.claim.Limits.Timeout
@@ -111,7 +102,7 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wan
 	go cancelOnDeadline(runCtx, timer, cancel)
 	defer func() {
 		if !r.Clock.Now().Before(deadline) || errors.Is(context.Cause(runCtx), context.DeadlineExceeded) {
-			result = execution{err: errors.New("run deadline exceeded")}
+			result = worker.Result{Err: errors.New("run deadline exceeded")}
 		}
 	}()
 
@@ -119,14 +110,14 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wan
 	run := r.Engine.Run(timedCtx, host, start)
 	var outputErr *worker.OutputError
 	if errors.As(run.Err, &outputErr) {
-		return execution{err: run.Err}
+		return worker.Result{Err: run.Err}
 	}
 
 	if run.Err != nil {
-		return execution{err: redactRunError(ctx, host.claim.ScriptID, cfg, run.Err)}
+		return worker.Result{Err: redactRunError(ctx, host.claim.ScriptID, cfg, run.Err)}
 	}
 
-	return execution{feed: run.Feed, xml: run.XML, itemCount: run.ItemCount, built: run.Built}
+	return run
 }
 
 func (r *Runner) workerStart(ctx context.Context, code string, claim Claim, cfg settings.Settings, wantFeed bool) worker.Start {

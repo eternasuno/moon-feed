@@ -101,7 +101,7 @@ func (run *execution) luaLog(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		return c.Next(), nil
 	}
 
-	if len(run.logs) >= run.limits.LogLines {
+	if run.logLines >= run.limits.LogLines {
 		run.truncateLog()
 
 		return c.Next(), nil
@@ -141,6 +141,6 @@ func (run *execution) truncateLog() {
 }
 
 func (run *execution) emitLog(line string) {
-	run.logs = append(run.logs, line)
+	run.logLines++
 	run.host.Log(line)
 }

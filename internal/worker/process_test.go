@@ -120,42 +120,8 @@ func awaitProcessRun(ctx context.Context, t *testing.T, result <-chan worker.Res
 	}
 }
 
-func assertProcessScript(ctx context.Context, t *testing.T, client *worker.Client) {
-	t.Helper()
-	host := &pipeHost{cache: make(map[string][]byte)}
-	before := time.Now().UnixMilli()
-	start := pipeScript(processScript)
-	start.WantFeed = true
-	result := awaitProcessRun(ctx, t, startProcessRun(ctx, client, host, start))
-	after := time.Now().UnixMilli()
-	assertPipeTitle(t, result, "answer", 1)
-	if result.Feed == nil || result.Feed.Title != "answer" || len(result.Feed.Items) != 1 || result.Feed.Items[0].GUID != "process-item" {
-		t.Fatalf("worker returned feed %#v, want answer with process-item", result.Feed)
-	}
-
-	now := result.Feed.Items[0].PubDate
-	if now < before || now > after {
-		t.Fatalf("ctx.now() returned %d, want milliseconds in [%d, %d]", now, before, after)
-	}
-
-	if built := result.Built.UnixMilli(); built < now || built > after || !strings.Contains(string(result.XML), "process-item") {
-		t.Fatalf("worker built = %d, XML = %s, want build within [%d, %d] containing process-item", built, result.XML, now, after)
-	}
-	want := []string{"log starting", "get key", "put key false", "llm prompt system"}
-	if !reflect.DeepEqual(host.events, want) {
-		t.Fatalf("host events = %q, want %q", host.events, want)
-	}
-}
-
-func TestProcessRunsScript(t *testing.T) {
-	t.Setenv(parentEnvKey, "parent-only")
-	ctx, cancel := context.WithTimeout(t.Context(), processTimeout)
-	defer cancel()
-	client := worker.Client{Spawner: worker.ExecSpawner{}}
-	assertProcessScript(ctx, t, &client)
-}
-
 func TestProcessKillsStuckWorker(t *testing.T) {
+	t.Setenv(parentEnvKey, "parent-only")
 	ctx, cancel := context.WithTimeout(t.Context(), processTimeout)
 	defer cancel()
 	runCtx, stop := context.WithCancelCause(ctx)
@@ -190,7 +156,31 @@ func TestProcessKillsStuckWorker(t *testing.T) {
 	}
 
 	t.Logf("cancel to reap: %s", time.Since(cancelledAt))
-	assertProcessScript(ctx, t, &client)
+
+	scriptHost := &pipeHost{cache: make(map[string][]byte)}
+	before := time.Now().UnixMilli()
+	start := pipeScript(processScript)
+	start.WantFeed = true
+	result := awaitProcessRun(ctx, t, startProcessRun(ctx, &client, scriptHost, start))
+	after := time.Now().UnixMilli()
+	assertPipeTitle(t, result, "answer", 1)
+	if result.Feed == nil || result.Feed.Title != "answer" || len(result.Feed.Items) != 1 || result.Feed.Items[0].GUID != "process-item" {
+		t.Fatalf("worker returned feed %#v, want answer with process-item", result.Feed)
+	}
+
+	now := result.Feed.Items[0].PubDate
+	if now < before || now > after {
+		t.Fatalf("ctx.now() returned %d, want milliseconds in [%d, %d]", now, before, after)
+	}
+
+	if built := result.Built.UnixMilli(); built < now || built > after || !strings.Contains(string(result.XML), "process-item") {
+		t.Fatalf("worker built = %d, XML = %s, want build within [%d, %d] containing process-item", built, result.XML, now, after)
+	}
+
+	want := []string{"log starting", "get key", "put key false", "llm prompt system"}
+	if !reflect.DeepEqual(scriptHost.events, want) {
+		t.Fatalf("host events = %q, want %q", scriptHost.events, want)
+	}
 }
 
 func TestProcessWatchdogExit(t *testing.T) {

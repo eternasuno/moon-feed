@@ -104,10 +104,7 @@ func newChatRequest(ctx context.Context, req model.LLMRequest, cfg settings.Sett
 		chat.ResponseFormat = &responseFormat{Type: "json_object"}
 	}
 
-	body, err := json.Marshal(chat)
-	if err != nil {
-		return nil, err
-	}
+	body, _ := json.Marshal(chat)
 
 	endpoint := strings.TrimRight(cfg.LLMBaseURL, "/") + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))

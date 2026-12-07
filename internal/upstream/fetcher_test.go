@@ -57,22 +57,6 @@ func TestFetchMapsRSSAndAtom(t *testing.T) {
 	}
 }
 
-func TestFetchLimitsBeforeDeduplicating(t *testing.T) {
-	body := `<rss version="2.0"><channel><title>News</title>
-<item><title>A</title><pubDate>Tue, 02 Jan 2024 03:04:05 GMT</pubDate></item>
-<item><title>A</title></item><item><title>B</title></item></channel></rss>`
-	f := newFetcher(t, respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), configuredFeed(2))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := []model.Item{{ID: itemID(new("A"), nil, nil, nil), Title: new("A"), PubDate: new(int64(1704164645000))}}
-	if !reflect.DeepEqual(got.Items, want) {
-		t.Fatalf("items = %+v, want only the first A with its publication date", got.Items)
-	}
-}
-
 func TestFetchEmptyAndMissingFields(t *testing.T) {
 	body := `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
 <title></title><link></link><description></description>

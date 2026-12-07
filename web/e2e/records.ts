@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
 
 const hasFeedID = (feed: unknown): feed is { id: string } =>
@@ -23,4 +23,16 @@ export const createFeed = async (
   }
 
   return feed.id;
+};
+
+export const openNewScript = async (page: Page, name: string) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: '新建脚本' }).click();
+  await page.getByRole('textbox', { name: '脚本名称' }).fill(name);
+};
+
+export const enterCode = async (page: Page, code: string) => {
+  const editor = page.getByRole('textbox', { name: 'Lua 脚本' });
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText(code);
 };

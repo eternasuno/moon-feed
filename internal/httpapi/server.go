@@ -82,10 +82,10 @@ func New(d Deps) http.Handler {
 
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("POST /api/login", withTimeout(s.checkCSRF(http.HandlerFunc(s.handleLogin)), requestTimeout))
+	mux.Handle("POST /api/login", withTimeout(s.checkCSRF(http.HandlerFunc(s.handleLogin))))
 
 	api := func(pattern string, h http.HandlerFunc) {
-		mux.Handle(pattern, withTimeout(s.requireSession(s.checkCSRF(h)), requestTimeout))
+		mux.Handle(pattern, withTimeout(s.requireSession(s.checkCSRF(h))))
 	}
 	api("POST /api/logout", s.handleLogout)
 	api("GET /api/session", s.handleSession)
@@ -109,10 +109,10 @@ func (s *Server) routes() *http.ServeMux {
 	api("/api", s.handleAPINotFound)
 	api("/api/", s.handleAPINotFound)
 
-	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS), requestTimeout))
-	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(s.handleHealth), requestTimeout))
+	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS)))
+	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(s.handleHealth)))
 	spa := http.NewServeMux()
-	spa.Handle("GET /", withTimeout(http.HandlerFunc(s.handleStatic), requestTimeout))
+	spa.Handle("GET /", withTimeout(http.HandlerFunc(s.handleStatic)))
 	mux.Handle("/", spa)
 
 	return mux
@@ -130,9 +130,9 @@ func (s *Server) feedWrite(h http.HandlerFunc) http.Handler {
 	})))
 }
 
-func withTimeout(h http.Handler, timeout time.Duration) http.Handler {
+func withTimeout(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 
 		// The server has no global write timeout so trial runs can use their own deadline.

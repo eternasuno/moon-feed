@@ -103,7 +103,7 @@ func newFixture(t *testing.T) *fixture {
 		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Engine: engine,
 		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, AppURL: origin,
 	}
-	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, Gate: gate, LLMCalls: usage}
+	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}
 	if err := schedule.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func (f *fixture) startScheduler(t *testing.T) func() {
 // Holding every slot then confirms all workers from that poll have finalized.
 func (f *fixture) drainRuns(t *testing.T) {
 	t.Helper()
-	gate := f.scheduler.Gate
+	gate := f.scheduler.Runner.Gate
 	for range f.prefs.Get().Concurrency {
 		if err := gate.Acquire(t.Context()); err != nil {
 			t.Fatal(err)

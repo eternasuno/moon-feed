@@ -1,9 +1,6 @@
 package catalog
 
-import (
-	"bytes"
-	"encoding/json"
-)
+import "encoding/json"
 
 // Optional is a PATCH field that tells an absent JSON key (Set false) from an explicit null (Set true, Value nil).
 type Optional[T any] struct {
@@ -23,18 +20,12 @@ func Null[T any]() Optional[T] {
 
 func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 	o.Set = true
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		o.Value = nil
-
-		return nil
-	}
-
-	var value T
+	var value *T
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
 
-	o.Value = &value
+	o.Value = value
 
 	return nil
 }

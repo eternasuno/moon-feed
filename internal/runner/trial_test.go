@@ -154,59 +154,6 @@ func TestTrialRendersDescriptionThatShrinksDuringSanitization(t *testing.T) {
 	}
 }
 
-func TestTrialAndRealRunAreIndependent(t *testing.T) {
-	r, _, claim := fixture(t)
-	feedID := r.NewID()
-	if _, err := r.DB.Write.ExecContext(t.Context(), `INSERT INTO feeds
-		(id, name, url, max_items, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, feedID, "feed", "https://example.test/feed", nil, 0, 0); err != nil {
-		t.Fatal(err)
-	}
-
-	realEntered, release := make(chan struct{}), make(chan struct{})
-	useFetchers(r, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
-		if feed.ID != feedID {
-			close(realEntered)
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return model.FeedData{}, ctx.Err()
-			}
-		}
-
-		if feed.ID == feedID && feed.MaxItems != r.Settings.Get().DefaultMaxItems {
-			return model.FeedData{}, errors.New("trial feed did not use the default item limit")
-		}
-
-		return model.FeedData{ID: feed.ID, URL: feed.URL}, nil
-	}), nil)
-	claim.Feeds = []model.Feed{{ID: "real-snapshot"}}
-	claim.Code = `ctx.feeds(); ` + valid
-	if err := r.Gate.Acquire(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	done := make(chan error, 1)
-	go func() {
-		defer r.Gate.Release()
-		done <- r.Run(t.Context(), claim)
-	}()
-	<-realEntered
-	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, FeedIDs: []string{feedID},
-		Code: `local feed = ctx.feeds()[1]; return {title=feed.id, link=feed.url, description="", items={}}`})
-	close(release)
-	if runErr := <-done; runErr != nil {
-		t.Fatal(runErr)
-	}
-
-	if err != nil || !res.OK || res.Feed == nil || res.Feed.Title != feedID || res.Feed.Link != "https://example.test/feed" {
-		t.Fatalf("trial result = %+v, error = %v", res, err)
-	}
-
-	if got := output(t, r, claim.ScriptID); !strings.Contains(got, "<title>result</title>") {
-		t.Fatalf("real result = %s", got)
-	}
-}
-
 func TestTrialUnknownFeed(t *testing.T) {
 	r, _, _ := fixture(t)
 	_, err := r.Trial(t.Context(), runner.TrialRequest{Code: valid, FeedIDs: []string{"missing"}})

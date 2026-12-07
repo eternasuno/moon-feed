@@ -135,7 +135,3 @@ export type SettingsUpdate = Omit<
   browserless_token: string | null;
   llm_api_key: string | null;
 };
-
-export type ErrorResponse = {
-  error: { code: string; message: string; field?: string };
-};

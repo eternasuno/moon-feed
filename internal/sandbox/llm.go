@@ -56,20 +56,10 @@ func llmRequest(promptArg, optsArg lua.Value) (model.LLMRequest, error) {
 	}
 
 	req := model.LLMRequest{Prompt: prompt}
-	if optsArg.IsNil() {
-		return req, nil
-	}
-
-	opts, ok := optsArg.TryTable()
-	if !ok {
-		return model.LLMRequest{}, errors.New("options must be a table")
-	}
-
-	for key, value, _ := opts.Next(lua.NilValue); !key.IsNil(); key, value, _ = opts.Next(key) {
-		name, _ := key.TryString()
-		if err := setLLMOption(&req, name, value); err != nil {
-			return model.LLMRequest{}, err
-		}
+	if err := readOptions(optsArg, func(name string, value lua.Value) error {
+		return setLLMOption(&req, name, value)
+	}); err != nil {
+		return model.LLMRequest{}, err
 	}
 
 	return req, nil

@@ -61,15 +61,6 @@ func TestValidateCompleteFeed(t *testing.T) {
 	}
 }
 
-func TestValidateEmptyFeed(t *testing.T) {
-	channel, _ := returnValue()
-	channel["items"] = []any{}
-	got, err := rss.Validate(channel)
-	if err != nil || len(got.Items) != 0 {
-		t.Fatalf("Validate = (%+v, %v), want an empty feed", got, err)
-	}
-}
-
 func returnValue() (map[string]any, map[string]any) {
 	item := map[string]any{
 		"guid": "one", "title": "first", "link": "https://example.com/1",

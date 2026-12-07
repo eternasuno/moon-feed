@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createFeed } from './records';
+import { createFeed, enterCode, openNewScript } from './records';
 
 const trialCode = `local items = {}
 for _, feed in ipairs(ctx.feeds()) do
@@ -21,18 +21,6 @@ return {
   items = {{guid = 'item-1', title = '无效条目', link = '${fixtureURL}',
     description = '', pubDate = 'yesterday'}},
 }`;
-
-const openNewScript = async (page: Page, name: string) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: '新建脚本' }).click();
-  await page.getByRole('textbox', { name: '脚本名称' }).fill(name);
-};
-
-const enterCode = async (page: Page, code: string) => {
-  const editor = page.getByRole('textbox', { name: 'Lua 脚本' });
-  await editor.press('ControlOrMeta+a');
-  await page.keyboard.insertText(code);
-};
 
 test('Trial-run a draft', async ({ page, request }) => {
   const rss = `新闻 ${randomUUID()}`;

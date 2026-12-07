@@ -188,8 +188,8 @@ func TestRunRecoversPanicAndKeepsLogs(t *testing.T) {
 	host := &fakeHost{panicNow: true}
 	result := sandbox.Run(t.Context(), `ctx.log("before"); return {ctx.now()}`, host, sandbox.DefaultLimits)
 	assertError(t, result.Err, "internal script engine error: clock panic")
-	if !reflect.DeepEqual(result.Logs, []string{"before"}) {
-		t.Fatalf("logs = %#v", result.Logs)
+	if !reflect.DeepEqual(host.logs, []string{"before"}) {
+		t.Fatalf("logs = %#v", host.logs)
 	}
 }
 
@@ -270,7 +270,7 @@ func TestLogTruncation(t *testing.T) {
 			code := `ctx.log("prefix", 3, false, nil); ctx.log("next"); ctx.log("extra"); return {}`
 			result := sandbox.Run(t.Context(), code, host, lim)
 			want := []string{"prefix 3 false nil", "log truncated"}
-			if result.Err != nil || !reflect.DeepEqual(result.Logs, want) || !reflect.DeepEqual(host.logs, want) {
+			if result.Err != nil || !reflect.DeepEqual(host.logs, want) {
 				t.Fatalf("Run = %+v, host logs = %#v, want %v", result, host.logs, want)
 			}
 		})

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { fixtureURL } from './env';
+import { enterCode, openNewScript } from './records';
 
 const llmCode = `local text = assert(ctx.llm('Summarize', {system = 'Be brief'}))
 local data = assert(ctx.llm('Classify', {json = true}))
@@ -21,14 +22,8 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   await expect(page.getByLabel('API 密钥', { exact: true })).toHaveValue('');
   await expect(page.getByText('已设置（••••）；留空保持不变。')).toBeVisible();
 
-  await page.goto('/scripts/new');
-  await page
-    .getByRole('textbox', { name: '脚本名称' })
-    .fill(`LLM ${randomUUID()}`);
-  await page
-    .getByRole('textbox', { name: 'Lua 脚本' })
-    .press('ControlOrMeta+a');
-  await page.keyboard.insertText(llmCode);
+  await openNewScript(page, `LLM ${randomUUID()}`);
+  await enterCode(page, llmCode);
   await page.getByRole('button', { name: '试运行', exact: true }).click();
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(

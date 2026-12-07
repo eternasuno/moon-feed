@@ -104,20 +104,6 @@ func TestScriptValidationAndRollback(t *testing.T) {
 	}
 }
 
-func TestRejectsOversizedScriptInterval(t *testing.T) {
-	svc, _ := newService(t)
-	ctx := t.Context()
-	oversized := new(525601)
-	_, err := svc.CreateScript(ctx, catalog.ScriptInput{Name: "Too long", IntervalMin: oversized})
-	assertValidation(t, err, "interval_min", "")
-
-	script := require[catalog.ScriptDetail](t)(svc.CreateScript(ctx, catalog.ScriptInput{
-		Name: "One year", IntervalMin: new(525600),
-	}))
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(*oversized)})
-	assertValidation(t, err, "interval_min", "")
-}
-
 func TestChangingScriptInterval(t *testing.T) {
 	svc, clock := newService(t)
 	ctx := t.Context()

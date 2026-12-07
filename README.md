@@ -109,7 +109,7 @@ server {
 
 ### Access control
 
-The web UI and `/api` require the admin password. Output feeds under `/rss/` are intentionally public so feed readers can fetch them; anyone who knows a script id can read its output. If outputs must stay private, serve Moonfeed only on a private network or VPN, or restrict `/rss/` at the proxy (for example with an IP allowlist or HTTP Basic auth that your feed reader supports).
+The login page and static assets are public. Sign in with the admin password at `POST /api/login` to start a session. All other API routes require a session. Output feeds under `/rss/` are intentionally public so feed readers can fetch them; anyone who knows a script id can read its output. If outputs must stay private, serve Moonfeed only on a private network or VPN, or restrict `/rss/` at the proxy (for example with an IP allowlist or HTTP Basic auth that your feed reader supports).
 
 ### Data and permissions
 

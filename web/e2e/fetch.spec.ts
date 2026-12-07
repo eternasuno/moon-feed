@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { fixtureURL } from './env';
+import { enterCode, openNewScript } from './records';
 
 const fullTextCode = `local page = assert(ctx.fetch('${fixtureURL}/article.html'))
 local article = assert(ctx.extract(page.body, page.url))
@@ -28,15 +29,8 @@ return {title = '链接', link = page.url, description = '', items = items}`;
 test('Trial-run a script that fetches and extracts a page', async ({
   page,
 }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: '新建脚本' }).click();
-  await page
-    .getByRole('textbox', { name: '脚本名称' })
-    .fill(`全文 ${randomUUID()}`);
-  await page
-    .getByRole('textbox', { name: 'Lua 脚本' })
-    .press('ControlOrMeta+a');
-  await page.keyboard.insertText(fullTextCode);
+  await openNewScript(page, `全文 ${randomUUID()}`);
+  await enterCode(page, fullTextCode);
   await page.getByRole('button', { name: '试运行', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
@@ -50,15 +44,8 @@ test('Trial-run a script that fetches and extracts a page', async ({
 });
 
 test('Trial-run a script that selects links from a page', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: '新建脚本' }).click();
-  await page
-    .getByRole('textbox', { name: '脚本名称' })
-    .fill(`链接 ${randomUUID()}`);
-  await page
-    .getByRole('textbox', { name: 'Lua 脚本' })
-    .press('ControlOrMeta+a');
-  await page.keyboard.insertText(selectLinksCode);
+  await openNewScript(page, `链接 ${randomUUID()}`);
+  await enterCode(page, selectLinksCode);
   await page.getByRole('button', { name: '试运行', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();

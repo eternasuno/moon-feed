@@ -26,7 +26,6 @@ type Scheduler struct {
 	DB       *store.DB
 	Clock    clock.Clock
 	Runner   *runner.Runner
-	Gate     *runner.Gate
 	LLMCalls LLMCalls
 }
 
@@ -122,19 +121,19 @@ func (s *Scheduler) poll(ctx context.Context, cancel context.CancelCauseFunc, ac
 	}
 
 	for _, id := range due {
-		if err := s.Gate.Acquire(ctx); err != nil {
+		if err := s.Runner.Gate.Acquire(ctx); err != nil {
 			return err
 		}
 
 		claim, err := s.claim(ctx, id)
 		if err != nil {
-			s.Gate.Release()
+			s.Runner.Gate.Release()
 
 			return err
 		}
 
 		if claim == nil {
-			s.Gate.Release()
+			s.Runner.Gate.Release()
 
 			continue
 		}
@@ -146,7 +145,7 @@ func (s *Scheduler) poll(ctx context.Context, cancel context.CancelCauseFunc, ac
 }
 
 func (s *Scheduler) runClaim(ctx context.Context, cancel context.CancelCauseFunc, claim runner.Claim) {
-	defer s.Gate.Release()
+	defer s.Runner.Gate.Release()
 	if err := s.Runner.Run(ctx, claim); err != nil {
 		cancel(err)
 	}
