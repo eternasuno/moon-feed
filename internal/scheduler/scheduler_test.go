@@ -15,6 +15,8 @@ import (
 	"github.com/eternasuno/moon-feed/internal/scheduler"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/worker"
+	"github.com/eternasuno/moon-feed/internal/worker/workertest"
 )
 
 const scriptCode = `local f=ctx.feeds(); return {title=f[1].id, link="", description="", items={}}`
@@ -45,6 +47,21 @@ func (f fetchFunc) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, 
 	return f(ctx, feed)
 }
 
+type unexpectedPageFetch struct{}
+
+func (unexpectedPageFetch) Fetch(context.Context, model.FetchRequest) (model.FetchResponse, error) {
+	return model.FetchResponse{}, errors.New("unexpected scheduler page fetch")
+}
+
+func useFeedFetcher(r *runner.Runner, feeds worker.FeedFetcher) {
+	r.Engine = &worker.Client{Spawner: workertest.PipeSpawner{Deps: worker.ServeDeps{
+		Clock: r.Clock,
+		Fetchers: func(worker.Start) (worker.FeedFetcher, worker.PageFetcher) {
+			return feeds, unexpectedPageFetch{}
+		},
+	}}}
+}
+
 func setup(t *testing.T) (*scheduler.Scheduler, pollClock) {
 	t.Helper()
 	db, err := store.OpenMemory(t.Context())
@@ -62,6 +79,9 @@ func setup(t *testing.T) (*scheduler.Scheduler, pollClock) {
 
 	gate := runner.NewGate(1)
 	r := &runner.Runner{DB: db, Clock: fake.Fake, NewID: newID, Settings: prefs, Gate: gate}
+	useFeedFetcher(r, fetchFunc(func(context.Context, model.Feed) (model.FeedData, error) {
+		return model.FeedData{}, errors.New("unexpected scheduler feed fetch")
+	}))
 
 	return &scheduler.Scheduler{DB: db, Clock: fake, Runner: r, Gate: gate, LLMCalls: pruneFunc(func(context.Context) error { return nil })}, fake
 }
@@ -192,7 +212,7 @@ func TestSchedulerClaimsDueInOrderWithOneSlot(t *testing.T) {
 	before := readState(t, s, alreadyRunning)
 	pausedBefore := readState(t, s, paused)
 	entered, release := make(chan string), make(chan struct{})
-	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	useFeedFetcher(s.Runner, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		select {
 		case entered <- feed.ID:
 		case <-ctx.Done():
@@ -205,7 +225,7 @@ func TestSchedulerClaimsDueInOrderWithOneSlot(t *testing.T) {
 		case <-ctx.Done():
 			return model.FeedData{}, ctx.Err()
 		}
-	})
+	}))
 	cancel, done := start(t, s)
 	if got := <-entered; got != firstFeed {
 		t.Fatalf("first started feed = %s, want %s", got, firstFeed)
@@ -262,12 +282,12 @@ func TestSchedulerPollsAgainOnClockTick(t *testing.T) {
 		return nil
 	})
 	entered := make(chan string, 1)
-	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	useFeedFetcher(s.Runner, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		entered <- feed.ID
 		<-ctx.Done()
 
 		return model.FeedData{}, ctx.Err()
-	})
+	}))
 	cancel, done := start(t, s)
 	<-fake.pollReady
 	if pruned != 1 {
@@ -303,7 +323,7 @@ func TestSchedulerReturnsRunDatabaseErrorWhileWaitingForGate(t *testing.T) {
 	second, _ := insertScript(t, s, new(now.UnixMilli()), nil)
 	exec(t, s, `CREATE TRIGGER fail_publish BEFORE INSERT ON outputs BEGIN SELECT RAISE(ABORT, 'publish failed'); END`)
 	entered, release := make(chan string, 1), make(chan struct{})
-	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	useFeedFetcher(s.Runner, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		entered <- feed.ID
 		select {
 		case <-release:
@@ -311,7 +331,7 @@ func TestSchedulerReturnsRunDatabaseErrorWhileWaitingForGate(t *testing.T) {
 		case <-ctx.Done():
 			return model.FeedData{}, ctx.Err()
 		}
-	})
+	}))
 	_, done := start(t, s)
 	if got := <-entered; got != firstFeed {
 		t.Fatalf("first started feed = %s, want %s", got, firstFeed)
@@ -343,12 +363,12 @@ func TestSchedulerUsesScriptTimeoutAndFeedDefault(t *testing.T) {
 	exec(t, s, `UPDATE scripts SET timeout_sec = ? WHERE id = ?`, settings.MinTimeoutSec, scriptID)
 	exec(t, s, `UPDATE feeds SET max_items = NULL WHERE id = ?`, feedID)
 	entered := make(chan model.Feed, 1)
-	s.Runner.Fetcher = fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
+	useFeedFetcher(s.Runner, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		entered <- feed
 		<-ctx.Done()
 
 		return model.FeedData{}, ctx.Err()
-	})
+	}))
 	cancel, done := start(t, s)
 	if got := <-entered; got.ID != feedID || got.MaxItems != s.Runner.Settings.Get().DefaultMaxItems {
 		t.Fatalf("claimed feed = %+v", got)

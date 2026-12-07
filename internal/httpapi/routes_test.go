@@ -17,11 +17,14 @@ import (
 	"github.com/eternasuno/moon-feed/internal/config"
 	"github.com/eternasuno/moon-feed/internal/httpapi"
 	"github.com/eternasuno/moon-feed/internal/ids"
+	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/worker"
+	"github.com/eternasuno/moon-feed/internal/worker/workertest"
 )
 
 const testOrigin = "https://" + authHost
@@ -44,6 +47,27 @@ type trialFunc func(context.Context, runner.TrialRequest) (runner.TrialResult, e
 
 func (f trialFunc) Trial(ctx context.Context, input runner.TrialRequest) (runner.TrialResult, error) {
 	return f(ctx, input)
+}
+
+type unexpectedFeedFetch struct{}
+
+func (unexpectedFeedFetch) Fetch(context.Context, model.Feed) (model.FeedData, error) {
+	return model.FeedData{}, errors.New("unexpected trial feed fetch")
+}
+
+type unexpectedPageFetch struct{}
+
+func (unexpectedPageFetch) Fetch(context.Context, model.FetchRequest) (model.FetchResponse, error) {
+	return model.FetchResponse{}, errors.New("unexpected trial page fetch")
+}
+
+func trialEngine(now clock.Clock) *worker.Client {
+	return &worker.Client{Spawner: workertest.PipeSpawner{Deps: worker.ServeDeps{
+		Clock: now,
+		Fetchers: func(worker.Start) (worker.FeedFetcher, worker.PageFetcher) {
+			return unexpectedFeedFetch{}, unexpectedPageFetch{}
+		},
+	}}}
 }
 
 type routeFixture struct {
@@ -74,7 +98,9 @@ func newRouteFixture(t *testing.T, trial interface {
 	}
 
 	if trial == nil {
-		trial = &runner.Runner{DB: db, Clock: now, Settings: prefs, Gate: runner.NewGate(prefs.Get().Concurrency)}
+		trial = &runner.Runner{
+			DB: db, Clock: now, Settings: prefs, Gate: runner.NewGate(prefs.Get().Concurrency), Engine: trialEngine(now),
+		}
 	}
 
 	catalog := &catalog.Service{DB: db, Clock: now, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: feedChecker{}}

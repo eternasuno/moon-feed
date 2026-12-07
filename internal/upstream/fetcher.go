@@ -18,10 +18,15 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
+// SettingsSource supplies the settings to use for each request.
+type SettingsSource interface {
+	Get() settings.Settings
+}
+
 // Fetcher reads upstream feeds. Client must enforce the netguard egress policy.
 type Fetcher struct {
 	Client   *http.Client
-	Settings *settings.Service
+	Settings SettingsSource
 }
 
 // Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each fingerprint.

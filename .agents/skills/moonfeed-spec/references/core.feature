@@ -115,7 +115,7 @@ Feature: Moonfeed core business
       Given P selects feeds F1 and F2, F1 created before F2
       When P calls ctx.feeds() for the first time in a run
       Then both are fetched live through the egress policy, using the configuration read when the run started
-      And it returns { F1, F2 }, each with id, url, title, link, description and items
+      And it returns { F1, F2 }, each with id, name, url, title, link, description and items
       And each item has id, title, link, description, content and pub_date
 
     Scenario: Repeated calls

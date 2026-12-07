@@ -4,6 +4,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/cache"
@@ -14,16 +15,12 @@ import (
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/store"
+	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
-// Fetcher supplies the current feed for a feed snapshot.
-type Fetcher interface {
-	Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error)
-}
-
-// WebFetcher performs ctx.fetch requests.
-type WebFetcher interface {
-	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
+// Engine executes a script with the parent-side host services.
+type Engine interface {
+	Run(ctx context.Context, host worker.ParentHost, start worker.Start) sandbox.Result
 }
 
 // LanguageModel answers ctx.llm prompts and reports dispatched calls.
@@ -58,13 +55,15 @@ type Runner struct {
 	Clock    clock.Clock
 	NewID    ids.NewID
 	Settings *settings.Service
-	Fetcher  Fetcher
-	Web      WebFetcher
-	LLM      LanguageModel
-	LLMCalls LLMCalls
-	Cache    *cache.Store
-	Gate     *Gate
-	AppURL   string
+	// Engine runs one script; production uses worker.Client.
+	Engine Engine
+	// AllowPrivate is passed to the worker's egress-guarded HTTP client.
+	AllowPrivate bool
+	LLM          LanguageModel
+	LLMCalls     LLMCalls
+	Cache        *cache.Store
+	Gate         *Gate
+	AppURL       string
 }
 
 // Run executes a claim whose gate slot is held by the caller. Only database errors are fatal.
@@ -115,14 +114,38 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost) (re
 		}
 	}()
 
-	limits := sandbox.DefaultLimits
-	limits.Memory = host.claim.Limits.MemoryBytes
-	run := sandbox.Run(timedCtx, code, host, limits)
+	start := r.workerStart(timedCtx, code, host.claim, cfg)
+	run := r.Engine.Run(timedCtx, host, start)
 	if run.Err != nil {
-		return execution{err: errors.New(cfg.Redact(run.Err.Error()))}
+		return execution{err: redactRunError(ctx, host.claim.ScriptID, cfg, run.Err)}
 	}
 
 	return r.render(host.claim.ScriptID, run.Value)
+}
+
+func (r *Runner) workerStart(ctx context.Context, code string, claim Claim, cfg settings.Settings) worker.Start {
+	limits := sandbox.DefaultLimits
+	limits.Memory = claim.Limits.MemoryBytes
+	cfg.LLMAPIKey = ""
+	start := worker.Start{
+		Code: code, Limits: limits, Feeds: claim.Feeds, Settings: cfg, AllowPrivate: r.AllowPrivate,
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		start.HasDeadline = true
+		start.DeadlineUnixMilli = deadline.UnixMilli()
+	}
+
+	return start
+}
+
+func redactRunError(ctx context.Context, scriptID string, cfg settings.Settings, err error) error {
+	var engineErr *worker.EngineError
+	if errors.As(err, &engineErr) {
+		slog.WarnContext(ctx, "script worker failed", "script_id", scriptID,
+			"diagnostics", cfg.Redact(engineErr.Diagnostics))
+	}
+
+	return errors.New(cfg.Redact(err.Error()))
 }
 
 func (r *Runner) render(scriptID string, value any) execution {

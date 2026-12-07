@@ -5,12 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sync/atomic"
 
 	"github.com/eternasuno/moon-feed/internal/cache"
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/settings"
-	"golang.org/x/sync/errgroup"
+	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
 type scriptHost struct {
@@ -23,71 +22,7 @@ type scriptHost struct {
 	dbErr   error
 }
 
-func (h *scriptHost) Feeds(ctx context.Context) ([]model.FeedData, error) {
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(4)
-	feeds := make([]model.FeedData, len(h.claim.Feeds))
-	var decodedBytes atomic.Uint64
-	for i, config := range h.claim.Feeds {
-		if ctx.Err() != nil {
-			break
-		}
-
-		group.Go(func() error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-
-			return h.fetchFeed(ctx, config, &feeds[i], &decodedBytes)
-		})
-	}
-
-	if err := group.Wait(); err != nil {
-		return nil, err
-	}
-
-	return feeds, nil
-}
-
-func (h *scriptHost) fetchFeed(ctx context.Context, config model.Feed, dest *model.FeedData, decodedBytes *atomic.Uint64) error {
-	feed, err := h.runner.Fetcher.Fetch(ctx, config)
-	if err != nil {
-		return err
-	}
-
-	limit := h.claim.Limits.MemoryBytes
-	if decodedBytes.Add(feedTextBytes(feed)) > limit {
-		return fmt.Errorf("feed data exceeds the memory limit (%d MiB)", limit/uint64(settings.MiB(1)))
-	}
-
-	*dest = feed
-
-	return nil
-}
-
-func feedTextBytes(feed model.FeedData) uint64 {
-	size := uint64(len(feed.ID)) + uint64(len(feed.URL)) + optionalTextBytes(feed.Title, feed.Link, feed.Description)
-	for _, item := range feed.Items {
-		size += uint64(len(item.ID)) + optionalTextBytes(item.Title, item.Link, item.Description, item.Content)
-	}
-
-	return size
-}
-
-func optionalTextBytes(fields ...*string) uint64 {
-	var size uint64
-	for _, field := range fields {
-		if field != nil {
-			size += uint64(len(*field))
-		}
-	}
-
-	return size
-}
-
-func (h *scriptHost) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
-	return h.runner.Web.Fetch(ctx, req)
-}
+var _ worker.ParentHost = (*scriptHost)(nil)
 
 // LLM enforces the daily quota and records every dispatched call.
 func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {
@@ -167,8 +102,4 @@ func (h *scriptHost) recordDBError(ctx context.Context, err error) {
 
 func (h *scriptHost) Log(line string) {
 	h.logs = append(h.logs, h.secrets.Redact(line))
-}
-
-func (h *scriptHost) Now() int64 {
-	return h.runner.Clock.Now().UnixMilli()
 }
