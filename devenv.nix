@@ -55,4 +55,18 @@
         pnpm --dir "$DEVENV_ROOT/web" exec playwright test "$@"
     '';
   };
+
+  # Release artifacts for the Dockerfile: the SPA, static linux/amd64 and
+  # linux/arm64 binaries, and the empty /data directory, all under out/.
+  scripts.release-build.exec = ''
+    set -euo pipefail
+    out="$DEVENV_ROOT/out"
+    rm -rf "$out"
+    pnpm --dir "$DEVENV_ROOT/web" build
+    for arch in amd64 arm64; do
+      CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -C "$DEVENV_ROOT" \
+        -trimpath -ldflags="-s -w" -o "$out/linux/$arch/moonfeed" ./cmd/moonfeed
+    done
+    mkdir -m 0700 "$out/empty-data"
+  '';
 }
