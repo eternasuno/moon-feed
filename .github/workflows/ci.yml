@@ -1,7 +1,11 @@
 name: CI
 
+# Fast checks on every pull request push. Pushes to main also refresh the
+# caches that pull requests restore from.
 on:
   pull_request:
+    branches: [main]
+  push:
     branches: [main]
   merge_group:
 
@@ -14,50 +18,27 @@ concurrency:
 
 jobs:
   ci:
-    name: ci
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: devenv shell -- bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.9.0
+      - uses: ./.github/actions/devenv
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Frontend install
-        run: pnpm --dir web install --frozen-lockfile
-
-      - name: Frontend check
-        run: pnpm --dir web check
-
-      - name: Frontend test
-        run: pnpm --dir web test
-
-      - name: Frontend build
+      # go:embed needs web/dist before Go lint and tests.
+      - name: Build web
         run: pnpm --dir web build
 
-      - name: Cross-compile
-        run: |
-          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/moonfeed
-          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/moonfeed
+      - name: Check
+        run: check
 
-      - name: Go lint
-        run: go tool golangci-lint run ./...
-
-      - name: Go test
-        run: go test -race -timeout=30s ./...
+      - name: Test
+        run: tests
 
       - name: Worker process tests
         run: go test -tags workerprocess -count=1 ./internal/worker/
@@ -65,29 +46,20 @@ jobs:
       - name: Native store smoke
         run: go test -tags native -run TestNativeOpenReopen ./internal/store/
 
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Cross-compile
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/moonfeed
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/moonfeed
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Go vet
-        run: go vet ./internal/store/
-
-      - name: Native store tests
-        run: go test -tags native ./internal/store/
-
-      - name: Worker process tests
-        run: go test -tags workerprocess -count=1 ./internal/worker/
-
-  macos:
-    runs-on: macos-latest
+  # Platform-specific code in the native store and worker packages. devenv
+  # does not run on Windows, and these packages only need Go.
+  native:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, macos]
+    runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

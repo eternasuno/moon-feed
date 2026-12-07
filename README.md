@@ -4,7 +4,35 @@ Moonfeed is a self-hosted, single-user RSS post-processing service. Configure up
 
 ## Run with Docker
 
+Images are published to GitHub Container Registry for every release (`ghcr.io/eternasuno/moon-feed`, tagged with the version and `latest`; `linux/amd64` and `linux/arm64`).
+
 Export `APP_PASSWORD` and `SESSION_SECRET` before starting the container. Generate a session secret once with `openssl rand -hex 32` and reuse it across restarts.
+
+### Docker Compose
+
+Save this as `docker-compose.yml` and run `docker compose up -d`:
+
+```yaml
+services:
+  moonfeed:
+    image: ghcr.io/eternasuno/moon-feed:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      APP_URL: http://localhost:8080
+      GOMEMLIMIT: 256MiB
+    mem_limit: 1280m
+    volumes:
+      - moonfeed-data:/data
+
+volumes:
+  moonfeed-data:
+```
+
+### docker run
 
 ```sh
 docker run -d --name moonfeed -p 8080:8080 \

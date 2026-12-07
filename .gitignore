@@ -11,6 +11,7 @@ devenv.local.yaml
 
 # Build output (`devenv shell -- build`)
 /moonfeed
+/out/
 node_modules/
 web/dist/
 
