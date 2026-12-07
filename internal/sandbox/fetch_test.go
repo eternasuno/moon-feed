@@ -75,7 +75,11 @@ func TestFetchRejectsInvalidArguments(t *testing.T) {
 		`ctx.fetch(1)`:                          "url must be a string",
 		`ctx.fetch("u", "opts")`:                "options must be a table",
 		`ctx.fetch("u", { method = "PUT" })`:    "method must be GET, POST or HEAD",
-		`ctx.fetch("u", { timeout = 0 })`:       `invalid option "timeout"`,
+		`ctx.fetch("u", { timeout = 0 })`:       "timeout must be between 1 and 3600 seconds",
+		`ctx.fetch("u", { timeout = 0.5 })`:     "timeout must be between 1 and 3600 seconds",
+		`ctx.fetch("u", { timeout = 1e-10 })`:   "timeout must be between 1 and 3600 seconds",
+		`ctx.fetch("u", { timeout = 3601 })`:    "timeout must be between 1 and 3600 seconds",
+		`ctx.fetch("u", { timeout = 0/0 })`:     "timeout must be between 1 and 3600 seconds",
 		`ctx.fetch("u", { timeout = "5" })`:     `invalid option "timeout"`,
 		`ctx.fetch("u", { headers = { 1 } })`:   `invalid option "headers"`,
 		`ctx.fetch("u", { browser = true })`:    `unknown option "browser"`,
@@ -86,6 +90,23 @@ func TestFetchRejectsInvalidArguments(t *testing.T) {
 		t.Run(call, func(t *testing.T) {
 			assertError(t, sandbox.Run(t.Context(), call+" return {}", host, sandbox.DefaultLimits).Err, want)
 		})
+	}
+}
+
+func TestFetchAcceptsTimeoutBounds(t *testing.T) {
+	var got []time.Duration
+	host := &fakeHost{fetch: func(_ context.Context, req model.FetchRequest) (model.FetchResponse, error) {
+		got = append(got, req.Timeout)
+
+		return model.FetchResponse{}, nil
+	}}
+	code := `ctx.fetch("u", { timeout = 1 }) ctx.fetch("u", { timeout = 3600 }) return {}`
+	if result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+
+	if want := []time.Duration{time.Second, time.Hour}; !reflect.DeepEqual(got, want) {
+		t.Errorf("timeouts = %v, want %v", got, want)
 	}
 }
 
