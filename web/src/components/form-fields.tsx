@@ -136,6 +136,13 @@ export const NumberField = (
   );
 };
 
+/** An empty input follows the global default. */
+export const readOptionalNumber = (data: FormData, name: string) => {
+  const value = data.get(name);
+
+  return value === null || value === '' ? null : Number(value);
+};
+
 export const fieldError = (error: unknown, name: string) =>
   error instanceof ApiError && error.field === name ? error : undefined;
 

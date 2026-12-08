@@ -19,9 +19,6 @@ const ThemeContext = createContext<Theme>();
 
 const themeKey = 'moonfeed.theme';
 
-/** The daisyUI theme each explicit preference selects. */
-const themeNames = { light: 'winter', dark: 'night' } as const;
-
 const initialTheme = (): ThemePreference => {
   try {
     const saved = localStorage.getItem(themeKey);
@@ -32,12 +29,14 @@ const initialTheme = (): ThemePreference => {
   }
 };
 
+const daisyThemes = { light: 'winter', dark: 'night' } as const;
+
 const applyTheme = (theme: ThemePreference) => {
   const root = document.documentElement;
   if (theme === 'system') {
     root.removeAttribute('data-theme');
   } else {
-    root.dataset.theme = themeNames[theme];
+    root.dataset.theme = daisyThemes[theme];
   }
 
   try {

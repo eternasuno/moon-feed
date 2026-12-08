@@ -105,9 +105,6 @@ test('A trial reaches its deadline and the next trial succeeds', async ({
 }) => {
   test.setTimeout(90_000);
   await openNewScript(page, `运行超时 ${randomUUID()}`);
-  await page
-    .getByRole('switch', { name: '运行超时 使用全局默认值', exact: true })
-    .uncheck();
   await page.getByRole('spinbutton', { name: '运行超时' }).fill('30');
   await enterCode(page, 'while true do end');
   const trial = page.getByRole('button', { name: '试运行', exact: true });
@@ -126,9 +123,6 @@ test('A trial exceeds its memory limit and the next trial succeeds', async ({
   page,
 }) => {
   await openNewScript(page, `内存上限 ${randomUUID()}`);
-  await page
-    .getByRole('switch', { name: '内存上限 使用全局默认值', exact: true })
-    .uncheck();
   await page.getByRole('spinbutton', { name: '内存上限' }).fill('16');
   await enterCode(page, 'local s = "x" while true do s = s .. s end');
   const trial = page.getByRole('button', { name: '试运行', exact: true });

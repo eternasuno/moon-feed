@@ -135,7 +135,7 @@ const SettingsPanel = (
   props: Omit<WorkspaceProps, 'id'> & { workspace: Workspace }
 ) => (
   <fieldset
-    class="grid w-full max-w-4xl gap-6"
+    class="grid w-full max-w-3xl gap-5"
     disabled={props.workspace.blocked()}
   >
     <ScriptSettings
