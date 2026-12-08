@@ -10,6 +10,10 @@ export const zh = {
   'script.memory': '内存上限',
   'script.cache': '缓存上限',
   'script.limits': '调度与限制',
+  'script.limits.hint':
+    '留空即跟随全局默认值，可在「设置 › 调度和默认值」中修改。',
+  'script.basics': '基本信息',
+  'script.selected': '已选 {count} / {total}',
   'script.interval.hint': '定时运行的间隔。',
   'script.timeout.hint': '单次运行允许的最长时间。',
   'script.memory.hint': 'Lua 运行时可使用的内存。',
@@ -60,6 +64,10 @@ export const en = {
   'script.memory': 'Memory limit',
   'script.cache': 'Cache limit',
   'script.limits': 'Schedule and limits',
+  'script.limits.hint':
+    'Leave a field empty to follow the global default, set in Settings › Scheduling and defaults.',
+  'script.basics': 'Basics',
+  'script.selected': '{count} of {total} selected',
   'script.interval.hint': 'How often the scheduled run starts.',
   'script.timeout.hint': 'Longest time a single run may take.',
   'script.memory.hint': 'Memory available to the Lua runtime.',

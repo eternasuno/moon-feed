@@ -7,6 +7,7 @@ import type {
   Settings,
   TrialRequest,
 } from '../../api/types';
+import { readOptionalNumber } from '../form-fields';
 import { highlightScriptError, scriptErrorLine } from './code-mirror';
 import { useScriptTrial } from './script-trial';
 import { settingsField } from './settings-fields';
@@ -21,20 +22,14 @@ export type WorkspaceProps = {
   defaults: Settings;
 };
 
-const readOverride = (data: FormData, field: string) => {
-  const value = data.get(field);
-
-  return value === null ? null : Number(value);
-};
-
 const readScriptInput = (data: FormData, code: string): ScriptInput => ({
   name: String(data.get('name') ?? '').trim(),
   code,
   feed_ids: data.getAll('feed_ids').map(String),
-  interval_min: readOverride(data, 'interval_min'),
-  timeout_sec: readOverride(data, 'timeout_sec'),
-  memory_mib: readOverride(data, 'memory_mib'),
-  cache_mib: readOverride(data, 'cache_mib'),
+  interval_min: readOptionalNumber(data, 'interval_min'),
+  timeout_sec: readOptionalNumber(data, 'timeout_sec'),
+  memory_mib: readOptionalNumber(data, 'memory_mib'),
+  cache_mib: readOptionalNumber(data, 'cache_mib'),
 });
 
 const focusField = (form: HTMLFormElement, name: string) => {
@@ -238,8 +233,8 @@ const readTrialInput = (
   code: string,
   id?: string
 ): TrialRequest => {
-  const timeout = readOverride(data, 'timeout_sec');
-  const memory = readOverride(data, 'memory_mib');
+  const timeout = readOptionalNumber(data, 'timeout_sec');
+  const memory = readOptionalNumber(data, 'memory_mib');
 
   return {
     code,

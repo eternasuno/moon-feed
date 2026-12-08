@@ -57,65 +57,63 @@ const overrideGlobalInterval = async (
   user: ReturnType<typeof renderApp>['user'],
   value: string
 ) => {
-  const useGlobal = screen.getByRole('switch', {
-    name: 'Run interval Use global default',
-  });
-  expect(useGlobal).toBeChecked();
-  const inheritedInterval = screen.getByRole('spinbutton', {
-    name: 'Run interval',
-  });
-  expect(inheritedInterval).toBeVisible();
-  expect(inheritedInterval).toBeDisabled();
-  expect(inheritedInterval).toHaveValue(60);
-  await user.click(useGlobal);
   const interval = screen.getByRole('spinbutton', { name: 'Run interval' });
-  expect(interval).toBeEnabled();
-  expect(interval).toHaveValue(60);
-  await user.clear(interval);
+  expect(interval).toHaveValue(null);
+  expect(interval).toHaveAccessibleDescription(/Global default · 60/);
   await user.type(interval, value);
 };
 
-test('creates a script with the current settings and opens its detail route', async () => {
-  const created = makeScriptDetail({
-    name: 'Evening news',
-    code: changedCode,
-    interval_min: 30,
-  });
-  vi.mocked(scripts.create).mockResolvedValue(created);
-  vi.mocked(scripts.get).mockResolvedValue(created);
-  const { user } = renderApp('/scripts/new');
-  replaceCode(await findEditor(), changedCode);
-  await user.click(screen.getByRole('tab', { name: 'Settings' }));
-  await user.type(
-    screen.getByRole('textbox', { name: 'Script name' }),
-    created.name
-  );
-  await overrideGlobalInterval(user, '30');
-  await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
-  await user.click(saveButton());
-
-  expect(
-    await screen.findByRole('heading', { name: created.name })
-  ).toBeVisible();
-  expect(window.location.pathname).toBe(route);
-  expect(scripts.create).toHaveBeenCalledExactlyOnceWith(
-    {
-      name: created.name,
+test.each([
+  ['the current settings', 30],
+  ['all limits inherited', null],
+  ['a custom interval equal to the global default', 60],
+])(
+  'creates a script with %s and opens its detail route',
+  async (_, interval) => {
+    const created = makeScriptDetail({
+      name: 'Evening news',
       code: changedCode,
-      interval_min: 30,
-      timeout_sec: null,
-      memory_mib: null,
-      cache_mib: null,
-      feed_ids: ['feed-1'],
-    },
-    expect.any(AbortSignal)
-  );
-  expect(scripts.get).toHaveBeenCalledExactlyOnceWith(
-    created.id,
-    expect.any(AbortSignal)
-  );
-  expect(localStorage.getItem('moonfeed.draft.new')).toBeNull();
-});
+      interval_min: interval,
+    });
+    vi.mocked(scripts.create).mockResolvedValue(created);
+    vi.mocked(scripts.get).mockResolvedValue(created);
+    const { user } = renderApp('/scripts/new');
+    replaceCode(await findEditor(), changedCode);
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Script name' }),
+      created.name
+    );
+    if (interval !== null) {
+      await overrideGlobalInterval(user, String(interval));
+    }
+
+    await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
+    await user.click(saveButton());
+
+    expect(
+      await screen.findByRole('heading', { name: created.name })
+    ).toBeVisible();
+    expect(window.location.pathname).toBe(route);
+    expect(scripts.create).toHaveBeenCalledExactlyOnceWith(
+      {
+        name: created.name,
+        code: changedCode,
+        interval_min: interval,
+        timeout_sec: null,
+        memory_mib: null,
+        cache_mib: null,
+        feed_ids: ['feed-1'],
+      },
+      expect.any(AbortSignal)
+    );
+    expect(scripts.get).toHaveBeenCalledExactlyOnceWith(
+      created.id,
+      expect.any(AbortSignal)
+    );
+    expect(localStorage.getItem('moonfeed.draft.new')).toBeNull();
+  }
+);
 
 test.each(['button', 'Ctrl+S'])(
   'saves an existing draft via %s',
@@ -240,11 +238,6 @@ const overrideDraftLimits = async (
     ['Run timeout', '90'],
     ['Memory limit', '64'],
   ] as const) {
-    await user.click(
-      screen.getByRole('switch', {
-        name: `${label} Use global default`,
-      })
-    );
     const field = screen.getByRole('spinbutton', { name: label });
     await user.clear(field);
     await user.type(field, override);
@@ -303,6 +296,9 @@ test('shows the invalid-return error from a new script trial', async () => {
     { code, feed_ids: [] },
     expect.any(AbortSignal)
   );
+  const [[request]] = vi.mocked(scripts.trial).mock.calls;
+  expect(request).not.toHaveProperty('timeout_sec');
+  expect(request).not.toHaveProperty('memory_mib');
   expectLineTwoMarked(editor);
   expect(
     screen.queryByRole('heading', { name: 'Items' })
