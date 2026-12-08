@@ -67,10 +67,7 @@ const ScriptName = (props: { initial: string; error: unknown }) => {
         <input
           id={id}
           name="name"
-          class={[
-            'input w-full max-w-lg',
-            { 'input-error': Boolean(props.error) },
-          ]}
+          class={['input w-full', { 'input-error': Boolean(props.error) }]}
           defaultValue={props.initial}
           pattern={'.*\\S.*'}
           required
