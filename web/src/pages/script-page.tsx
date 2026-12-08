@@ -172,7 +172,6 @@ const CodePanel = (props: { workspace: Workspace }) => {
   return (
     <div class="grid min-w-0 gap-4">
       <div class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100 transition-colors focus-within:border-primary/60">
-        <CodeToolbar workspace={props.workspace} />
         <div
           ref={(host) => {
             props.workspace.refs.editorHost = host;
@@ -183,6 +182,7 @@ const CodePanel = (props: { workspace: Workspace }) => {
       <Show when={codeError()}>
         {(error) => <ErrorAlert id={errorId} error={error()} />}
       </Show>
+      <CodeActions workspace={props.workspace} />
       <RunOutput workspace={props.workspace} />
     </div>
   );
@@ -227,19 +227,18 @@ const useCodeErrorDescription = (
   );
 };
 
-const CodeToolbar = (props: { workspace: Workspace }) => {
+const CodeActions = (props: { workspace: Workspace }) => {
   const { t } = useI18n();
   const pending = () => props.workspace.preview.pending();
 
   return (
-    <div class="flex flex-wrap items-center gap-2 border-b border-base-300 bg-base-200/60 px-3 py-2">
-      <span class="me-auto text-sm font-medium text-base-content/70">
-        {t('script.editor')}
-      </span>
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="me-auto">
+        <ScriptDocs disabled={props.workspace.blocked()} />
+      </div>
       <span role="status" class="text-sm text-base-content/70">
         <Show when={pending()}>{t('script.trialPending')}</Show>
       </span>
-      <ScriptDocs disabled={props.workspace.blocked()} />
       <button
         type="button"
         class="btn btn-primary btn-sm"

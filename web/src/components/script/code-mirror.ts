@@ -60,16 +60,18 @@ const themeHighlight = HighlightStyle.define([
 
 const activeLine = 'color-mix(in oklab, var(--color-primary) 7%, transparent)';
 
-const editorMinHeight = 'min(30rem, 60dvh)';
+// A fixed height keeps the actions and trial results right below the editor;
+// long scripts scroll inside it.
+const editorHeight = 'min(28rem, 60dvh)';
 
 const editorTheme = EditorView.theme({
-  '&': { maxHeight: '75dvh', fontSize: '0.875rem' },
+  '&': { height: editorHeight, fontSize: '0.875rem' },
   // The editor card draws the focus ring; CodeMirror's dotted outline would
   // only add a line under the toolbar.
   '&.cm-focused': { outline: 'none' },
-  // A minimum height on the content and gutter (not the scroller) keeps the
-  // gutter running the full height of the editor.
-  '.cm-content, .cm-gutter': { minHeight: editorMinHeight },
+  // Content and gutter fill the editor, so the gutter rule runs its full
+  // height even for a short script.
+  '.cm-content, .cm-gutter': { minHeight: '100%' },
   '.cm-content': { padding: '0.5rem 0', caretColor: 'currentColor' },
   '.cm-line': { padding: '0 0.75rem' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },
