@@ -5,6 +5,7 @@ import type {
   ScriptSummary,
   Settings,
   Stats,
+  TrialResult,
 } from '../src/api/types';
 
 export const now = Date.UTC(2026, 11, 1, 12, 0, 0);
@@ -81,6 +82,35 @@ export const makeSettings = (): Settings => ({
   llm_timeout_sec: 120,
   llm_daily_token_limit: 0,
 });
+
+export const trialSuccess: TrialResult = {
+  ok: true,
+  error: '',
+  logs: ['trial log'],
+  feed: {
+    title: 'Trial feed',
+    link: '',
+    description: '',
+    items: [
+      {
+        guid: '1',
+        title: 'Headline',
+        link: 'https://example.com/news',
+        description: '<strong>Preview</strong>',
+        pub_date: now,
+      },
+      {
+        guid: '2',
+        title: 'Mail item',
+        link: 'mailto:news@example.com',
+        description: '',
+        pub_date: Date.UTC(2026, 11, 2, 12),
+      },
+    ],
+  },
+  xml: '<rss><channel /></rss>',
+  elapsed_ms: 19,
+};
 
 export const deferred = <T>() => {
   let resolve!: (value: T) => void;

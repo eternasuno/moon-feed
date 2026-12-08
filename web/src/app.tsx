@@ -2,12 +2,13 @@ import {
   createRouter,
   defineRoute,
   defineRoutes,
+  useIsRouting,
   useNavigate,
 } from '@solidjs/router';
-import { onSettled } from 'solid-js';
+import { onSettled, Show } from 'solid-js';
 import { AuthenticatedLayout } from './components/shell';
 import { ToastProvider } from './components/toast';
-import { I18nProvider } from './i18n';
+import { I18nProvider, useI18n } from './i18n';
 import { FeedsPage } from './pages/feeds';
 import { HomePage } from './pages/home';
 import { Login } from './pages/login';
@@ -29,21 +30,47 @@ const Router = createRouter({
       component: AuthenticatedLayout,
       children: defineRoutes([
         defineRoute({ path: '/', component: HomePage }),
-        defineRoute({ path: '/scripts/new', component: ScriptPage }),
-        defineRoute({ path: '/scripts/:id', component: ScriptPage }),
         defineRoute({ path: '/feeds', component: FeedsPage }),
         defineRoute({ path: '/settings', component: SettingsPage }),
+        defineRoute({ path: '/scripts/new', component: ScriptPage }),
+        defineRoute({ path: '/scripts/:id', component: ScriptPage }),
       ]),
     }),
     defineRoute({ path: '/*rest', component: HomeRedirect }),
   ]),
 });
 
+const NavigationStatus = () => {
+  const routing = useIsRouting();
+  const { t } = useI18n();
+
+  return (
+    <Show when={routing()}>
+      <div
+        role="status"
+        class="pointer-events-none fixed inset-x-0 top-0 z-40 h-1"
+      >
+        <progress
+          class="progress progress-primary block h-full w-full rounded-none"
+          aria-label={t('app.loading')}
+        />
+      </div>
+    </Show>
+  );
+};
+
 export const App = () => (
   <I18nProvider>
     <ThemeProvider>
       <ToastProvider>
-        <Router />
+        <Router>
+          {(props) => (
+            <>
+              <NavigationStatus />
+              {props.children}
+            </>
+          )}
+        </Router>
       </ToastProvider>
     </ThemeProvider>
   </I18nProvider>

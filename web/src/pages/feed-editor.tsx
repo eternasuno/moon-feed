@@ -1,22 +1,19 @@
 import type { JSX } from '@solidjs/web';
-import {
-  createSignal,
-  createUniqueId,
-  onCleanup,
-  onSettled,
-  Show,
-} from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import { create, update } from '../api/feeds';
 import type { Feed, FeedInput } from '../api/types';
+import { ModalDialog } from '../components/confirm-dialog';
 import { ErrorAlert } from '../components/feedback';
 import {
   fieldError,
   formError,
-  OverridableNumberField,
+  readOptionalNumber,
   TextField,
 } from '../components/form-fields';
+import { InheritableNumberField } from '../components/inheritable-number-field';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
+import { usePageSignal } from '../resources';
 
 type EditorProps = {
   feed?: Feed;
@@ -26,158 +23,159 @@ type EditorProps = {
 };
 
 const readInput = (data: FormData): FeedInput => {
-  const url = String(data.get('url')).trim();
   const name = String(data.get('name')).trim();
-  const maxItems = data.get('max_items');
 
   return {
-    url,
+    url: String(data.get('url')).trim(),
     name: name || undefined,
-    max_items: maxItems === null ? null : Number(maxItems),
+    max_items: readOptionalNumber(data, 'max_items'),
   };
 };
 
 const useSaveFeed = (props: EditorProps) => {
   const { t } = useI18n();
-  const toast = useToast();
-  const [pending, setPending] = createSignal(false, {
-    name: 'saving feed',
-  });
+  const { show } = useToast();
+  const signal = usePageSignal();
+  const [pending, setPending] = createSignal(false, { name: 'saving feed' });
   const [error, setError] = createSignal<unknown>(null, {
     name: 'save feed error',
   });
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  const saveInput = async (input: FeedInput) => {
-    const feed = props.feed;
+  const save = async (input: FeedInput) => {
     setPending(true);
     setError(null);
-    const save = feed
-      ? update(feed.id, input, controller.signal)
-      : create(input, controller.signal);
     try {
-      await save;
+      const feed = props.feed;
+      if (feed) await update(feed.id, input, signal);
+      else await create(input, signal);
+      if (signal.aborted) return;
+
+      show(() => t('feeds.saved'));
+      props.onSaved();
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure);
-
-      return;
+      if (!signal.aborted) setError(failure);
     } finally {
-      setPending(false);
+      if (!signal.aborted) setPending(false);
     }
-
-    if (controller.signal.aborted) return;
-
-    props.onClose();
-    toast.show(t('feeds.saved'));
-    props.onSaved();
   };
-
   const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
     event.preventDefault();
     if (pending()) return;
 
-    void saveInput(readInput(new FormData(event.currentTarget)));
+    void save(readInput(new FormData(event.currentTarget)));
   };
 
-  return { pending, error, clearError: () => setError(null), submit };
+  return { pending, error, submit, clearError: () => setError(null) };
 };
 
 export const FeedEditor = (props: EditorProps) => {
   const { t } = useI18n();
-  const titleId = createUniqueId();
-  let dialog: HTMLDialogElement | undefined;
-  let form: HTMLFormElement | undefined;
   const save = useSaveFeed(props);
-  onSettled(() => {
-    dialog?.showModal();
-
-    return () => dialog?.close();
-  });
+  let form: HTMLFormElement | undefined;
 
   return (
-    <dialog
-      ref={dialog}
-      class="modal"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!save.pending()) props.onClose();
-      }}
+    <ModalDialog
+      open
+      title={t(props.feed ? 'feeds.edit' : 'feeds.add')}
+      pending={save.pending()}
+      onClose={props.onClose}
     >
       <form
         ref={form}
-        class="modal-box grid gap-4"
+        class="grid min-w-0 gap-4"
         onSubmit={save.submit}
         onInput={save.clearError}
       >
-        <h2 id={titleId} class="text-lg font-semibold">
-          {t(props.feed ? 'feeds.edit' : 'feeds.add')}
-        </h2>
-        <Show when={formError(save.error(), form)}>
-          {(error) => <ErrorAlert error={error()} />}
-        </Show>
         <FeedFields
           feed={props.feed}
           defaultMaxItems={props.defaultMaxItems}
-          error={save.error()}
           pending={save.pending()}
+          error={save.error()}
         />
-        <div class="modal-action">
-          <button
-            type="button"
-            class="btn btn-ghost"
-            disabled={save.pending()}
-            onClick={() => props.onClose()}
-          >
-            {t('confirm.cancel')}
-          </button>
-          <button
-            type="submit"
-            class="btn btn-primary"
-            disabled={save.pending()}
-          >
-            {t(save.pending() ? 'feeds.saving' : 'feeds.save')}
-          </button>
-        </div>
+        <Show when={formError(save.error(), form)}>
+          {(error) => <ErrorAlert error={error()} />}
+        </Show>
+        <EditorActions pending={save.pending()} onClose={props.onClose} />
       </form>
-    </dialog>
+    </ModalDialog>
   );
 };
 
 const FeedFields = (props: {
   feed?: Feed;
   defaultMaxItems: number;
-  error: unknown;
   pending: boolean;
+  error: unknown;
 }) => {
   const { t } = useI18n();
 
   return (
-    <fieldset class="grid gap-4" disabled={props.pending}>
+    <fieldset disabled={props.pending} class="grid min-w-0 gap-4">
       <TextField
-        type="url"
         name="url"
+        type="url"
         label={t('feeds.url')}
+        hint={t('feeds.url.hint')}
         value={props.feed?.url ?? ''}
-        error={fieldError(props.error, 'url')}
         required
+        error={fieldError(props.error, 'url')}
       />
       <TextField
         name="name"
         label={t('feeds.name')}
+        placeholder={t('feeds.name.placeholder')}
         value={props.feed?.name ?? ''}
         error={fieldError(props.error, 'name')}
       />
-      <OverridableNumberField
+      <InheritableNumberField
         name="max_items"
+        layout="stacked"
         label={t('feeds.maxItems')}
-        value={props.feed?.max_items ?? null}
-        global={props.defaultMaxItems}
+        description={t('feeds.maxItems.hint')}
         unit={t('settings.unit.items')}
         min={1}
         max={500}
+        value={props.feed?.max_items ?? null}
+        global={props.defaultMaxItems}
         error={fieldError(props.error, 'max_items')}
       />
     </fieldset>
+  );
+};
+
+const EditorActions = (props: { pending: boolean; onClose: () => void }) => {
+  const { t } = useI18n();
+
+  return (
+    <div class="modal-action mt-2 flex-wrap">
+      <button
+        type="button"
+        class="btn btn-ghost"
+        disabled={props.pending}
+        onClick={props.onClose}
+      >
+        {t('confirm.cancel')}
+      </button>
+      <button type="submit" class="btn btn-primary" disabled={props.pending}>
+        <span class="grid items-center">
+          <span
+            class={['col-start-1 row-start-1', { invisible: props.pending }]}
+          >
+            {t('feeds.save')}
+          </span>
+          <span
+            class={[
+              'col-start-1 row-start-1 flex items-center justify-center gap-2',
+              { invisible: !props.pending },
+            ]}
+          >
+            <span
+              aria-hidden="true"
+              class="loading loading-spinner loading-xs"
+            />
+            {t('feeds.saving')}
+          </span>
+        </span>
+      </button>
+    </div>
   );
 };

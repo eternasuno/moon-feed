@@ -36,6 +36,7 @@ test('Trial-run a draft', async ({ page, request }) => {
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: '设置', exact: true }).click();
   await expect(
     page.getByRole('checkbox', { name: rss, exact: true })
   ).toBeChecked();
@@ -94,6 +95,9 @@ test('An invalid return value fails the whole run', async ({ page }) => {
   await page.getByRole('button', { name: '试运行', exact: true }).click();
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('items[1].pubDate');
+  await expect(
+    page.getByRole('heading', { name: '无效条目', level: 4 })
+  ).toHaveCount(0);
 });
 
 test('A trial reaches its deadline and the next trial succeeds', async ({
@@ -101,10 +105,6 @@ test('A trial reaches its deadline and the next trial succeeds', async ({
 }) => {
   test.setTimeout(90_000);
   await openNewScript(page, `运行超时 ${randomUUID()}`);
-  await page
-    .getByRole('group', { name: '运行超时', exact: true })
-    .getByRole('checkbox', { name: /使用全局设置/ })
-    .uncheck();
   await page.getByRole('spinbutton', { name: '运行超时' }).fill('30');
   await enterCode(page, 'while true do end');
   const trial = page.getByRole('button', { name: '试运行', exact: true });
@@ -116,16 +116,13 @@ test('A trial reaches its deadline and the next trial succeeds', async ({
   await enterCode(page, trialCode);
   await trial.click();
   await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('A trial exceeds its memory limit and the next trial succeeds', async ({
   page,
 }) => {
   await openNewScript(page, `内存上限 ${randomUUID()}`);
-  await page
-    .getByRole('group', { name: '内存上限', exact: true })
-    .getByRole('checkbox', { name: /使用全局设置/ })
-    .uncheck();
   await page.getByRole('spinbutton', { name: '内存上限' }).fill('16');
   await enterCode(page, 'local s = "x" while true do s = s .. s end');
   const trial = page.getByRole('button', { name: '试运行', exact: true });
@@ -135,6 +132,7 @@ test('A trial exceeds its memory limit and the next trial succeeds', async ({
   await enterCode(page, trialCode);
   await trial.click();
   await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('Syntax check', async ({ page }) => {

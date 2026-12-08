@@ -1,28 +1,42 @@
 import type { JSX } from '@solidjs/web';
-import { createSignal, onCleanup, Show } from 'solid-js';
+import {
+  createSignal,
+  createUniqueId,
+  flush,
+  type ParentProps,
+  Show,
+} from 'solid-js';
 import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { BrowserlessSection } from '../components/browserless-settings';
-import { AsyncBoundary, ErrorAlert } from '../components/feedback';
+import { AsyncBoundary } from '../components/feedback';
 import { fieldError, formError, TextField } from '../components/form-fields';
-import { Icon } from '../components/icons';
 import { LLMSection } from '../components/llm-settings';
-import { PageHeader, Section } from '../components/page-header';
-import { readSecret } from '../components/secret-field';
+import { PageHeader } from '../components/page-header';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
+import { SaveFooter, tabSecrets } from '../components/settings-footer';
+import {
+  SettingsNav,
+  SettingsRow,
+  SettingsSection,
+} from '../components/settings-section';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
-import { useSettings } from '../resources';
+import { usePageSignal, useSettings } from '../resources';
+import { readSubmission, rejectedInput } from './settings-data';
+
+const tabs = ['global', 'fetch', 'browserless', 'llm'] as const;
+
+type Tab = (typeof tabs)[number];
+
+type TabState = ReturnType<typeof useSettingsTabs>;
 
 export const SettingsPage = () => {
   const { t } = useI18n();
 
   return (
-    <section class="mx-auto max-w-4xl">
-      <PageHeader
-        title={t('settings.title')}
-        subtitle={t('settings.subtitle')}
-      />
+    <section class="grid w-full max-w-4xl gap-6">
+      <PageHeader title={t('settings.title')} />
       <AsyncBoundary>
         <LoadedSettings />
       </AsyncBoundary>
@@ -36,184 +50,232 @@ const LoadedSettings = () => {
   return <SettingsForm initial={settings()} />;
 };
 
-const readSettings = (data: FormData): SettingsUpdate => ({
-  concurrency: Number(data.get('concurrency')),
-  default_interval_min: Number(data.get('default_interval_min')),
-  default_max_items: Number(data.get('default_max_items')),
-  default_timeout_sec: Number(data.get('default_timeout_sec')),
-  default_memory_mib: Number(data.get('default_memory_mib')),
-  default_cache_mib: Number(data.get('default_cache_mib')),
-  user_agent: String(data.get('user_agent')),
-  browserless_endpoint: String(data.get('browserless_endpoint')).trim(),
-  browserless_token: readSecret(data, 'browserless_token'),
-  llm_base_url: String(data.get('llm_base_url')).trim(),
-  llm_api_key: readSecret(data, 'llm_api_key'),
-  llm_model: String(data.get('llm_model')).trim(),
-  llm_timeout_sec: Number(data.get('llm_timeout_sec')),
-  llm_daily_token_limit: Number(data.get('llm_daily_token_limit')),
-});
+const useSettingsTabs = () => {
+  const id = createUniqueId();
+  const [selected, select] = createSignal<Tab>('global', {
+    name: 'settings tab',
+  });
+  const panelId = (tab: Tab) => `${id}-${tab}-panel`;
+  const tabId = (tab: Tab) => `${id}-${tab}-tab`;
+  const reveal = (input: HTMLInputElement) => {
+    const panel = input.closest('[role="tabpanel"]');
+    const tab = tabs.find((candidate) => panel?.id === panelId(candidate));
+    if (tab) select(tab);
 
-const useSettingsSave = () => {
+    flush();
+    input.focus();
+  };
+
+  return { selected, select, panelId, tabId, reveal };
+};
+
+const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
   const { t } = useI18n();
   const toast = useToast();
+  const signal = usePageSignal();
   const [saved, setSaved] = createSignal<Settings | undefined>(undefined, {
     name: 'saved settings',
   });
-  const [saving, setSaving] = createSignal(false, { name: 'saving settings' });
+  const [pending, setPending] = createSignal(false, {
+    name: 'saving settings',
+  });
   const [error, setError] = createSignal<unknown>(null, {
     name: 'settings error',
   });
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = async (
-    event
-  ) => {
-    event.preventDefault();
-    if (saving()) return;
-
-    const data = new FormData(event.currentTarget);
-    setSaving(true);
+  const save = async (form: HTMLFormElement, data: SettingsUpdate) => {
+    setPending(true);
     setError(null);
     try {
-      const values = await updateSettings(
-        readSettings(data),
-        controller.signal
-      );
-      if (controller.signal.aborted) return;
+      const values = await updateSettings(data, signal);
+      if (signal.aborted) return;
 
       setSaved(values);
-      toast.show(t('settings.saved'));
+      onSaved();
+      setPending(false);
+      toast.show(() => t('settings.saved'));
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure);
-    } finally {
-      setSaving(false);
+      if (signal.aborted) return;
+
+      setError(failure);
+      setPending(false);
+      const input = rejectedInput(form, failure);
+      if (input) tabState.reveal(input);
     }
   };
+  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
+    event.preventDefault();
+    if (pending()) return;
 
-  return { saved, saving, error, setError, submit };
+    const form = event.currentTarget;
+    const settings = readSubmission(event, t('errors.validation'));
+    if (settings) {
+      void save(form, settings);
+      return;
+    }
+
+    const invalid = form.querySelector<HTMLInputElement>('input:invalid');
+    if (!invalid) return;
+
+    tabState.reveal(invalid);
+    invalid.reportValidity();
+  };
+
+  return { saved, pending, error, submit, clearError: () => setError(null) };
 };
 
 const SettingsForm = (props: { initial: Settings }) => {
   const { t } = useI18n();
-  let formElement: HTMLFormElement | undefined;
-  const form = useSettingsSave();
-  const settings = () => form.saved() ?? props.initial;
+  const tabState = useSettingsTabs();
+  const [dirty, setDirty] = createSignal(false, { name: 'settings changed' });
+  const save = useSettingsSave(tabState, () => setDirty(false));
+  let form: HTMLFormElement | undefined;
+  const footer = (tab: Tab) => (
+    <SaveFooter
+      error={formError(save.error(), form)}
+      pending={save.pending()}
+      secret={tabSecrets[tab]}
+      settings={save.saved() ?? props.initial}
+    />
+  );
 
   return (
     <form
-      ref={formElement}
-      class="grid gap-5"
-      onSubmit={(event) => void form.submit(event)}
-      onInput={() => form.setError(null)}
+      ref={form}
+      class="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start"
+      novalidate
+      onSubmit={save.submit}
+      onInput={() => {
+        save.clearError();
+        setDirty(true);
+      }}
     >
-      <Show when={formError(form.error(), formElement)}>
-        {(error) => <ErrorAlert error={error()} />}
-      </Show>
-      <fieldset class="grid gap-5" disabled={form.saving()}>
-        {/* Fields are uncontrolled; remount them when saved values arrive. */}
-        <Show when={settings()} keyed>
+      <SettingsNav
+        {...tabState}
+        tabs={tabs}
+        label={t('settings.title')}
+        labelOf={(tab) => `settings.${tab}`}
+      />
+      <fieldset
+        class="min-w-0"
+        disabled={save.pending()}
+        aria-busy={save.pending() ? 'true' : 'false'}
+      >
+        <Show when={save.saved() ?? props.initial} keyed>
           {(values) => (
-            <>
-              <GlobalSection settings={values} error={form.error()} />
-              <FetchSection settings={values} error={form.error()} />
-              <BrowserlessSection settings={values} error={form.error()} />
-              <LLMSection settings={values} error={form.error()} />
-            </>
+            <SettingsPanels
+              {...tabState}
+              settings={values}
+              error={save.error()}
+              dirty={dirty()}
+              footer={footer}
+            />
           )}
         </Show>
       </fieldset>
-      <div class="sticky bottom-0 flex justify-end rounded-box border border-base-300 bg-base-100/95 p-3 backdrop-blur">
-        <button class="btn btn-primary" type="submit" disabled={form.saving()}>
-          <Show when={form.saving()} fallback={<Icon name="save" />}>
-            <span class="loading loading-spinner loading-sm" />
-          </Show>
-          {form.saving() ? t('settings.saving') : t('settings.save')}
-        </button>
-      </div>
     </form>
   );
 };
 
-const GlobalSection = (props: SectionProps) => {
+type PanelsProps = TabState &
+  SectionProps & { dirty: boolean; footer: (tab: Tab) => JSX.Element };
+
+const Panel = (props: ParentProps<PanelsProps & { tab: Tab }>) => {
   const { t } = useI18n();
 
   return (
-    <Section
-      title={t('settings.global')}
-      description={t('settings.globalHint')}
+    <SettingsSection
+      id={props.panelId(props.tab)}
+      labelledBy={props.tabId(props.tab)}
+      title={t(`settings.${props.tab}`)}
+      hint={t(`settings.${props.tab}Hint`)}
+      active={props.selected() === props.tab}
+      dirty={props.dirty}
+      footer={() => props.footer(props.tab)}
     >
-      <div class="grid gap-4 sm:grid-cols-2">
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="concurrency"
-          unit="workers"
-          min={1}
-          max={8}
-        />
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="default_interval_min"
-          unit="minutes"
-          min={15}
-          max={525600}
-        />
-        <SettingNumber
-          settings={props.settings}
-          error={props.error}
-          name="default_max_items"
-          unit="items"
-          min={1}
-          max={500}
-        />
-        <ScriptLimits settings={props.settings} error={props.error} />
-      </div>
-    </Section>
+      {props.children}
+    </SettingsSection>
   );
 };
 
-const ScriptLimits = (props: SectionProps) => (
+const SettingsPanels = (props: PanelsProps) => (
   <>
-    <SettingNumber
-      settings={props.settings}
-      error={props.error}
-      name="default_timeout_sec"
-      unit="seconds"
-      min={30}
-      max={3600}
-    />
-    <SettingNumber
-      settings={props.settings}
-      error={props.error}
-      name="default_memory_mib"
-      unit="mib"
-      min={16}
-      max={1024}
-    />
-    <SettingNumber
-      settings={props.settings}
-      error={props.error}
-      name="default_cache_mib"
-      unit="mib"
-      min={1}
-      max={1024}
-    />
+    <Panel {...props} tab="global">
+      <SchedulingSettings settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="fetch">
+      <UserAgent settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="browserless">
+      <BrowserlessSection settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="llm">
+      <LLMSection settings={props.settings} error={props.error} />
+    </Panel>
   </>
 );
 
-const FetchSection = (props: SectionProps) => {
+const SchedulingSettings = (props: SectionProps) => (
+  <SettingsRow>
+    <div class="grid gap-5 @lg:grid-cols-2">
+      <SettingNumber
+        {...props}
+        name="concurrency"
+        unit="workers"
+        min={1}
+        max={8}
+      />
+      <SettingNumber
+        {...props}
+        name="default_interval_min"
+        unit="minutes"
+        min={15}
+        max={525600}
+      />
+      <SettingNumber
+        {...props}
+        name="default_max_items"
+        unit="items"
+        min={1}
+        max={500}
+      />
+      <SettingNumber
+        {...props}
+        name="default_timeout_sec"
+        unit="seconds"
+        min={30}
+        max={3600}
+      />
+      <SettingNumber
+        {...props}
+        name="default_memory_mib"
+        unit="mib"
+        min={16}
+        max={1024}
+      />
+      <SettingNumber
+        {...props}
+        name="default_cache_mib"
+        unit="mib"
+        min={1}
+        max={1024}
+      />
+    </div>
+  </SettingsRow>
+);
+
+const UserAgent = (props: SectionProps) => {
   const { t } = useI18n();
 
   return (
-    <Section title={t('settings.fetch')} description={t('settings.fetchHint')}>
+    <SettingsRow>
       <TextField
         name="user_agent"
         label={t('settings.user_agent')}
         value={props.settings.user_agent}
         required
+        pattern={'.*\\S.*'}
         error={fieldError(props.error, 'user_agent')}
       />
-    </Section>
+    </SettingsRow>
   );
 };

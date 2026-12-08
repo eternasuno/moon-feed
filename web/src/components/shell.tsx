@@ -1,17 +1,20 @@
 import { useLocation, useNavigate } from '@solidjs/router';
 import {
+  createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
+  For,
   onCleanup,
   onSettled,
   type ParentProps,
   Show,
 } from 'solid-js';
 import { ApiError, getSession, logout } from '../api/client';
-import { useI18n } from '../i18n';
-import { AsyncBoundary } from './feedback';
+import { type MessageKey, useI18n } from '../i18n';
+import { AsyncBoundary, ErrorAlert } from './feedback';
 import { Icon, type IconName, Logo } from './icons';
-import { LanguageSelect, ThemeSwitch } from './preferences';
+import { Preferences } from './preferences';
 import { useToast } from './toast';
 
 const LoginRedirect = () => {
@@ -27,20 +30,14 @@ const readSession = async () => {
   try {
     return (await getSession(controller.signal)).authenticated;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
-      return false;
-    }
+    if (error instanceof ApiError && error.status === 401) return false;
 
     throw error;
   }
 };
 
 const SessionGate = (props: ParentProps) => {
-  const location = useLocation();
-  const session = createMemo(
-    () => (location.pathname === '/login' ? false : readSession()),
-    { name: 'session' }
-  );
+  const session = createMemo(readSession, { name: 'session' });
 
   return (
     <Show when={session()} fallback={<LoginRedirect />}>
@@ -55,173 +52,341 @@ export const AuthenticatedLayout = (props: ParentProps) => (
   </AsyncBoundary>
 );
 
-const Shell = (props: ParentProps) => (
-  <div class="flex min-h-dvh bg-base-200">
-    <Sidebar
-      class="sticky top-0 hidden h-dvh shrink-0 overflow-y-auto border-e lg:flex"
-      onNavigate={() => undefined}
-    />
-    <div class="flex min-w-0 flex-1 flex-col">
-      <MobileHeader />
-      <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-8 sm:py-10">
-        {props.children}
-      </main>
-    </div>
-  </div>
-);
-
-const MobileHeader = () => {
-  const { t } = useI18n();
-  const [open, setOpen] = createSignal(false, { name: 'mobile menu open' });
-  let dialog: HTMLDialogElement | undefined;
-  const close = () => dialog?.close();
-
-  return (
-    <header class="navbar sticky top-0 z-30 gap-2 border-b border-base-300 bg-base-100/90 backdrop-blur lg:hidden">
-      <button
-        type="button"
-        class="btn btn-square btn-ghost"
-        aria-label={t('nav.openMenu')}
-        aria-haspopup="dialog"
-        aria-expanded={open() ? 'true' : 'false'}
-        onClick={() => {
-          setOpen(true);
-          dialog?.showModal();
-        }}
-      >
-        <Icon name="menu" class="size-5" />
-      </button>
-      <a href="/" class="flex items-center gap-2 font-semibold">
-        <Logo class="size-7" />
-        {t('app.name')}
-      </a>
-      <dialog
-        ref={dialog}
-        class="modal modal-start"
-        aria-label={t('nav.label')}
-        onClose={() => setOpen(false)}
-      >
-        <Show when={open()}>
-          <div class="modal-box h-dvh max-h-none w-72 max-w-none rounded-none p-0">
-            <Sidebar class="flex min-h-full" onNavigate={close} />
-          </div>
-        </Show>
-        <form method="dialog" class="modal-backdrop">
-          <button type="submit">{t('nav.closeMenu')}</button>
-        </form>
-      </dialog>
-    </header>
-  );
+type Account = {
+  pending: boolean;
+  error: unknown;
+  signOut: () => void;
 };
 
-const sectionOf = (pathname: string) => {
-  if (pathname === '/feeds') return 'feeds';
-  if (pathname === '/settings') return 'settings';
-
-  return 'home';
-};
-
-const Sidebar = (props: { class?: string; onNavigate: () => void }) => {
-  const { t } = useI18n();
-  const location = useLocation();
-  const section = () => sectionOf(location.pathname);
-
-  return (
-    <aside
-      class={[
-        'w-72 flex-col gap-6 border-base-300 bg-base-100 p-4',
-        props.class ?? 'flex',
-      ]}
-    >
-      <a href="/" class="flex items-center gap-3 px-2 pt-2">
-        <Logo />
-        <span class="grid leading-tight">
-          <span class="text-lg font-bold tracking-tight">{t('app.name')}</span>
-          <span class="text-xs text-base-content/60">{t('app.tagline')}</span>
-        </span>
-      </a>
-      <nav aria-label={t('nav.label')}>
-        <ul class="menu w-full gap-1 p-0">
-          <NavLink
-            href="/"
-            icon="list"
-            label={t('nav.home')}
-            active={section() === 'home'}
-            onNavigate={props.onNavigate}
-          />
-          <NavLink
-            href="/feeds"
-            icon="rss"
-            label={t('nav.feeds')}
-            active={section() === 'feeds'}
-            onNavigate={props.onNavigate}
-          />
-          <NavLink
-            href="/settings"
-            icon="settings"
-            label={t('nav.settings')}
-            active={section() === 'settings'}
-            onNavigate={props.onNavigate}
-          />
-        </ul>
-      </nav>
-      <div class="mt-auto grid gap-3 border-t border-base-300 pt-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <LanguageSelect class="w-36" />
-          <ThemeSwitch />
-        </div>
-        <LogoutButton />
-      </div>
-    </aside>
-  );
-};
-
-const NavLink = (props: {
-  href: string;
-  icon: IconName;
-  label: string;
-  active: boolean;
-  onNavigate: () => void;
-}) => (
-  <li>
-    <a
-      href={props.href}
-      class={['gap-3', { 'menu-active': props.active }]}
-      aria-current={props.active ? 'page' : undefined}
-      onClick={() => props.onNavigate()}
-    >
-      <Icon name={props.icon} class="size-5" />
-      {props.label}
-    </a>
-  </li>
-);
-
-const LogoutButton = () => {
+const useAccount = () => {
   const navigate = useNavigate();
-  const { t, translateError } = useI18n();
+  const { translateError } = useI18n();
   const toast = useToast();
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
   const [pending, setPending] = createSignal(false, { name: 'logout pending' });
+  const [error, setError] = createSignal<unknown>(null, {
+    name: 'logout error',
+  });
   const signOut = async () => {
+    if (pending()) return;
+
+    setError(null);
     setPending(true);
     try {
-      await logout();
+      await logout(controller.signal);
+      controller.signal.throwIfAborted();
       navigate('/login', { replace: true });
     } catch (failure) {
-      toast.show(translateError(failure), 'error');
+      if (controller.signal.aborted) return;
+
+      setError(failure);
+      toast.show(() => translateError(failure), 'error');
     } finally {
       setPending(false);
     }
   };
 
+  return { pending, error, signOut: () => void signOut() };
+};
+
+const Shell = (props: ParentProps) => {
+  const account = useAccount();
+
   return (
-    <button
-      class="btn btn-ghost btn-sm justify-start"
-      type="button"
-      disabled={pending()}
-      onClick={() => void signOut()}
+    <div class="flex min-h-dvh bg-base-200">
+      <DesktopSidebar pending={account.pending()} signOut={account.signOut} />
+      <div class="min-w-0 flex-1">
+        <MobileHeader
+          pending={account.pending()}
+          error={account.error()}
+          signOut={account.signOut}
+        />
+        <main class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 lg:py-8">
+          {props.children}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+const DesktopSidebar = (props: Omit<Account, 'error'>) => {
+  const [compact, setCompact] = createSignal(false, {
+    name: 'sidebar collapsed',
+  });
+  const { t } = useI18n();
+  const sidebarId = createUniqueId();
+  const label = () => t(compact() ? 'nav.expand' : 'nav.collapse');
+
+  return (
+    <aside
+      class={[
+        'sticky top-0 z-10 hidden h-dvh shrink-0 border-e border-base-300 bg-base-100 lg:block [@media(max-height:30rem)]:static [@media(max-height:30rem)]:h-auto',
+        compact() ? 'w-16' : 'w-64',
+      ]}
     >
-      <Icon name="logout" />
-      {t('nav.logout')}
-    </button>
+      <div class="flex min-h-full flex-col gap-5 px-2 py-4">
+        <header
+          class={[
+            'flex items-center',
+            compact() ? 'justify-center' : 'justify-between gap-2 pl-2',
+          ]}
+        >
+          <Show when={!compact()}>
+            <Brand />
+          </Show>
+          <span class="tooltip tooltip-right" data-tip={label()}>
+            <button
+              class="btn btn-ghost btn-square"
+              type="button"
+              aria-label={label()}
+              aria-expanded={compact() ? 'false' : 'true'}
+              aria-controls={sidebarId}
+              onClick={() => setCompact((current) => !current)}
+            >
+              <Show
+                when={compact()}
+                fallback={<Icon name="collapse" class="size-5" />}
+              >
+                <Logo />
+              </Show>
+            </button>
+          </span>
+        </header>
+        <div id={sidebarId} class="flex flex-1 flex-col gap-5">
+          <Navigation compact={compact()} />
+          <SidebarActions
+            compact={compact()}
+            pending={props.pending}
+            error={null}
+            signOut={props.signOut}
+          />
+        </div>
+      </div>
+    </aside>
+  );
+};
+
+const Brand = () => {
+  const { t } = useI18n();
+
+  return (
+    <div class="flex w-fit items-center gap-3 font-semibold">
+      <Logo />
+      <span class="text-lg tracking-tight">{t('app.name')}</span>
+    </div>
+  );
+};
+
+const MobileHeader = (props: Account) => {
+  const { t } = useI18n();
+  const location = useLocation();
+  const id = createUniqueId();
+  let dialog: HTMLDialogElement | undefined;
+  let trigger: HTMLButtonElement | undefined;
+  const close = () => dialog?.close();
+  createEffect(() => location.pathname, close, {
+    name: 'close navigation on route change',
+  });
+  onSettled(() => {
+    const button = trigger;
+    if (!button) return;
+
+    const observer = new ResizeObserver(() => {
+      if (!button.getClientRects().length) close();
+    });
+    observer.observe(button);
+
+    return () => observer.disconnect();
+  });
+
+  return (
+    <header class="navbar sticky top-0 z-20 gap-2 border-b border-base-300 bg-base-100 px-3 lg:hidden">
+      <button
+        ref={trigger}
+        type="button"
+        class="btn btn-ghost btn-square"
+        aria-label={t('nav.openMenu')}
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        aria-controls={id}
+        onClick={(event) => {
+          event.currentTarget.focus();
+          dialog?.showModal();
+          dialog?.querySelector<HTMLButtonElement>('[autofocus]')?.focus();
+          event.currentTarget.setAttribute('aria-expanded', 'true');
+        }}
+      >
+        <Icon name="menu" class="size-5" />
+      </button>
+      <Brand />
+      <MobileDrawer
+        {...props}
+        id={id}
+        dialogRef={(element) => {
+          dialog = element;
+        }}
+        onClose={() => trigger?.setAttribute('aria-expanded', 'false')}
+        close={close}
+      />
+    </header>
+  );
+};
+
+const MobileDrawer = (
+  props: Account & {
+    id: string;
+    dialogRef: (element: HTMLDialogElement) => void;
+    onClose: () => void;
+    close: () => void;
+  }
+) => {
+  const { t } = useI18n();
+
+  return (
+    <dialog
+      id={props.id}
+      ref={props.dialogRef}
+      class="modal modal-start"
+      aria-label={t('nav.label')}
+      onClose={() => props.onClose()}
+      onCancel={(event) => {
+        if (props.pending) event.preventDefault();
+      }}
+    >
+      <div class="modal-box w-72 max-w-[calc(100%-2rem)] p-0">
+        <div class="flex min-h-dvh flex-col gap-5 p-4">
+          <div class="flex items-center justify-between gap-2">
+            <Brand />
+            <form method="dialog">
+              <button
+                type="submit"
+                class="btn btn-ghost btn-square"
+                aria-label={t('nav.closeMenu')}
+                disabled={props.pending}
+                autofocus
+              >
+                <Icon name="close" class="size-5" />
+              </button>
+            </form>
+          </div>
+          <Navigation onNavigate={props.close} />
+          <SidebarActions
+            pending={props.pending}
+            error={props.error}
+            signOut={props.signOut}
+          />
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop" aria-hidden="true">
+        <button type="submit" tabindex="-1" disabled={props.pending}>
+          {t('nav.closeMenu')}
+        </button>
+      </form>
+    </dialog>
+  );
+};
+
+const sections = [
+  { href: '/', icon: 'home', label: 'nav.home' },
+  { href: '/feeds', icon: 'rss', label: 'nav.feeds' },
+  { href: '/settings', icon: 'settings', label: 'nav.settings' },
+] as const satisfies ReadonlyArray<{
+  href: string;
+  icon: IconName;
+  label: MessageKey;
+}>;
+
+const Navigation = (props: { compact?: boolean; onNavigate?: () => void }) => {
+  const location = useLocation();
+  const { t } = useI18n();
+  const section = () =>
+    location.pathname.startsWith('/scripts/')
+      ? '/'
+      : location.pathname.replace(/\/$/, '') || '/';
+
+  return (
+    <nav aria-label={t('nav.label')}>
+      <ul class="menu w-full gap-1 p-0">
+        <For each={sections}>
+          {(item) => (
+            <li
+              class={['w-full', { 'tooltip tooltip-right': props.compact }]}
+              data-tip={props.compact ? t(item.label) : undefined}
+            >
+              <a
+                href={item.href}
+                class={[
+                  'flex min-h-11 items-center gap-3',
+                  {
+                    'bg-primary/10 font-medium text-primary hover:bg-primary/15':
+                      section() === item.href,
+                    'w-full justify-center px-0': props.compact,
+                  },
+                ]}
+                aria-current={section() === item.href ? 'page' : undefined}
+                onClick={() => props.onNavigate?.()}
+              >
+                <Icon name={item.icon} class="size-5 shrink-0" />
+                <span class={props.compact ? 'sr-only' : undefined}>
+                  {t(item.label)}
+                </span>
+              </a>
+            </li>
+          )}
+        </For>
+      </ul>
+    </nav>
+  );
+};
+
+const SidebarActions = (props: Account & { compact?: boolean }) => {
+  const { t } = useI18n();
+
+  return (
+    <div
+      class={[
+        'mt-auto grid gap-1 border-t border-base-300 pt-3',
+        { 'justify-items-center': props.compact },
+      ]}
+    >
+      <Preferences
+        placement={props.compact ? 'beside' : 'above'}
+        compact={props.compact}
+      />
+      <div
+        class={['min-w-0', { 'tooltip tooltip-right': props.compact }]}
+        data-tip={props.compact ? t('nav.logout') : undefined}
+      >
+        <button
+          type="button"
+          class={[
+            'btn btn-ghost',
+            props.compact ? 'btn-square' : 'w-full justify-start',
+          ]}
+          disabled={props.pending}
+          aria-busy={props.pending ? 'true' : 'false'}
+          onClick={() => props.signOut()}
+        >
+          <Show
+            when={!props.pending}
+            fallback={
+              <span
+                class="loading loading-spinner loading-sm"
+                aria-hidden="true"
+              />
+            }
+          >
+            <Icon name="logout" class="size-5" />
+          </Show>
+          <span class={props.compact ? 'sr-only' : undefined}>
+            {t('nav.logout')}
+          </span>
+        </button>
+      </div>
+      <Show when={props.error}>
+        {(error) => <ErrorAlert error={error()} />}
+      </Show>
+    </div>
   );
 };

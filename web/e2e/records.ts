@@ -18,6 +18,7 @@ export const createFeed = async (
   });
   await expect(response).toBeOK();
   const feed: unknown = await response.json();
+
   if (!hasFeedID(feed)) {
     throw new Error(`Feed ${name} was created without an ID`);
   }
@@ -27,12 +28,17 @@ export const createFeed = async (
 
 export const openNewScript = async (page: Page, name: string) => {
   await page.goto('/');
-  await page.getByRole('link', { name: '新建脚本' }).click();
-  await page.getByRole('textbox', { name: '脚本名称' }).fill(name);
+  await page
+    .locator('header')
+    .getByRole('link', { name: '新建脚本', exact: true })
+    .click();
+  await page.getByRole('tab', { name: '设置', exact: true }).click();
+  await page.getByRole('textbox', { name: '脚本名称', exact: true }).fill(name);
 };
 
 export const enterCode = async (page: Page, code: string) => {
-  const editor = page.getByRole('textbox', { name: 'Lua 脚本' });
+  await page.getByRole('tab', { name: '代码', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Lua 脚本', exact: true });
   await editor.press('ControlOrMeta+a');
   await page.keyboard.insertText(code);
 };

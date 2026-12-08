@@ -1,11 +1,17 @@
 import { EditorView } from '@codemirror/view';
-import { fireEvent, screen } from '@testing-library/dom';
+import { fireEvent, screen, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../src/api/client';
 import { list } from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
 import type { TrialResult } from '../src/api/types';
-import { deferred, makeFeed, makeScriptDetail, now } from './fixtures';
+import {
+  deferred,
+  makeFeed,
+  makeScriptDetail,
+  now,
+  trialSuccess,
+} from './fixtures';
 import { cleanupApp, renderApp } from './render';
 
 const detail = makeScriptDetail();
@@ -51,60 +57,63 @@ const overrideGlobalInterval = async (
   user: ReturnType<typeof renderApp>['user'],
   value: string
 ) => {
-  const useGlobal = screen.getByRole('checkbox', {
-    name: 'Use the global setting (60 min)',
-  });
-  expect(useGlobal).toBeChecked();
-  expect(
-    screen.queryByRole('spinbutton', { name: 'Run interval' })
-  ).not.toBeInTheDocument();
-  await user.click(useGlobal);
   const interval = screen.getByRole('spinbutton', { name: 'Run interval' });
-  expect(interval).toHaveValue(60);
-  await user.clear(interval);
+  expect(interval).toHaveValue(null);
+  expect(interval).toHaveAccessibleDescription(/Global default · 60/);
   await user.type(interval, value);
 };
 
-test('creates a script with the current settings and opens its detail route', async () => {
-  const created = makeScriptDetail({
-    name: 'Evening news',
-    code: changedCode,
-    interval_min: 30,
-  });
-  vi.mocked(scripts.create).mockResolvedValue(created);
-  vi.mocked(scripts.get).mockResolvedValue(created);
-  const { user } = renderApp('/scripts/new');
-  replaceCode(await findEditor(), changedCode);
-  await user.type(
-    screen.getByRole('textbox', { name: 'Script name' }),
-    created.name
-  );
-  await overrideGlobalInterval(user, '30');
-  await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
-  await user.click(saveButton());
-
-  expect(
-    await screen.findByRole('heading', { name: created.name })
-  ).toBeVisible();
-  expect(window.location.pathname).toBe(route);
-  expect(scripts.create).toHaveBeenCalledExactlyOnceWith(
-    {
-      name: created.name,
+test.each([
+  ['the current settings', 30],
+  ['all limits inherited', null],
+  ['a custom interval equal to the global default', 60],
+])(
+  'creates a script with %s and opens its detail route',
+  async (_, interval) => {
+    const created = makeScriptDetail({
+      name: 'Evening news',
       code: changedCode,
-      interval_min: 30,
-      timeout_sec: null,
-      memory_mib: null,
-      cache_mib: null,
-      feed_ids: ['feed-1'],
-    },
-    expect.any(AbortSignal)
-  );
-  expect(scripts.get).toHaveBeenCalledExactlyOnceWith(
-    created.id,
-    expect.any(AbortSignal)
-  );
-  expect(localStorage.getItem('moonfeed.draft.new')).toBeNull();
-});
+      interval_min: interval,
+    });
+    vi.mocked(scripts.create).mockResolvedValue(created);
+    vi.mocked(scripts.get).mockResolvedValue(created);
+    const { user } = renderApp('/scripts/new');
+    replaceCode(await findEditor(), changedCode);
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Script name' }),
+      created.name
+    );
+    if (interval !== null) {
+      await overrideGlobalInterval(user, String(interval));
+    }
+
+    await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
+    await user.click(saveButton());
+
+    expect(
+      await screen.findByRole('heading', { name: created.name })
+    ).toBeVisible();
+    expect(window.location.pathname).toBe(route);
+    expect(scripts.create).toHaveBeenCalledExactlyOnceWith(
+      {
+        name: created.name,
+        code: changedCode,
+        interval_min: interval,
+        timeout_sec: null,
+        memory_mib: null,
+        cache_mib: null,
+        feed_ids: ['feed-1'],
+      },
+      expect.any(AbortSignal)
+    );
+    expect(scripts.get).toHaveBeenCalledExactlyOnceWith(
+      created.id,
+      expect.any(AbortSignal)
+    );
+    expect(localStorage.getItem('moonfeed.draft.new')).toBeNull();
+  }
+);
 
 test.each(['button', 'Ctrl+S'])(
   'saves an existing draft via %s',
@@ -113,15 +122,19 @@ test.each(['button', 'Ctrl+S'])(
     const editor = await findEditor();
     expect(screen.getByRole('heading', { name: detail.name })).toBeVisible();
     expect(screen.getByText('scheduled run finished')).toBeVisible();
+    replaceCode(editor, changedCode);
+    expect(await screen.findByText('Unsaved draft')).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(
       screen.getByRole('checkbox', { name: 'Example News' })
     ).toBeChecked();
-    replaceCode(editor, changedCode);
-    expect(await screen.findByText('Unsaved draft')).toBeVisible();
     if (method === 'button') {
       await user.click(saveButton());
     } else {
-      fireEvent.keyDown(editor.contentDOM, { key: 's', ctrlKey: true });
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Script name' }), {
+        key: 's',
+        ctrlKey: true,
+      });
     }
 
     expect(await screen.findByText('Script saved.')).toBeVisible();
@@ -138,6 +151,7 @@ test.each(['button', 'Ctrl+S'])(
       },
       expect.any(AbortSignal)
     );
+    await user.click(screen.getByRole('tab', { name: 'Code' }));
     expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
     expect(localStorage.getItem(draftKey)).toBeNull();
   }
@@ -151,11 +165,20 @@ test('shows a save validation error and marks the syntax error line', async () =
   const { user } = renderApp(route);
   const editor = await findEditor();
   replaceCode(editor, 'local value = {}\nx');
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   await user.click(saveButton());
 
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(
+    screen.getByRole('tab', { name: 'Code', selected: true })
+  ).toBeVisible();
+  expect(editor.contentDOM).toHaveFocus();
   expectLineTwoMarked(editor);
   expect(screen.getByText('Unsaved draft')).toBeVisible();
+  replaceCode(editor, changedCode);
+  const lines = editor.contentDOM.querySelectorAll('.cm-line');
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).not.toHaveClass('bg-error/20!');
 });
 
 test('restores an autosaved draft with an unsaved notice', async () => {
@@ -171,52 +194,38 @@ test('restores an autosaved draft with an unsaved notice', async () => {
   expect(scripts.update).not.toHaveBeenCalled();
 });
 
-const trialSuccess: TrialResult = {
-  ok: true,
-  error: '',
-  logs: ['trial log'],
-  feed: {
-    title: 'Trial feed',
-    link: '',
-    description: '',
-    items: [
-      {
-        guid: '1',
-        title: 'Headline',
-        link: 'https://example.com/news',
-        description: '<strong>Preview</strong>',
-        pub_date: now,
-      },
-      {
-        guid: '2',
-        title: 'Mail item',
-        link: 'mailto:news@example.com',
-        description: '',
-        pub_date: Date.UTC(2026, 11, 2, 12),
-      },
-    ],
-  },
-  xml: '<rss><channel /></rss>',
-  elapsed_ms: 19,
-};
-
 const expectTrialItems = () => {
-  expect(screen.getByRole('heading', { name: 'Headline' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Mail item' })).toBeVisible();
-  expect(
-    screen.getByRole('link', { name: 'https://example.com/news' })
-  ).toHaveAttribute('href', 'https://example.com/news');
-  expect(screen.getByText('mailto:news@example.com').closest('a')).toBeNull();
-  const date = screen.getByText(/Dec 1, 2026/);
-  expect(date).toHaveAttribute('datetime', new Date(now).toISOString());
+  const headline = screen.getByRole('heading', { name: 'Headline' });
+  const mail = screen.getByRole('heading', { name: 'Mail item' });
+  expect(headline).toBeVisible();
+  expect(mail).toBeVisible();
+  expect(within(headline).getByRole('link')).toHaveAttribute(
+    'href',
+    'https://example.com/news'
+  );
+  expect(within(mail).queryByRole('link')).not.toBeInTheDocument();
+  const row = screen
+    .getAllByRole('listitem')
+    .find((item) => item.contains(headline));
+  expect(row?.querySelector('time')).toHaveAttribute(
+    'datetime',
+    new Date(now).toISOString()
+  );
+  expect(row?.querySelector('time')).toHaveAttribute(
+    'title',
+    expect.stringContaining('Dec 1, 2026')
+  );
   expect(screen.getByText('Preview', { selector: 'strong' })).toBeVisible();
 };
 
-const expectTrialResult = async () => {
+const expectTrialResult = async (
+  user: ReturnType<typeof renderApp>['user']
+) => {
   expect(
     await screen.findByRole('heading', { name: 'Trial result' })
   ).toBeVisible();
   expectTrialItems();
+  await user.click(screen.getByText('Raw XML', { selector: 'summary' }));
   expect(screen.getByText('trial log', { selector: 'pre' })).toBeVisible();
   expect(screen.getByText(trialSuccess.xml, { selector: 'pre' })).toBeVisible();
   expect(screen.getByText('Elapsed: 19 ms')).toBeVisible();
@@ -225,15 +234,10 @@ const expectTrialResult = async () => {
 const overrideDraftLimits = async (
   user: ReturnType<typeof renderApp>['user']
 ) => {
-  for (const [label, global, override] of [
-    ['Run timeout', '600 s', '90'],
-    ['Memory limit', '128 MiB', '64'],
+  for (const [label, override] of [
+    ['Run timeout', '90'],
+    ['Memory limit', '64'],
   ] as const) {
-    await user.click(
-      screen.getByRole('checkbox', {
-        name: `Use the global setting (${global})`,
-      })
-    );
     const field = screen.getByRole('spinbutton', { name: label });
     await user.clear(field);
     await user.type(field, override);
@@ -246,9 +250,11 @@ test('trials the draft limits and feed selection and renders the result', async 
   vi.mocked(scripts.get).mockResolvedValue({ ...detail, status: 'paused' });
   const { user } = renderApp(route);
   replaceCode(await findEditor(), changedCode);
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
   await user.click(screen.getByRole('checkbox', { name: 'Other News' }));
   await overrideDraftLimits(user);
+  await user.click(screen.getByRole('tab', { name: 'Code' }));
   const button = screen.getByRole('button', { name: 'Trial run' });
   await user.click(button);
 
@@ -265,7 +271,7 @@ test('trials the draft limits and feed selection and renders the result', async 
     expect.any(AbortSignal)
   );
   run.resolve(trialSuccess);
-  await expectTrialResult();
+  await expectTrialResult(user);
   expect(button).toBeEnabled();
   expect(scripts.update).not.toHaveBeenCalled();
 });
@@ -290,6 +296,9 @@ test('shows the invalid-return error from a new script trial', async () => {
     { code, feed_ids: [] },
     expect.any(AbortSignal)
   );
+  const [[request]] = vi.mocked(scripts.trial).mock.calls;
+  expect(request).not.toHaveProperty('timeout_sec');
+  expect(request).not.toHaveProperty('memory_mib');
   expectLineTwoMarked(editor);
   expect(
     screen.queryByRole('heading', { name: 'Items' })

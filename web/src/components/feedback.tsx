@@ -1,45 +1,41 @@
 import { Errored, Loading, type ParentProps, Show } from 'solid-js';
 import { useI18n } from '../i18n';
+import { usePageSignal } from '../resources';
 import { Icon, type IconName } from './icons';
 import { useToast } from './toast';
 
-const LoadingStatus = () => {
+export const LoadingStatus = () => {
   const { t } = useI18n();
 
   return (
-    <div class="flex items-center justify-center gap-3 p-10" role="status">
-      <span class="loading loading-spinner loading-md text-primary" />
-      <span class="text-base-content/70">{t('app.loading')}</span>
-    </div>
+    <p class="flex items-center gap-2 p-4" role="status">
+      <span class="loading loading-spinner loading-sm" aria-hidden="true" />
+      {t('app.loading')}
+    </p>
   );
 };
 
-export const ErrorAlert = (props: { error: unknown }) => {
+export const ErrorAlert = (props: { error: unknown; id?: string }) => {
   const { translateError } = useI18n();
 
   return (
-    <div role="alert" class="alert alert-error alert-soft">
-      <Icon name="alert" class="size-5 shrink-0" />
-      <span class="wrap-anywhere">{translateError(props.error)}</span>
-    </div>
+    <p id={props.id} role="alert" class="alert alert-error wrap-anywhere">
+      {translateError(props.error)}
+    </p>
   );
 };
 
-const LoadError = (props: { error: unknown; retry: () => void }) => {
-  const { t, translateError } = useI18n();
+export const LoadError = (props: { error: unknown; retry: () => void }) => {
+  const { t } = useI18n();
 
   return (
-    <div
-      role="alert"
-      class="mx-auto my-6 grid max-w-md justify-items-center gap-3 rounded-box border border-error/30 bg-error/5 p-6 text-center"
-    >
-      <Icon name="alert" class="size-8 text-error" />
-      <p class="font-semibold">{t('app.loadFailed')}</p>
-      <p class="wrap-anywhere text-sm text-base-content/70">
-        {translateError(props.error)}
-      </p>
-      <button class="btn btn-sm" type="button" onClick={props.retry}>
-        <Icon name="refresh" />
+    <div class="flex flex-col items-start gap-3">
+      <ErrorAlert error={props.error} />
+      <button
+        class="btn btn-sm border-base-300 bg-base-100 hover:bg-base-200"
+        type="button"
+        onClick={() => props.retry()}
+      >
         {t('app.retry')}
       </button>
     </div>
@@ -56,12 +52,19 @@ export const AsyncBoundary = (props: ParentProps<{ on?: unknown }>) => (
   </Errored>
 );
 
-export const EmptyState = (props: { icon: IconName; title: string }) => (
-  <div class="grid justify-items-center gap-3 rounded-box border border-dashed border-base-300 bg-base-100 px-6 py-12 text-center">
-    <span class="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-      <Icon name={props.icon} class="size-6" />
-    </span>
-    <h2 class="text-lg font-semibold">{props.title}</h2>
+export const EmptyState = (props: {
+  title: string;
+  hint?: string;
+  icon?: IconName;
+}) => (
+  <div class="grid justify-items-center gap-2 p-6 text-center text-base-content/70">
+    <Show when={props.icon}>
+      {(icon) => <Icon name={icon()} class="size-5" />}
+    </Show>
+    <p class="font-medium">{props.title}</p>
+    <Show when={props.hint}>
+      <p class="text-sm">{props.hint}</p>
+    </Show>
   </div>
 );
 
@@ -72,25 +75,33 @@ export const CopyButton = (props: {
   showLabel?: boolean;
 }) => {
   const { t } = useI18n();
-  const toast = useToast();
+  const { show } = useToast();
+  const signal = usePageSignal();
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(props.text);
-      toast.show(t('copy.done'));
     } catch {
-      toast.show(t('copy.failed'), 'error');
+      if (!signal.aborted) {
+        show(() => t('copy.failed'), 'error');
+      }
+
+      return;
+    }
+
+    if (!signal.aborted) {
+      show(() => t('copy.done'));
     }
   };
 
   return (
     <button
       type="button"
-      class={props.class ?? 'btn btn-square btn-ghost btn-sm'}
+      class={props.class ?? 'btn btn-ghost btn-sm'}
+      aria-label={props.label}
       title={props.showLabel ? undefined : props.label}
-      aria-label={props.showLabel ? undefined : props.label}
       onClick={() => void copy()}
     >
-      <Icon name="copy" />
+      <Icon name="copy" class="size-4" />
       <Show when={props.showLabel}>{props.label}</Show>
     </button>
   );

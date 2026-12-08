@@ -2,6 +2,60 @@ import { createEffect, createUniqueId, type ParentProps, Show } from 'solid-js';
 import { useI18n } from '../i18n';
 import { ErrorAlert } from './feedback';
 
+type ModalProps = ParentProps<{
+  open: boolean;
+  title: string;
+  description?: string;
+  pending?: boolean;
+  onClose: () => void;
+}>;
+
+export const ModalDialog = (props: ModalProps) => {
+  const id = createUniqueId();
+  let dialog: HTMLDialogElement | undefined;
+  createEffect(
+    () => props.open,
+    (open) => {
+      const element = dialog;
+      if (!open || !element) return;
+
+      element.showModal();
+
+      return () => element.close();
+    },
+    { name: 'modal visibility' }
+  );
+
+  return (
+    <dialog
+      ref={dialog}
+      class="modal modal-bottom sm:modal-middle"
+      aria-labelledby={id}
+      aria-describedby={props.description ? `${id}-description` : undefined}
+      aria-busy={props.pending ? 'true' : undefined}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!props.pending) props.onClose();
+      }}
+    >
+      <div class="modal-box grid min-w-0 max-w-lg gap-4 p-5 sm:p-6">
+        <h2 id={id} class="wrap-anywhere text-lg font-semibold">
+          {props.title}
+        </h2>
+        <Show when={props.description}>
+          <p
+            id={`${id}-description`}
+            class="wrap-anywhere text-base-content/80"
+          >
+            {props.description}
+          </p>
+        </Show>
+        {props.children}
+      </div>
+    </dialog>
+  );
+};
+
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
@@ -13,67 +67,59 @@ type ConfirmDialogProps = {
   onClose: () => void;
 };
 
-export const ConfirmDialog = (props: ParentProps<ConfirmDialogProps>) => {
-  const { t } = useI18n();
-  const id = createUniqueId();
-  let dialog: HTMLDialogElement | undefined;
-  createEffect(
-    () => props.open,
-    (open) => {
-      if (!dialog) return;
-      const element = dialog;
-      if (open) element.showModal();
+export const ConfirmDialog = (props: ParentProps<ConfirmDialogProps>) => (
+  <ModalDialog
+    open={props.open}
+    title={props.title}
+    description={props.message}
+    pending={props.pending}
+    onClose={props.onClose}
+  >
+    {props.children}
+    <Show when={props.error}>{(error) => <ErrorAlert error={error()} />}</Show>
+    <ConfirmActions
+      confirmLabel={props.confirmLabel}
+      pending={props.pending}
+      onConfirm={props.onConfirm}
+      onClose={props.onClose}
+    />
+  </ModalDialog>
+);
 
-      return () => element.close();
-    },
-    { name: 'confirm dialog visibility' }
-  );
+const ConfirmActions = (
+  props: Pick<
+    ConfirmDialogProps,
+    'confirmLabel' | 'pending' | 'onConfirm' | 'onClose'
+  >
+) => {
+  const { t } = useI18n();
 
   return (
-    <dialog
-      ref={dialog}
-      class="modal"
-      aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-message`}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!props.pending) props.onClose();
-      }}
-    >
-      <div class="modal-box grid gap-4">
-        <h2 id={`${id}-title`} class="text-lg font-semibold">
-          {props.title}
-        </h2>
-        <p id={`${id}-message`} class="wrap-anywhere text-base-content/80">
-          {props.message}
-        </p>
-        {props.children}
-        <Show when={props.error}>
-          {(error) => <ErrorAlert error={error()} />}
-        </Show>
-        <div class="modal-action mt-2">
-          <button
-            type="button"
-            class="btn btn-ghost"
-            disabled={props.pending}
-            autofocus
-            onClick={() => props.onClose()}
-          >
-            {t('confirm.cancel')}
-          </button>
-          <button
-            type="button"
-            class="btn btn-error"
-            disabled={props.pending}
-            onClick={() => props.onConfirm()}
-          >
-            <Show when={props.pending}>
-              <span class="loading loading-spinner loading-sm" />
-            </Show>
-            {props.confirmLabel}
-          </button>
-        </div>
-      </div>
-    </dialog>
+    <div class="modal-action mt-2 flex-wrap border-t border-base-300 pt-4">
+      <button
+        type="button"
+        class="btn border-base-300 bg-base-100 hover:bg-base-200"
+        disabled={props.pending}
+        autofocus
+        onClick={props.onClose}
+      >
+        {t('confirm.cancel')}
+      </button>
+      <button
+        type="button"
+        class="btn btn-error"
+        disabled={props.pending}
+        onClick={props.onConfirm}
+      >
+        <span
+          aria-hidden="true"
+          class={[
+            'loading loading-spinner loading-xs',
+            { invisible: !props.pending },
+          ]}
+        />
+        {props.confirmLabel}
+      </button>
+    </div>
   );
 };

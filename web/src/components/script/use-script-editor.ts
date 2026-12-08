@@ -1,3 +1,4 @@
+import { Transaction } from '@codemirror/state';
 import { createEffect, createSignal, onSettled } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { createLuaEditor } from './code-mirror';
@@ -7,20 +8,39 @@ type EditorOptions = Parameters<typeof createLuaEditor>[0];
 
 const normalizeCode = (code: string) => code.replace(/\r\n?/g, '\n');
 
+const replaceSavedCode = (
+  view: ReturnType<typeof createLuaEditor>['view'],
+  code: string
+) => {
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: code },
+    annotations: [
+      Transaction.userEvent.of('sync.savedCode'),
+      Transaction.addToHistory.of(false),
+    ],
+  });
+};
+
 const mountEditor = (options: EditorOptions, id: string) => {
   let saved = normalizeCode(options.code);
-  const draft = createDraft(id);
-  const pending = normalizeCode(draft.read() ?? saved);
+  let draft = createDraft(id);
+  let draftId = id;
+  const stored = draft.read();
+  const pending = normalizeCode(stored ?? saved);
+  if (stored !== null && pending === saved) draft.write(null);
+
   const editor = createLuaEditor({
     ...options,
     code: pending,
-    onChange: (code) => {
-      draft.schedule(code === saved ? null : code);
-      options.onChange(code);
+    onChange: (code, fromSavedCode) => {
+      if (!fromSavedCode) draft.schedule(code === saved ? null : code);
+
+      options.onChange(code, fromSavedCode);
     },
   });
   const text = () => editor.view.state.doc.toString();
-  window.addEventListener('pagehide', draft.flush);
+  const flushDraft = () => draft.flush();
+  window.addEventListener('pagehide', flushDraft);
 
   return {
     ...editor,
@@ -29,13 +49,29 @@ const mountEditor = (options: EditorOptions, id: string) => {
     commit: (code: string, idAfterSave: string) => {
       saved = normalizeCode(code);
       const unsaved = text() === saved ? null : text();
-      draft.write(idAfterSave === id ? unsaved : null);
-      if (idAfterSave !== id && unsaved !== null) {
-        createDraft(idAfterSave).write(unsaved);
+      if (idAfterSave !== draftId) {
+        draft.write(null);
+        draft = createDraft(idAfterSave);
+        draftId = idAfterSave;
+      }
+
+      draft.write(unsaved);
+    },
+    reconcileSavedCode: (code: string) => {
+      const next = normalizeCode(code);
+      if (next === saved) return;
+
+      const current = text();
+      const wasClean = current === saved;
+      saved = next;
+      if (wasClean) {
+        replaceSavedCode(editor.view, next);
+      } else {
+        draft.write(current === saved ? null : current);
       }
     },
     destroy: () => {
-      window.removeEventListener('pagehide', draft.flush);
+      window.removeEventListener('pagehide', flushDraft);
       draft.flush();
       editor.view.destroy();
     },
@@ -48,7 +84,7 @@ export const useScriptEditor = (options: {
   parent: () => HTMLElement | undefined;
   id: () => string;
   initial: () => string;
-  onSave: () => void;
+  onEdit: () => void;
 }) => {
   const { t, locale } = useI18n();
   const language = () => ({ label: t('script.editor'), locale: locale() });
@@ -68,8 +104,10 @@ export const useScriptEditor = (options: {
         parent,
         code: options.initial(),
         language: language(),
-        onSave: options.onSave,
-        onChange: setCode,
+        onChange: (value, fromSavedCode) => {
+          setCode(value);
+          if (!fromSavedCode) options.onEdit();
+        },
       },
       options.id()
     );

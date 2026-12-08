@@ -2,11 +2,10 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
-  refresh,
+  onFlush,
+  onSettled,
   Show,
 } from 'solid-js';
-import { getSettings } from '../api/client';
 import { list, remove } from '../api/feeds';
 import type { Feed } from '../api/types';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -15,127 +14,134 @@ import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
-import { withAbort } from '../resources';
+import { usePageSignal, useSettings, withAbort } from '../resources';
 import { FeedEditor } from './feed-editor';
 
-type Editor = { feed?: Feed };
+type FeedAction =
+  | { kind: 'add' }
+  | { kind: 'edit'; feed: Feed }
+  | { kind: 'delete'; feed: Feed };
 
-export const FeedsPage = () => {
+export const FeedsPage = () => (
+  <section class="@container grid min-w-0 gap-6">
+    <FeedCatalog />
+  </section>
+);
+
+const AddFeed = (props: {
+  ref: (element: HTMLButtonElement) => void;
+  onClick: (trigger: HTMLButtonElement) => void;
+}) => {
   const { t } = useI18n();
-  const [editor, setEditor] = createSignal<Editor | null>(null, {
-    name: 'feed editor',
-  });
-  const feeds = createMemo(() => withAbort(list), {
-    name: 'feeds',
-  });
-  const settings = createMemo(() => withAbort(getSettings), {
-    name: 'feed global settings',
-  });
-  const reload = () => {
-    void refresh(feeds);
-  };
 
   return (
-    <section>
+    <button
+      ref={props.ref}
+      type="button"
+      aria-haspopup="dialog"
+      class="btn btn-primary"
+      onClick={(event) => props.onClick(event.currentTarget)}
+    >
+      <Icon name="plus" />
+      {t('feeds.add')}
+    </button>
+  );
+};
+
+const useFeedCatalog = () => {
+  const [active, setActive] = createSignal<FeedAction | null>(null, {
+    name: 'feed dialog',
+  });
+  const [revision, setRevision] = createSignal(0, { name: 'feed revision' });
+  const feeds = createMemo(
+    () => {
+      revision();
+
+      return withAbort(list);
+    },
+    { name: 'feed list' }
+  );
+  let addButton: HTMLButtonElement | undefined;
+  const open = (action: FeedAction, trigger: HTMLButtonElement) => {
+    trigger.focus();
+    setActive(action);
+  };
+  const close = () => setActive(null);
+  const reload = () => {
+    onFlush(close);
+    setRevision((value) => value + 1);
+    onSettled(() => {
+      if (document.activeElement === document.body) addButton?.focus();
+    });
+  };
+  const setAddButton = (element: HTMLButtonElement) => {
+    addButton = element;
+  };
+
+  return { active, feeds, open, close, reload, setAddButton };
+};
+
+const FeedCatalog = () => {
+  const { t } = useI18n();
+  const { active, feeds, open, close, reload, setAddButton } = useFeedCatalog();
+  const settings = useSettings();
+
+  return (
+    <>
       <PageHeader
         title={t('nav.feeds')}
-        action={
-          <button
-            class="btn btn-primary"
-            type="button"
-            onClick={() => setEditor({})}
-          >
-            <Icon name="plus" />
-            {t('feeds.add')}
-          </button>
+        actions={
+          <AddFeed
+            ref={setAddButton}
+            onClick={(trigger) => open({ kind: 'add' }, trigger)}
+          />
         }
       />
       <AsyncBoundary>
         <FeedList
           feeds={feeds()}
           defaultMaxItems={settings().default_max_items}
-          onEdit={(feed) => setEditor({ feed })}
-          onRemoved={reload}
+          onAction={open}
         />
-      </AsyncBoundary>
-      <Show when={editor()} keyed>
-        {(selection) => (
-          <AsyncBoundary>
-            <FeedEditor
-              feed={selection.feed}
+        <Show when={active()} keyed>
+          {(action) => (
+            <FeedDialog
+              action={action}
               defaultMaxItems={settings().default_max_items}
-              onClose={() => setEditor(null)}
-              onSaved={reload}
+              onClose={close}
+              onChanged={reload}
             />
-          </AsyncBoundary>
-        )}
-      </Show>
-    </section>
+          )}
+        </Show>
+      </AsyncBoundary>
+    </>
   );
 };
 
 const FeedList = (props: {
   feeds: Array<Feed>;
   defaultMaxItems: number;
-  onEdit: (feed: Feed) => void;
-  onRemoved: () => void;
+  onAction: (action: FeedAction, trigger: HTMLButtonElement) => void;
 }) => {
-  const { t } = useI18n();
-  const [deleting, setDeleting] = createSignal<Feed | null>(null, {
-    name: 'feed to delete',
-  });
-
-  return (
-    <>
-      <Show
-        when={props.feeds.length}
-        fallback={<EmptyState icon="rss" title={t('feeds.empty')} />}
-      >
-        <ul class="grid gap-3" aria-label={t('nav.feeds')}>
-          <For each={props.feeds}>
-            {(feed) => (
-              <FeedRow
-                feed={feed}
-                defaultMaxItems={props.defaultMaxItems}
-                onEdit={() => props.onEdit(feed)}
-                onDelete={() => setDeleting(feed)}
-              />
-            )}
-          </For>
-        </ul>
-      </Show>
-      <Show when={deleting()} keyed>
-        {(feed) => (
-          <DeleteFeed
-            feed={feed}
-            onClose={() => setDeleting(null)}
-            onRemoved={props.onRemoved}
-          />
-        )}
-      </Show>
-    </>
-  );
-};
-
-const UsedBy = (props: { scripts: Feed['used_by'] }) => {
   const { t } = useI18n();
 
   return (
     <Show
-      when={props.scripts.length}
-      fallback={<span class="text-base-content/60">{t('feeds.unused')}</span>}
+      when={props.feeds.length}
+      fallback={
+        <div class="rounded-box border border-dashed border-base-300 bg-base-100">
+          <EmptyState title={t('feeds.empty')} />
+        </div>
+      }
     >
-      <ul class="flex flex-wrap gap-1.5">
-        <For each={props.scripts}>
-          {(script) => (
-            <li>
-              <a
-                class="badge badge-soft h-auto max-w-full wrap-anywhere hover:badge-primary"
-                href={`/scripts/${encodeURIComponent(script.id)}`}
-              >
-                {script.name}
-              </a>
-            </li>
+      <ul class="grid min-w-0 gap-2" aria-label={t('feeds.list')}>
+        <For each={props.feeds} keyed={(feed) => feed.id}>
+          {(feed) => (
+            <FeedRow
+              feed={feed()}
+              defaultMaxItems={props.defaultMaxItems}
+              onAction={props.onAction}
+            />
           )}
         </For>
       </ul>
@@ -143,77 +149,170 @@ const UsedBy = (props: { scripts: Feed['used_by'] }) => {
   );
 };
 
-const MaxItems = (props: { value: number | null; global: number }) => {
+const FeedRow = (props: {
+  feed: Feed;
+  defaultMaxItems: number;
+  onAction: (action: FeedAction, trigger: HTMLButtonElement) => void;
+}) => {
+  const { t, locale } = useI18n();
+  const count = () =>
+    (props.feed.max_items ?? props.defaultMaxItems).toLocaleString(locale());
+
+  return (
+    <li class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 px-4 py-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-start">
+      <div class="grid min-w-0 gap-1">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 class="wrap-anywhere font-semibold">{props.feed.name}</h3>
+          <span class="badge badge-ghost badge-sm tabular-nums">
+            {props.feed.max_items === null
+              ? t('fields.globalValue', {
+                  value: count(),
+                  unit: t('settings.unit.items'),
+                })
+              : t('feeds.itemCount', { count: count() })}
+          </span>
+        </div>
+        <p class="font-mono text-xs wrap-anywhere text-base-content/60">
+          {props.feed.url}
+        </p>
+        <div class="mt-1">
+          <UsedBy scripts={props.feed.used_by} />
+        </div>
+      </div>
+      <FeedActions feed={props.feed} onAction={props.onAction} />
+    </li>
+  );
+};
+
+const FeedActions = (
+  props: Pick<Parameters<typeof FeedRow>[0], 'feed' | 'onAction'>
+) => {
   const { t } = useI18n();
-  const unit = () => t('settings.unit.items');
+
+  return (
+    <div class="-my-1 flex flex-wrap items-center gap-1">
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm"
+        aria-haspopup="dialog"
+        aria-label={t('feeds.editNamed', { name: props.feed.name })}
+        onClick={(event) =>
+          props.onAction(
+            { kind: 'edit', feed: props.feed },
+            event.currentTarget
+          )
+        }
+      >
+        {t('feeds.edit')}
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm hover:bg-error/10 hover:text-error"
+        aria-haspopup="dialog"
+        aria-label={t('feeds.deleteNamed', { name: props.feed.name })}
+        onClick={(event) =>
+          props.onAction(
+            { kind: 'delete', feed: props.feed },
+            event.currentTarget
+          )
+        }
+      >
+        {t('feeds.delete')}
+      </button>
+    </div>
+  );
+};
+
+const UsedBy = (props: { scripts: Feed['used_by']; plainText?: boolean }) => {
+  const { t } = useI18n();
 
   return (
     <Show
-      when={props.value !== null}
-      fallback={
-        <span class="text-base-content/60">
-          {t('fields.globalValue', { value: props.global, unit: unit() })}
-        </span>
-      }
+      when={props.scripts.length}
+      fallback={<p class="text-sm text-base-content/60">{t('feeds.unused')}</p>}
     >
-      {props.value} {unit()}
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+        <span class="text-base-content/60">{t('feeds.usedBy')}</span>
+        <ul
+          class="flex min-w-0 flex-wrap gap-x-3 gap-y-1"
+          aria-label={t('feeds.usedBy')}
+        >
+          <For each={props.scripts}>
+            {(script) => (
+              <li class="min-w-0">
+                <Show
+                  when={!props.plainText}
+                  fallback={<span class="wrap-anywhere">{script.name}</span>}
+                >
+                  <a
+                    class="link link-hover link-primary wrap-anywhere"
+                    href={`/scripts/${encodeURIComponent(script.id)}`}
+                  >
+                    {script.name}
+                  </a>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </div>
     </Show>
   );
 };
 
-const FeedRow = (props: {
-  feed: Feed;
+const FeedDialog = (props: {
+  action: FeedAction;
   defaultMaxItems: number;
-  onEdit: () => void;
-  onDelete: () => void;
-}) => {
-  const { t } = useI18n();
+  onClose: () => void;
+  onChanged: () => void;
+}) => (
+  <Show
+    when={props.action.kind === 'delete' && props.action.feed}
+    fallback={
+      <FeedEditor
+        feed={props.action.kind === 'edit' ? props.action.feed : undefined}
+        defaultMaxItems={props.defaultMaxItems}
+        onClose={props.onClose}
+        onSaved={props.onChanged}
+      />
+    }
+  >
+    {(feed) => (
+      <DeleteFeed
+        feed={feed()}
+        onClose={props.onClose}
+        onRemoved={props.onChanged}
+      />
+    )}
+  </Show>
+);
 
-  return (
-    <li class="rounded-box border border-base-300 bg-base-100 p-4">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0 wrap-anywhere">
-          <h2 class="font-semibold">{props.feed.name}</h2>
-          <p class="text-sm text-base-content/70">{props.feed.url}</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="btn btn-sm"
-            aria-label={t('feeds.editNamed', {
-              name: props.feed.name,
-            })}
-            onClick={() => props.onEdit()}
-          >
-            {t('feeds.edit')}
-          </button>
-          <button
-            type="button"
-            class="btn btn-error btn-outline btn-sm"
-            aria-label={t('feeds.deleteNamed', {
-              name: props.feed.name,
-            })}
-            onClick={() => props.onDelete()}
-          >
-            {t('feeds.delete')}
-          </button>
-        </div>
-      </div>
-      <dl class="mt-3 grid gap-x-4 gap-y-2 border-t border-base-300 pt-3 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-        <dt class="text-base-content/70">{t('feeds.maxItems')}</dt>
-        <dd>
-          <MaxItems
-            value={props.feed.max_items}
-            global={props.defaultMaxItems}
-          />
-        </dd>
-        <dt class="text-base-content/70">{t('feeds.usedBy')}</dt>
-        <dd class="min-w-0">
-          <UsedBy scripts={props.feed.used_by} />
-        </dd>
-      </dl>
-    </li>
-  );
+const useDeleteFeed = (props: { feed: Feed; onRemoved: () => void }) => {
+  const { t } = useI18n();
+  const { show } = useToast();
+  const signal = usePageSignal();
+  const [pending, setPending] = createSignal(false, { name: 'deleting feed' });
+  const [error, setError] = createSignal<unknown>(null, {
+    name: 'delete feed error',
+  });
+  const confirm = async () => {
+    if (pending()) return;
+
+    setPending(true);
+    setError(null);
+    try {
+      await remove(props.feed.id, signal);
+      signal.throwIfAborted();
+      show(() => t('feeds.deleted'));
+      props.onRemoved();
+    } catch (failure) {
+      if (!signal.aborted) setError(failure);
+    } finally {
+      if (!signal.aborted) setPending(false);
+    }
+  };
+
+  return { pending, error, confirm };
 };
 
 const DeleteFeed = (props: {
@@ -222,49 +321,20 @@ const DeleteFeed = (props: {
   onRemoved: () => void;
 }) => {
   const { t } = useI18n();
-  const toast = useToast();
-  const [pending, setPending] = createSignal(false, {
-    name: 'deleting feed',
-  });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'delete feed error',
-  });
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  const confirm = async () => {
-    if (pending()) return;
-
-    setPending(true);
-    setError(null);
-    try {
-      await remove(props.feed.id, controller.signal);
-      if (controller.signal.aborted) return;
-
-      props.onClose();
-      toast.show(t('feeds.deleted'));
-      props.onRemoved();
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure);
-    } finally {
-      setPending(false);
-    }
-  };
+  const deletion = useDeleteFeed(props);
 
   return (
     <ConfirmDialog
       open
-      title={t('feeds.deleteNamed', { name: props.feed.name })}
+      title={t('feeds.deleteTitle', { name: props.feed.name })}
       message={t('feeds.deleteNote')}
       confirmLabel={t('feeds.delete')}
-      pending={pending()}
-      error={error()}
-      onConfirm={() => void confirm()}
+      pending={deletion.pending()}
+      error={deletion.error()}
+      onConfirm={() => void deletion.confirm()}
       onClose={props.onClose}
     >
-      <div class="grid gap-1 text-sm">
-        <p class="font-medium">{t('feeds.usedBy')}</p>
-        <UsedBy scripts={props.feed.used_by} />
-      </div>
+      <UsedBy scripts={props.feed.used_by} plainText={deletion.pending()} />
     </ConfirmDialog>
   );
 };

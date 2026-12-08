@@ -1,52 +1,42 @@
-import { Show } from 'solid-js';
 import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
 
-/** Reads a secret field: blank keeps the stored value, the checkbox clears it. */
-export const readSecret = (data: FormData, name: string) => {
-  if (data.get(`${name}_clear`)) return '';
+export const secretFields = ['browserless_token', 'llm_api_key'] as const;
 
-  const value = String(data.get(name) ?? '');
+export type SecretName = (typeof secretFields)[number];
 
-  return value === '' ? null : value;
+/** The form field a delete button submits to clear a saved secret. */
+export const clearField = (name: SecretName) => `${name}_clear`;
+
+export const readSecret = (data: FormData, name: SecretName): string | null => {
+  if (data.has(clearField(name))) return '';
+
+  const secret = String(data.get(name) ?? '');
+
+  return secret === '' ? null : secret;
 };
 
+/**
+ * A write-only secret. When one is saved the empty input says that leaving it
+ * empty keeps it; typing replaces it. The section footer offers deletion.
+ */
 export const SecretField = (props: {
-  name: string;
+  name: SecretName;
   label: string;
-  clearLabel: string;
-  /** Masked stored value; empty when none is set. */
   mask: string;
   error: unknown;
 }) => {
   const { t } = useI18n();
 
   return (
-    <>
-      <TextField
-        name={props.name}
-        type="password"
-        autocomplete="new-password"
-        label={props.label}
-        hint={
-          props.mask
-            ? t('settings.secretKeep', { mask: props.mask })
-            : t('settings.secretEmpty')
-        }
-        value=""
-        error={fieldError(props.error, props.name)}
-      />
-      <Show when={props.mask}>
-        <label class="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            class="checkbox checkbox-sm"
-            name={`${props.name}_clear`}
-            value="1"
-          />
-          {props.clearLabel}
-        </label>
-      </Show>
-    </>
+    <TextField
+      name={props.name}
+      type="password"
+      autocomplete="new-password"
+      label={props.label}
+      placeholder={props.mask ? t(`settings.${props.name}Keep`) : undefined}
+      value=""
+      error={fieldError(props.error, props.name)}
+    />
   );
 };

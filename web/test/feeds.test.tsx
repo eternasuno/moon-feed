@@ -1,10 +1,37 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
-import { ApiError } from '../src/api/client';
+import { ApiError, getSettings } from '../src/api/client';
 import { create, list, remove, update } from '../src/api/feeds';
-import { makeFeed } from './fixtures';
+import { makeFeed, makeSettings } from './fixtures';
 import { renderApp } from './render';
+
+const globalMaxItems = 37;
+
+const exerciseInheritedLimit = async (
+  editor: ReturnType<typeof within>,
+  user: ReturnType<typeof renderApp>['user']
+) => {
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+  const resetName = 'Reset Maximum items to the global default';
+
+  expect(maxItems).toBeVisible();
+  expect(maxItems).toBeEnabled();
+  expect(maxItems).toHaveValue(null);
+  expect(maxItems).toHaveAccessibleDescription(/Global default · 37 items/);
+
+  await user.type(maxItems, '14');
+  expect(maxItems).toHaveValue(14);
+  expect(editor.getByText('Custom', { exact: true })).toBeVisible();
+  const reset = editor.getByRole('button', { name: resetName });
+  expect(reset).toBeVisible();
+
+  await user.click(reset);
+  expect(maxItems).toHaveValue(null);
+  expect(maxItems).toHaveFocus();
+  expect(maxItems).toHaveAccessibleDescription(/Global default · 37 items/);
+  expect(editor.queryByRole('button', { name: resetName })).toBeNull();
+};
 
 test('adds a feed with a server-provided name', async () => {
   const feed = makeFeed({ max_items: 12 });
@@ -19,16 +46,11 @@ test('adds a feed with a server-provided name', async () => {
   });
   const editor = within(dialog);
   await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
-  await user.click(
-    editor.getByRole('checkbox', {
-      name: 'Use the global setting (20 items)',
-    })
-  );
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
-  expect(maxItems).toHaveValue(20);
-  await user.clear(maxItems);
+  expect(maxItems).toHaveValue(null);
   await user.type(maxItems, '12');
-  await user.click(editor.getByRole('button', { name: 'Save feed' }));
+  expect(maxItems).toHaveValue(12);
+  await user.click(editor.getByRole('button', { name: /^Save feed/ }));
 
   expect(await screen.findByRole('heading', { name: feed.name })).toBeVisible();
   expect(screen.getByText(feed.url)).toBeVisible();
@@ -60,7 +82,7 @@ test('edits a feed and keeps the draft on field validation errors', async () => 
   const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
   const name = editor.getByRole('textbox', { name: 'Name (optional)' });
   const url = editor.getByRole('textbox', { name: 'Feed URL' });
-  const save = editor.getByRole('button', { name: 'Save feed' });
+  const save = editor.getByRole('button', { name: /^Save feed/ });
   expect(editor.getByRole('spinbutton')).toHaveValue(initial.max_items);
 
   await user.clear(name);
@@ -88,6 +110,85 @@ test('edits a feed and keeps the draft on field validation errors', async () => 
   );
 });
 
+test('adds a feed using the global item limit after editing a custom draft', async () => {
+  const feed = makeFeed({ max_items: null });
+  vi.mocked(getSettings).mockResolvedValue({
+    ...makeSettings(),
+    default_max_items: globalMaxItems,
+  });
+  vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([feed]);
+  vi.mocked(create).mockResolvedValue(feed);
+  const { user } = renderApp('/feeds');
+
+  await user.click(await screen.findByRole('button', { name: 'Add feed' }));
+  const editor = within(
+    await screen.findByRole('dialog', { name: 'Add feed' })
+  );
+  await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
+  await exerciseInheritedLimit(editor, user);
+  await user.click(editor.getByRole('button', { name: /^Save feed/ }));
+
+  expect(await screen.findByText('Feed saved.')).toBeVisible();
+  expect(create).toHaveBeenCalledExactlyOnceWith(
+    { url: feed.url, max_items: null },
+    expect.any(AbortSignal)
+  );
+});
+
+test('edits an inherited feed and saves the global item limit after editing a custom draft', async () => {
+  const feed = makeFeed({ max_items: null });
+  vi.mocked(getSettings).mockResolvedValue({
+    ...makeSettings(),
+    default_max_items: globalMaxItems,
+  });
+  vi.mocked(list).mockResolvedValue([feed]);
+  vi.mocked(update).mockResolvedValue(feed);
+  const { user } = renderApp('/feeds');
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Edit Example News' })
+  );
+  const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
+  await exerciseInheritedLimit(editor, user);
+  await user.click(editor.getByRole('button', { name: /^Save feed/ }));
+
+  expect(await screen.findByText('Feed saved.')).toBeVisible();
+  expect(update).toHaveBeenCalledExactlyOnceWith(
+    feed.id,
+    { url: feed.url, name: feed.name, max_items: null },
+    expect.any(AbortSignal)
+  );
+});
+
+test('resets a saved maximum-items override to the global default', async () => {
+  const feed = makeFeed({ max_items: 12 });
+  const changed = { ...feed, max_items: null };
+  vi.mocked(list).mockResolvedValueOnce([feed]).mockResolvedValue([changed]);
+  vi.mocked(update).mockResolvedValue(changed);
+  const { user } = renderApp('/feeds');
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Edit Example News' })
+  );
+  const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+  expect(maxItems).toHaveValue(12);
+  await user.click(
+    editor.getByRole('button', {
+      name: 'Reset Maximum items to the global default',
+    })
+  );
+  expect(maxItems).toHaveValue(null);
+  await user.click(editor.getByRole('button', { name: /^Save feed/ }));
+
+  expect(await screen.findByText('Feed saved.')).toBeVisible();
+  expect(update).toHaveBeenCalledExactlyOnceWith(
+    feed.id,
+    { url: feed.url, name: feed.name, max_items: null },
+    expect.any(AbortSignal)
+  );
+});
+
 test('lists affected scripts and the output timing before deleting', async () => {
   const feed = makeFeed({
     max_items: null,
@@ -107,7 +208,7 @@ test('lists affected scripts and the output timing before deleting', async () =>
   const opener = screen.getByRole('button', { name: 'Delete Example News' });
   await user.click(opener);
   const dialog = await screen.findByRole('dialog', {
-    name: 'Delete Example News',
+    name: 'Delete “Example News”?',
   });
   const confirmation = within(dialog);
   expect(
@@ -122,7 +223,7 @@ test('lists affected scripts and the output timing before deleting', async () =>
 
   await user.click(opener);
   const reopened = within(
-    await screen.findByRole('dialog', { name: 'Delete Example News' })
+    await screen.findByRole('dialog', { name: 'Delete “Example News”?' })
   );
   await user.click(reopened.getByRole('button', { name: 'Delete' }));
   expect(await screen.findByText('No feeds yet')).toBeVisible();
@@ -140,7 +241,9 @@ test('retries a failed feed list request', async () => {
     .mockResolvedValueOnce([feed]);
   const { user } = renderApp('/feeds');
 
-  expect(await screen.findByText('Could not load')).toBeVisible();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'A server error occurred.'
+  );
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('heading', { name: feed.name })).toBeVisible();
   expect(list).toHaveBeenCalledTimes(2);

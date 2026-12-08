@@ -22,6 +22,7 @@ const readError = async (response: Response): Promise<ApiError> => {
     response.status
   );
   let payload: unknown;
+
   try {
     payload = await response.json();
   } catch {
@@ -29,20 +30,35 @@ const readError = async (response: Response): Promise<ApiError> => {
   }
 
   const error = isRecord(payload) ? payload.error : undefined;
-  if (
-    !isRecord(error) ||
-    typeof error.code !== 'string' ||
-    typeof error.message !== 'string'
-  ) {
+  if (!isRecord(error)) {
     return fallback;
   }
 
-  const field = typeof error.field === 'string' ? error.field : undefined;
+  const { code, message, field } = error;
+  if (typeof code !== 'string' || typeof message !== 'string') {
+    return fallback;
+  }
 
-  return new ApiError(error.code, error.message, response.status, field);
+  return new ApiError(
+    code,
+    message,
+    response.status,
+    typeof field === 'string' ? field : undefined
+  );
+};
+
+const redirectOnUnauthorized = (path: string) => {
+  if (path === '/api/login' || path === '/api/session') {
+    return;
+  }
+
+  if (window.location.pathname !== '/login') {
+    window.location.replace('/login');
+  }
 };
 
 const fetchResponse = async (path: string, init: RequestInit) => {
+  const { signal } = init;
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers);
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
@@ -50,63 +66,109 @@ const fetchResponse = async (path: string, init: RequestInit) => {
   }
 
   try {
-    return await fetch(path, {
-      ...init,
-      headers,
-      credentials: 'same-origin',
-    });
-  } catch (error) {
-    if (init.signal?.aborted) {
-      throw error;
-    }
+    signal?.throwIfAborted();
 
+    return await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  } catch (error) {
+    signal?.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);
     throw new ApiError('network', message, 0);
   }
 };
 
-const redirectOnUnauthorized = (path: string) => {
-  const pathname = new URL(path, window.location.href).pathname;
-  if (
-    pathname !== '/api/login' &&
-    pathname !== '/api/session' &&
-    window.location.pathname !== '/login'
-  ) {
-    window.location.replace('/login');
+export const parseDailyTokenLimit = (input: string) => {
+  if (!/^[0-9]+$/.test(input)) return undefined;
+
+  const value = BigInt(input);
+  if (value > 9223372036854775807n) return undefined;
+
+  return value <= Number.MAX_SAFE_INTEGER ? Number(value) : value;
+};
+
+const parseSettings = (json: string): Settings => {
+  const quoted = json.replace(
+    /("(?:[^"\\]|\\[\s\S])*")(?:(\s*:\s*)(0|[1-9][0-9]*)(?=\s*[,}]))?/g,
+    (token, key, separator, digits) => {
+      if (digits === undefined) return token;
+      if (JSON.parse(key) !== 'llm_daily_token_limit') return token;
+
+      return `${key}${separator}{"digits":"${digits}"}`;
+    }
+  );
+  const settings = JSON.parse(quoted);
+  const raw = settings?.llm_daily_token_limit;
+  const limit =
+    isRecord(raw) && typeof raw.digits === 'string'
+      ? parseDailyTokenLimit(raw.digits)
+      : undefined;
+  if (limit === undefined) throw new SyntaxError('Invalid daily token limit');
+
+  return { ...settings, llm_daily_token_limit: limit };
+};
+
+const readSuccess = async (
+  response: Response,
+  signal: AbortSignal | null | undefined,
+  path: string
+) => {
+  if (response.status === 204) {
+    return undefined;
+  }
+
+  try {
+    if (response.headers.get('Content-Type')?.startsWith('text/')) {
+      return await response.text();
+    }
+
+    if (path === '/api/settings') {
+      return parseSettings(await response.text());
+    }
+
+    return await response.json();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof SyntaxError) {
+      throw new ApiError('internal', 'Invalid JSON response', response.status);
+    }
+
+    throw new ApiError('network', 'Could not read the response', 0);
   }
 };
 
-export const request = async <T>(
+export async function request<T>(path: string, init?: RequestInit): Promise<T>;
+
+export async function request(
   path: string,
   init: RequestInit = {}
-): Promise<T> => {
+): Promise<unknown> {
+  const { signal } = init;
   const response = await fetchResponse(path, init);
+  signal?.throwIfAborted();
   if (!response.ok) {
+    const error = await readError(response);
+    signal?.throwIfAborted();
     if (response.status === 401) {
       redirectOnUnauthorized(path);
     }
 
-    throw await readError(response);
+    throw error;
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  const data: unknown = await readSuccess(response, signal, path);
+  signal?.throwIfAborted();
 
-  if (response.headers.get('Content-Type')?.startsWith('text/')) {
-    return (await response.text()) as T;
-  }
+  return data;
+}
 
-  return response.json();
-};
-
-export const login = (password: string) =>
+export const login = (password: string, signal?: AbortSignal) =>
   request<void>('/api/login', {
     method: 'POST',
     body: JSON.stringify({ password }),
+    signal,
   });
 
-export const logout = () => request<void>('/api/logout', { method: 'POST' });
+export const logout = (signal?: AbortSignal) =>
+  request<void>('/api/logout', { method: 'POST', signal });
 
 export const getSession = (signal?: AbortSignal) =>
   request<{ authenticated: boolean }>('/api/session', { signal });
@@ -114,12 +176,29 @@ export const getSession = (signal?: AbortSignal) =>
 export const getSettings = (signal?: AbortSignal) =>
   request<Settings>('/api/settings', { signal });
 
-export const updateSettings = (
+const encodeSettings = (settings: SettingsUpdate) => {
+  const { llm_daily_token_limit: limit, ...fields } = settings;
+  if (parseDailyTokenLimit(String(limit)) === undefined) {
+    throw new ApiError('validation', '', 422, 'llm_daily_token_limit');
+  }
+
+  if (typeof limit === 'number' && Number.isSafeInteger(limit)) {
+    return JSON.stringify(settings);
+  }
+
+  if (typeof limit !== 'bigint') {
+    throw new ApiError('validation', '', 422, 'llm_daily_token_limit');
+  }
+
+  return `${JSON.stringify(fields).slice(0, -1)},"llm_daily_token_limit":${limit}}`;
+};
+
+export const updateSettings = async (
   settings: SettingsUpdate,
   signal?: AbortSignal
 ) =>
   request<Settings>('/api/settings', {
     method: 'PUT',
-    body: JSON.stringify(settings),
+    body: encodeSettings(settings),
     signal,
   });

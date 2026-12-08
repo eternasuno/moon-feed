@@ -34,6 +34,8 @@ test('lists the run history and loads logs when a run is expanded', async () => 
   });
   const { user } = renderApp(`/scripts/${detail.id}`);
 
+  expect(scripts.listRuns).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole('tab', { name: 'Run history' }));
   const history = await screen.findByRole('list', { name: 'Run history' });
   const [failed, succeeded] = within(history).getAllByRole('listitem');
   expect(within(history).getAllByRole('listitem')).toHaveLength(2);
@@ -62,7 +64,8 @@ test('lists the run history and loads logs when a run is expanded', async () => 
 
 test('shows an empty run history', async () => {
   vi.mocked(scripts.get).mockResolvedValue(detail);
-  renderApp(`/scripts/${detail.id}`);
+  const { user } = renderApp(`/scripts/${detail.id}`);
+  await user.click(await screen.findByRole('tab', { name: 'Run history' }));
 
   expect(await screen.findByText('No scheduled runs yet.')).toBeVisible();
 });
@@ -71,6 +74,8 @@ test('a new script has no run history', async () => {
   renderApp('/scripts/new');
 
   expect(await screen.findByLabelText('Lua script')).toBeInTheDocument();
-  expect(screen.queryByText('Run history')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('tab', { name: 'Run history' })
+  ).not.toBeInTheDocument();
   expect(scripts.listRuns).not.toHaveBeenCalled();
 });

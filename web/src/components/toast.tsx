@@ -7,13 +7,12 @@ import {
   useContext,
 } from 'solid-js';
 import { useI18n } from '../i18n';
-import { Icon } from './icons';
 
 type Tone = 'success' | 'error';
 
-type Toast = { id: number; message: string; tone: Tone };
+type Toast = { id: number; message: string | (() => string); tone: Tone };
 
-type Toaster = { show: (message: string, tone?: Tone) => void };
+type Toaster = { show: (message: Toast['message'], tone?: Tone) => void };
 
 const ToastContext = createContext<Toaster>();
 
@@ -23,22 +22,28 @@ export const ToastProvider = (props: ParentProps) => {
   const [toasts, setToasts] = createSignal<Array<Toast>>([], {
     name: 'toasts',
   });
-  const timers = new Set<number>();
+  const timers = new Map<number, number>();
   let nextId = 0;
   onCleanup(() => {
-    for (const timer of timers) window.clearTimeout(timer);
+    for (const timer of timers.values()) {
+      window.clearTimeout(timer);
+    }
   });
-  const dismiss = (id: number) =>
+
+  const dismiss = (id: number) => {
+    window.clearTimeout(timers.get(id));
+    timers.delete(id);
     setToasts((list) => list.filter((toast) => toast.id !== id));
-  const show = (message: string, tone: Tone = 'success') => {
+  };
+
+  const show: Toaster['show'] = (message, tone = 'success') => {
     nextId += 1;
     const id = nextId;
     setToasts((list) => [...list, { id, message, tone }]);
-    const timer = window.setTimeout(() => {
-      timers.delete(timer);
-      dismiss(id);
-    }, toastDuration);
-    timers.add(timer);
+    timers.set(
+      id,
+      window.setTimeout(() => dismiss(id), toastDuration)
+    );
   };
 
   return (
@@ -57,28 +62,29 @@ const ToastList = (props: {
 
   return (
     <section
-      class="toast toast-end toast-bottom z-50"
+      class="toast toast-end z-50 w-full max-w-sm"
       aria-label={t('app.notifications')}
       aria-live="polite"
     >
       <For each={props.toasts}>
         {(toast) => (
           <div
-            role="status"
             class={[
-              'alert shadow-lg',
+              'alert flex justify-between gap-2',
               toast.tone === 'success' ? 'alert-success' : 'alert-error',
             ]}
           >
-            <Icon name={toast.tone === 'success' ? 'check' : 'alert'} />
-            <span>{toast.message}</span>
+            <span class="min-w-0 wrap-anywhere">
+              {typeof toast.message === 'string'
+                ? toast.message
+                : toast.message()}
+            </span>
             <button
               type="button"
-              class="btn btn-ghost btn-xs"
-              aria-label={t('app.dismiss')}
+              class="btn btn-ghost btn-sm"
               onClick={() => props.dismiss(toast.id)}
             >
-              ×
+              {t('app.dismiss')}
             </button>
           </div>
         )}

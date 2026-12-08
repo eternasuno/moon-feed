@@ -1,66 +1,77 @@
 import type { JSX } from '@solidjs/web';
-import { createSignal, createUniqueId, Show } from 'solid-js';
+import { createUniqueId, Show } from 'solid-js';
 import { ApiError } from '../api/client';
 import { useI18n } from '../i18n';
 
-type FieldBase = {
+type FieldProps = {
   name: string;
   label: string;
   hint?: string;
   error?: unknown;
+  /** A small control shown at the end of the label row. */
+  action?: JSX.Element;
 };
 
-const FieldFrame = (
-  props: FieldBase & {
-    id: string;
-    children: JSX.Element;
-  }
+type FieldWithRange = FieldProps & { range?: string };
+
+const Field = (
+  props: FieldWithRange & { id: string; children: JSX.Element }
 ) => {
+  const { translateError } = useI18n();
+
   return (
-    <div class="grid min-w-0 content-start gap-1.5">
-      <label class="text-sm font-medium" for={props.id}>
-        {props.label}
-      </label>
+    <div class="fieldset min-w-0 gap-2 p-0">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <label class="text-sm font-medium" for={props.id}>
+          {props.label}
+        </label>
+        <Show when={props.range}>
+          <span
+            class="wrap-anywhere text-xs leading-snug text-base-content/70 tabular-nums"
+            id={`${props.id}-range`}
+          >
+            {props.range}
+          </span>
+        </Show>
+        {props.action}
+      </div>
       {props.children}
-      <FieldMessage {...props} />
+      <Show when={props.hint}>
+        <p class="text-sm text-base-content/70" id={`${props.id}-hint`}>
+          {props.hint}
+        </p>
+      </Show>
+      <Show when={props.error}>
+        {(error) => (
+          <p
+            class="wrap-anywhere text-sm text-error"
+            id={`${props.id}-error`}
+            role="alert"
+          >
+            {translateError(error())}
+          </p>
+        )}
+      </Show>
     </div>
   );
 };
 
-const FieldMessage = (props: FieldBase & { id: string }) => {
-  const { translateError } = useI18n();
-
-  return (
-    <Show
-      when={props.error}
-      fallback={
-        <Show when={props.hint}>
-          <p class="text-xs text-base-content/60" id={`${props.id}-hint`}>
-            {props.hint}
-          </p>
-        </Show>
-      }
-    >
-      {(error) => (
-        <p class="text-xs text-error" id={`${props.id}-error`} role="alert">
-          {translateError(error())}
-        </p>
-      )}
-    </Show>
-  );
-};
-
-const describedBy = (props: FieldBase, id: string) => {
-  if (props.error) return `${id}-error`;
-
-  return props.hint ? `${id}-hint` : undefined;
-};
+const describedBy = (props: FieldWithRange, id: string, unit?: string) =>
+  [
+    unit,
+    props.range && `${id}-range`,
+    props.hint && `${id}-hint`,
+    props.error && `${id}-error`,
+  ]
+    .filter(Boolean)
+    .join(' ') || undefined;
 
 export const TextField = (
-  props: FieldBase & {
+  props: FieldProps & {
     value: string;
     type?: 'text' | 'url' | 'password';
     required?: boolean;
+    pattern?: string;
     placeholder?: string;
     autocomplete?: string;
   }
@@ -68,25 +79,29 @@ export const TextField = (
   const id = createUniqueId();
 
   return (
-    <FieldFrame {...props} id={id}>
+    <Field {...props} id={id}>
       <input
+        class={[
+          'input w-full user-invalid:input-error',
+          { 'input-error': Boolean(props.error) },
+        ]}
         id={id}
         name={props.name}
         type={props.type ?? 'text'}
-        class={['input w-full', { 'input-error': Boolean(props.error) }]}
         defaultValue={props.value}
         required={props.required}
+        pattern={props.pattern}
         placeholder={props.placeholder}
         autocomplete={props.autocomplete}
         aria-invalid={props.error ? 'true' : undefined}
         aria-describedby={describedBy(props, id)}
       />
-    </FieldFrame>
+    </Field>
   );
 };
 
 export const NumberField = (
-  props: FieldBase & {
+  props: FieldWithRange & {
     value: number;
     unit: string;
     min?: number;
@@ -94,10 +109,16 @@ export const NumberField = (
   }
 ) => {
   const id = createUniqueId();
+  const unitId = `${id}-unit`;
 
   return (
-    <FieldFrame {...props} id={id}>
-      <div class={['input w-full', { 'input-error': Boolean(props.error) }]}>
+    <Field {...props} id={id}>
+      <div
+        class={[
+          'input w-full has-[:user-invalid]:input-error',
+          { 'input-error': Boolean(props.error) },
+        ]}
+      >
         <input
           id={id}
           name={props.name}
@@ -108,93 +129,25 @@ export const NumberField = (
           max={props.max}
           required
           aria-invalid={props.error ? 'true' : undefined}
-          aria-describedby={[`${id}-unit`, describedBy(props, id)]
-            .filter(Boolean)
-            .join(' ')}
+          aria-describedby={describedBy(props, id, unitId)}
         />
-        <span id={`${id}-unit`} class="text-sm text-base-content/60">
+        <span id={unitId} class="text-sm text-base-content/70">
           {props.unit}
         </span>
       </div>
-    </FieldFrame>
+    </Field>
   );
 };
 
-/**
- * A number that either follows a global setting (submits nothing) or
- * overrides it. The number input stays mounted so a typed value survives
- * toggling.
- */
-export const OverridableNumberField = (
-  props: FieldBase & {
-    value: number | null;
-    global: number;
-    unit: string;
-    min?: number;
-    max?: number;
-  }
-) => {
-  const { t } = useI18n();
-  const id = createUniqueId();
-  const [following, setFollowing] = createSignal(() => props.value === null, {
-    name: `${props.name} follows global`,
-  });
-  let input: HTMLInputElement | undefined;
-  const toggle = (checked: boolean) => {
-    setFollowing(checked);
-    if (!checked && input && input.value === '') {
-      input.value = String(props.global);
-    }
-  };
+/** An empty input follows the global default. */
+export const readOptionalNumber = (data: FormData, name: string) => {
+  const value = data.get(name);
 
-  return (
-    <fieldset class="fieldset min-w-0 content-start gap-1.5 py-0">
-      <legend class="fieldset-legend pt-0 text-sm font-medium">
-        {props.label}
-      </legend>
-      <label class="label w-fit cursor-pointer gap-2 text-sm text-base-content">
-        <input
-          type="checkbox"
-          class="toggle toggle-sm toggle-primary"
-          checked={following()}
-          onChange={(event) => toggle(event.currentTarget.checked)}
-        />
-        {t('fields.useGlobal', { value: props.global, unit: props.unit })}
-      </label>
-      <div
-        class={['input w-full', { 'input-error': Boolean(props.error) }]}
-        hidden={following()}
-      >
-        <input
-          ref={input}
-          id={id}
-          name={props.name}
-          type="number"
-          inputmode="numeric"
-          aria-label={props.label}
-          defaultValue={props.value === null ? '' : String(props.value)}
-          min={props.min}
-          max={props.max}
-          required
-          disabled={following()}
-          aria-invalid={props.error ? 'true' : undefined}
-          aria-describedby={[`${id}-unit`, describedBy(props, id)]
-            .filter(Boolean)
-            .join(' ')}
-        />
-        <span id={`${id}-unit`} class="text-sm text-base-content/60">
-          {props.unit}
-        </span>
-      </div>
-      <FieldMessage {...props} id={id} />
-    </fieldset>
-  );
+  return value === null || value === '' ? null : Number(value);
 };
 
 export const fieldError = (error: unknown, name: string) =>
-  error instanceof Error && 'field' in error && error.field === name
-    ? error
-    : undefined;
+  error instanceof ApiError && error.field === name ? error : undefined;
 
 export const formError = (error: unknown, form?: HTMLFormElement) => {
   const field = error instanceof ApiError ? error.field : undefined;

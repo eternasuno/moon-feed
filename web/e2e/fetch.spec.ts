@@ -34,10 +34,11 @@ test('Trial-run a script that fetches and extracts a page', async ({
   await page.getByRole('button', { name: '试运行', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: '月の記事', level: 4 })
-  ).toBeVisible();
-  await expect(page.getByText('fishermen return').first()).toBeVisible();
+  const title = page.getByRole('heading', { name: '月の記事', level: 4 });
+  await expect(title).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ has: title })).toContainText(
+    'fishermen return'
+  );
   await expect(
     page.getByText('200 月の記事\nbrowserless not configured', { exact: true })
   ).toBeVisible();

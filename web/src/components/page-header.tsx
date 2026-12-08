@@ -1,34 +1,45 @@
 import type { JSX } from '@solidjs/web';
 import { Show } from 'solid-js';
+import { Icon } from './icons';
 
-export const PageHeader = (props: {
+type PageHeaderProps = {
   title: string;
-  subtitle?: string;
-  action?: JSX.Element;
-}) => (
-  <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
-    <div class="min-w-0">
-      <h1 class="text-3xl font-semibold tracking-tight wrap-anywhere">
-        {props.title}
-      </h1>
-      <Show when={props.subtitle}>
-        <p class="mt-1 text-base-content/70">{props.subtitle}</p>
+  /** A link above the title back to the parent page. */
+  back?: { href: string; label: string };
+  /** Badges or other short status shown beside the title. */
+  meta?: JSX.Element;
+  description?: string;
+  /** Page-level actions; at most one of them is a primary button. */
+  actions?: JSX.Element;
+};
+
+/** The one heading layout every authenticated page starts with. */
+export const PageHeader = (props: PageHeaderProps) => (
+  <header class="grid min-w-0 gap-2">
+    <Show when={props.back}>
+      {(back) => (
+        <a
+          href={back().href}
+          class="link link-hover flex w-fit items-center gap-1 text-sm text-base-content/70"
+        >
+          <Icon name="arrowLeft" />
+          {back().label}
+        </a>
+      )}
+    </Show>
+    <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">
+          {props.title}
+        </h1>
+        {props.meta}
+      </div>
+      <Show when={props.actions}>
+        <div class="flex flex-wrap items-center gap-2">{props.actions}</div>
       </Show>
     </div>
-    {props.action}
+    <Show when={props.description}>
+      <p class="text-sm text-base-content/70">{props.description}</p>
+    </Show>
   </header>
-);
-
-export const Section = (props: {
-  title: string;
-  description: string;
-  children: JSX.Element;
-}) => (
-  <section class="grid gap-x-8 gap-y-4 rounded-box border border-base-300 bg-base-100 p-5 sm:p-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-    <div>
-      <h2 class="font-semibold">{props.title}</h2>
-      <p class="mt-1 text-sm text-base-content/70">{props.description}</p>
-    </div>
-    <div class="grid min-w-0 gap-4">{props.children}</div>
-  </section>
 );

@@ -1,71 +1,54 @@
 @import "tailwindcss";
+
 @plugin "daisyui" {
-  themes: false;
+  themes:
+    winter --default,
+    night --prefersdark;
 }
+
+/*
+ * Tweaks on top of the built-in winter and night themes. Pages sit on
+ * base-200, cards and panels on base-100, and base-300 draws borders, so both
+ * themes keep those three levels clearly apart. Status colours are mid-tone so
+ * soft badges, alerts and error text stay readable on either background.
+ */
+@plugin "daisyui/theme" {
+  name: "winter";
+  default: true;
+  --color-base-200: oklch(97% 0.012 255);
+  --color-base-300: oklch(91.5% 0.018 258);
+  --color-base-content: oklch(30% 0.045 260);
+  --color-primary-content: oklch(98.5% 0.01 257);
+  --color-neutral: oklch(30% 0.045 260);
+  --color-info: oklch(60% 0.15 240);
+  --color-info-content: oklch(98% 0.01 240);
+  --color-success: oklch(58% 0.13 165);
+  --color-success-content: oklch(98% 0.01 165);
+  --color-warning: oklch(66% 0.15 65);
+  --color-warning-content: oklch(20% 0.04 65);
+  --color-error: oklch(57% 0.2 25);
+  --color-error-content: oklch(98% 0.01 25);
+  --radius-box: 0.75rem;
+}
+
+@plugin "daisyui/theme" {
+  name: "night";
+  prefersdark: true;
+  --color-base-100: oklch(22% 0.035 265);
+  --color-base-200: oklch(18% 0.032 265);
+  --color-base-300: oklch(30% 0.035 265);
+  --color-base-content: oklch(88% 0.01 265);
+  --color-neutral: oklch(32% 0.035 262);
+  --radius-box: 0.75rem;
+}
+
 @plugin "@tailwindcss/typography";
 
-@plugin "daisyui/theme" {
-  name: "moonlight";
-  default: true;
-  color-scheme: light;
-  --color-base-100: oklch(99% 0.004 270);
-  --color-base-200: oklch(96.5% 0.008 270);
-  --color-base-300: oklch(91% 0.014 270);
-  --color-base-content: oklch(26% 0.03 275);
-  --color-primary: oklch(52% 0.19 278);
-  --color-primary-content: oklch(98% 0.01 278);
-  --color-secondary: oklch(70% 0.14 75);
-  --color-secondary-content: oklch(25% 0.05 75);
-  --color-accent: oklch(64% 0.12 200);
-  --color-neutral: oklch(32% 0.03 275);
-  --color-neutral-content: oklch(96% 0.01 275);
-  --color-info: oklch(62% 0.15 240);
-  --color-info-content: oklch(98% 0.01 240);
-  --color-success: oklch(62% 0.15 155);
-  --color-success-content: oklch(98% 0.01 155);
-  --color-warning: oklch(76% 0.16 70);
-  --color-warning-content: oklch(28% 0.06 70);
-  --color-error: oklch(58% 0.21 25);
-  --color-error-content: oklch(98% 0.01 25);
-  --radius-selector: 0.5rem;
-  --radius-field: 0.5rem;
-  --radius-box: 0.875rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
-}
-
-@plugin "daisyui/theme" {
-  name: "midnight";
-  prefersdark: true;
-  color-scheme: dark;
-  --color-base-100: oklch(22% 0.03 275);
-  --color-base-200: oklch(18.5% 0.028 275);
-  --color-base-300: oklch(30% 0.035 275);
-  --color-base-content: oklch(92% 0.015 275);
-  --color-primary: oklch(74% 0.13 280);
-  --color-primary-content: oklch(20% 0.05 280);
-  --color-secondary: oklch(84% 0.13 85);
-  --color-secondary-content: oklch(24% 0.05 85);
-  --color-accent: oklch(78% 0.1 200);
-  --color-neutral: oklch(32% 0.03 275);
-  --color-neutral-content: oklch(92% 0.015 275);
-  --color-info: oklch(72% 0.12 240);
-  --color-info-content: oklch(20% 0.04 240);
-  --color-success: oklch(74% 0.14 155);
-  --color-success-content: oklch(20% 0.04 155);
-  --color-warning: oklch(82% 0.14 75);
-  --color-warning-content: oklch(24% 0.05 75);
-  --color-error: oklch(70% 0.17 25);
-  --color-error-content: oklch(20% 0.05 25);
-  --radius-selector: 0.5rem;
-  --radius-field: 0.5rem;
-  --radius-box: 0.875rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
+/* Focus rings follow the brand colour; error states keep their own colour. */
+:is(.input, .select, .textarea):is(:focus, :focus-within):not(
+  .input-error,
+  .select-error,
+  .textarea-error
+) {
+  --input-color: var(--color-primary);
 }

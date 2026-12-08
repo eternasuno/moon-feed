@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { ApiError, getSettings } from '../src/api/client';
 import * as scripts from '../src/api/scripts';
-import { makeRun, makeScriptDetail } from './fixtures';
+import { makeRun, makeScriptDetail, makeSettings } from './fixtures';
 import { renderApp } from './render';
 
 const detail = makeScriptDetail();
@@ -15,16 +16,44 @@ beforeEach(() => {
   }));
 });
 
-test('switches a script back to the global interval', async () => {
+const expectInheritedLimit = (label: string, defaultValue: string) => {
+  const input = screen.getByRole('spinbutton', { name: label });
+  expect(input).toBeVisible();
+  expect(input).toBeEnabled();
+  expect(input).toHaveValue(null);
+  expect(input).toHaveAccessibleDescription(
+    expect.stringContaining(`Global default · ${defaultValue}`)
+  );
+  expect(
+    screen.queryByRole('button', {
+      name: `Reset ${label} to the global default`,
+    })
+  ).not.toBeInTheDocument();
+
+  return input;
+};
+
+test('resets a script interval to the global default', async () => {
+  const globalInterval = 120;
+  vi.mocked(getSettings).mockResolvedValue({
+    ...makeSettings(),
+    default_interval_min: globalInterval,
+  });
   const { user } = renderApp(route);
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
   const interval = await screen.findByRole('spinbutton', {
     name: 'Run interval',
   });
+  expect(interval).toBeEnabled();
   expect(interval).toHaveValue(detail.interval_min);
   await user.click(
-    screen.getByRole('checkbox', { name: 'Use the global setting (60 min)' })
+    screen.getByRole('button', {
+      name: 'Reset Run interval to the global default',
+    })
   );
-  expect(interval).not.toBeVisible();
+  expect(
+    expectInheritedLimit('Run interval', `${globalInterval} min`)
+  ).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText('Script saved.')).toBeVisible();
@@ -61,11 +90,21 @@ test('requires confirmation before deleting a script', async () => {
   localStorage.setItem(`moonfeed.draft.${detail.id}`, '-- unsaved Lua');
   const { user } = renderApp(route);
   await screen.findByText('Unsaved draft');
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   const button = screen.getByRole('button', { name: 'Delete script' });
   await user.click(button);
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', {
+    name: `Delete “${detail.name}”?`,
+  });
+  expect(dialog).toHaveTextContent(
+    'This script and its RSS output will be deleted.'
+  );
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(
+      screen.queryByRole('dialog', { name: `Delete “${detail.name}”?` })
+    ).not.toBeInTheDocument();
+  });
   expect(scripts.remove).not.toHaveBeenCalled();
 
   await user.click(button);
@@ -84,6 +123,7 @@ test('requires confirmation before deleting a script', async () => {
 test('pauses and resumes a script without replacing its unsaved settings', async () => {
   const { user } = renderApp(route);
   const pause = await screen.findByRole('button', { name: 'Pause script' });
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   const name = screen.getByRole('textbox', { name: 'Script name' });
   await user.type(name, ' draft');
   await user.click(pause);
@@ -129,40 +169,41 @@ test.each([
   {
     field: 'timeout_sec',
     label: 'Run timeout',
-    value: 600,
+    value: 720,
     unit: 's',
     override: 90,
   },
   {
     field: 'memory_mib',
     label: 'Memory limit',
-    value: 128,
+    value: 256,
     unit: 'MiB',
     override: 64,
   },
   {
     field: 'cache_mib',
     label: 'Cache limit',
-    value: 100,
+    value: 200,
     unit: 'MiB',
     override: 25,
   },
 ])(
   'can override and follow the global $label',
   async ({ field, label, value, unit, override }) => {
-    const { user } = renderApp(route);
-    const global = await screen.findByRole('checkbox', {
-      name: `Use the global setting (${value} ${unit})`,
+    vi.mocked(getSettings).mockResolvedValue({
+      ...makeSettings(),
+      [`default_${field}`]: value,
     });
-    expect(global).toBeChecked();
-    expect(
-      screen.queryByRole('spinbutton', { name: label })
-    ).not.toBeInTheDocument();
-    await user.click(global);
-    const input = screen.getByRole('spinbutton', { name: label });
-    expect(input).toHaveValue(value);
-    await user.clear(input);
+    const { user } = renderApp(route);
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+    const defaultValue = `${value} ${unit}`;
+    const input = expectInheritedLimit(label, defaultValue);
     await user.type(input, String(override));
+    expect(input).toBeEnabled();
+    expect(input).toHaveValue(override);
+    expect(input).toHaveAccessibleDescription(/Custom/);
+    const reset = { name: `Reset ${label} to the global default` };
+    expect(screen.getByRole('button', reset)).toBeVisible();
     const save = screen.getByRole('button', { name: 'Save' });
     await user.click(save);
 
@@ -173,8 +214,8 @@ test.each([
       expect.objectContaining({ [field]: override }),
       expect.any(AbortSignal)
     );
-    await user.click(global);
-    expect(input).not.toBeVisible();
+    await user.click(screen.getByRole('button', reset));
+    expectInheritedLimit(label, defaultValue);
     await user.click(save);
     expect(scripts.update).toHaveBeenNthCalledWith(
       2,
@@ -184,3 +225,47 @@ test.each([
     );
   }
 );
+
+test('blocks save from Code when the cache limit is out of range', async () => {
+  const { user } = renderApp(route);
+  const settings = await screen.findByRole('tab', { name: 'Settings' });
+  const code = screen.getByRole('tab', { name: 'Code' });
+  await user.click(settings);
+  await user.type(
+    screen.getByRole('spinbutton', { name: 'Cache limit' }),
+    '2048'
+  );
+  await user.click(code);
+  expect(code).toHaveAttribute('aria-selected', 'true');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(settings).toHaveAttribute('aria-selected', 'true');
+  const limit = screen.getByRole('spinbutton', { name: 'Cache limit' });
+  expect(limit).toHaveValue(2048);
+  expect(limit).toBeInvalid();
+  expect(scripts.update).not.toHaveBeenCalled();
+});
+
+test('clears a server timeout error when resetting to the global default', async () => {
+  const message = 'The requested timeout is unavailable';
+  vi.mocked(scripts.get).mockResolvedValue({ ...detail, timeout_sec: 90 });
+  vi.mocked(scripts.update).mockRejectedValueOnce(
+    new ApiError('validation', message, 422, 'timeout_sec')
+  );
+  const { user } = renderApp(route);
+  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  const timeout = screen.getByRole('spinbutton', { name: 'Run timeout' });
+  expect(timeout).toHaveValue(90);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(timeout).toHaveAttribute('aria-invalid', 'true');
+  const reset = { name: 'Reset Run timeout to the global default' };
+  await user.click(screen.getByRole('button', reset));
+
+  expect(timeout).toHaveValue(null);
+  expect(timeout).toHaveFocus();
+  expect(timeout).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByText(message, { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', reset)).not.toBeInTheDocument();
+});

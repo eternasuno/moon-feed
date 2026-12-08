@@ -1,15 +1,27 @@
-import { screen, waitFor } from '@testing-library/dom';
+import { screen, waitFor, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { ApiError, getSettings, updateSettings } from '../src/api/client';
 import type { Settings, SettingsUpdate } from '../src/api/types';
 import { deferred, makeSettings } from './fixtures';
 import { renderApp } from './render';
 
+const selectTab = async (
+  user: ReturnType<typeof renderApp>['user'],
+  name: string
+) => {
+  const tab = await screen.findByRole('tab', { name });
+  await user.click(tab);
+  expect(tab).toHaveAttribute('aria-selected', 'true');
+
+  return within(screen.getByRole('tabpanel', { name }));
+};
+
 test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
-  renderApp('/settings');
-  expect(
-    await screen.findByRole('heading', { name: 'Scheduling and defaults' })
-  ).toBeVisible();
+  const { user } = renderApp('/settings');
+  const scheduling = await screen.findByRole('tabpanel', {
+    name: 'Scheduling and defaults',
+  });
+  expect(scheduling).toBeVisible();
 
   const numberFields = [
     ['Default run interval', 60],
@@ -18,17 +30,29 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
     ['Default run timeout', 600],
     ['Default memory limit', 128],
     ['Default cache limit', 100],
-    ['LLM request timeout', 120],
-    ['Daily token limit', 0],
   ] as const;
-  expect(screen.getAllByRole('spinbutton')).toHaveLength(numberFields.length);
+  const defaults = within(scheduling);
+  expect(defaults.getAllByRole('spinbutton')).toHaveLength(numberFields.length);
   for (const [name, value] of numberFields) {
-    expect(screen.getByRole('spinbutton', { name })).toHaveValue(value);
+    expect(defaults.getByRole('spinbutton', { name })).toHaveValue(value);
   }
 
-  expect(screen.getByRole('textbox', { name: 'User agent' })).toHaveValue(
+  const fetching = await selectTab(user, 'Fetching');
+  expect(fetching.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/test'
   );
+  const browserless = await selectTab(user, 'Browserless');
+  expect(browserless.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(
+    ''
+  );
+  const llm = await selectTab(user, 'LLM');
+  expect(llm.getAllByRole('spinbutton')).toHaveLength(2);
+  expect(
+    llm.getByRole('spinbutton', { name: 'LLM request timeout' })
+  ).toHaveValue(120);
+  expect(
+    llm.getByRole('spinbutton', { name: 'Daily token limit' })
+  ).toHaveValue(0);
 });
 
 test('saves all settings and displays the server response', async () => {
@@ -40,12 +64,20 @@ test('saves all settings and displays the server response', async () => {
   const workers = await screen.findByRole('spinbutton', {
     name: 'Concurrent workers',
   });
-  const agent = screen.getByRole('textbox', { name: 'User agent' });
   await user.clear(workers);
   await user.type(workers, '3');
+  const fetching = await selectTab(user, 'Fetching');
+  const agent = fetching.getByRole('textbox', { name: 'User agent' });
   await user.clear(agent);
   await user.type(agent, 'Moonfeed/custom');
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  const schedulingTab = screen.getByRole('tab', {
+    name: 'Scheduling and defaults',
+  });
+  await user.click(schedulingTab);
+  expect(workers).toHaveValue(3);
+  await selectTab(user, 'Fetching');
+  expect(agent).toHaveValue('Moonfeed/custom');
+  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
@@ -55,12 +87,13 @@ test('saves all settings and displays the server response', async () => {
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual(
     submittedSettings
   );
-  expect(
-    screen.getByRole('spinbutton', { name: 'Concurrent workers' })
-  ).toHaveValue(4);
   expect(screen.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/accepted'
   );
+  const scheduling = await selectTab(user, 'Scheduling and defaults');
+  expect(
+    scheduling.getByRole('spinbutton', { name: 'Concurrent workers' })
+  ).toHaveValue(4);
 });
 
 const submittedSettings: SettingsUpdate = {
@@ -78,19 +111,25 @@ test('sets the Browserless endpoint and token', async () => {
     browserless_token: '••••3456',
   });
   const { user } = renderApp('/settings');
+  const panel = await selectTab(user, 'Browserless');
+  expect(panel.getByText('Saved')).toBeVisible();
   const endpoint = await screen.findByRole('textbox', { name: 'Endpoint' });
-  expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
-    'Not set.'
-  );
+  expect(screen.getByLabelText('Token')).not.toHaveAttribute('placeholder');
   expect(
-    screen.queryByRole('checkbox', { name: 'Clear the saved token' })
+    screen.queryByRole('button', { name: 'Delete token' })
   ).not.toBeInTheDocument();
 
   await user.type(endpoint, ' https://chrome.example ');
   await user.type(screen.getByLabelText('Token'), 'token-123456');
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(panel.getByText('Unsaved changes')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(
+    within(screen.getByRole('tabpanel', { name: 'Browserless' })).getByText(
+      'Saved'
+    )
+  ).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
     ...makeSettings(),
     browserless_endpoint: 'https://chrome.example',
@@ -98,22 +137,22 @@ test('sets the Browserless endpoint and token', async () => {
     llm_api_key: null,
   });
   expect(screen.getByLabelText('Token')).toHaveValue('');
-  expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
-    'Set (••••3456); leave empty to keep it.'
+  expect(screen.getByLabelText('Token')).toHaveAttribute(
+    'placeholder',
+    'Leave empty to keep the saved token'
   );
+  expect(screen.getByRole('button', { name: 'Delete token' })).toBeVisible();
 });
 
-test('clears a saved Browserless token', async () => {
+test('deletes a saved Browserless token from the section footer', async () => {
   vi.mocked(getSettings).mockResolvedValue({
     ...makeSettings(),
     browserless_token: '••••3456',
   });
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
-  await user.click(
-    await screen.findByRole('checkbox', { name: 'Clear the saved token' })
-  );
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  await selectTab(user, 'Browserless');
+  await user.click(await screen.findByRole('button', { name: 'Delete token' }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
@@ -121,6 +160,10 @@ test('clears a saved Browserless token', async () => {
     browserless_token: '',
     llm_api_key: null,
   });
+  expect(
+    screen.queryByRole('button', { name: 'Delete token' })
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Token')).not.toHaveAttribute('placeholder');
 });
 
 test('clears the field validation error after input', async () => {
@@ -133,19 +176,25 @@ test('clears the field validation error after input', async () => {
     )
   );
   const { user } = renderApp('/settings');
+  await selectTab(user, 'Fetching');
   await user.click(
-    await screen.findByRole('button', { name: 'Save settings' })
+    await screen.findByRole('button', { name: /^Save settings/ })
   );
 
   const message = 'Check the information you entered. must be at least 15';
+  await screen.findByText(message);
+  expect(
+    screen.getByRole('tab', { name: 'Scheduling and defaults' })
+  ).toHaveAttribute('aria-selected', 'true');
   const interval = screen.getByRole('spinbutton', {
     name: 'Default run interval',
   });
   expect(await screen.findByText(message)).toBeVisible();
   expect(interval).toHaveAttribute('aria-invalid', 'true');
-  expect(interval).toHaveAccessibleDescription(`min ${message}`);
+  expect(interval).toHaveAccessibleDescription(`min 15–525,600 ${message}`);
 
-  await user.type(screen.getByRole('textbox', { name: 'User agent' }), '2');
+  expect(interval).toHaveFocus();
+  await user.type(interval, '2');
 
   expect(interval).not.toHaveAttribute('aria-invalid');
   expect(screen.queryByText(message)).not.toBeInTheDocument();
@@ -157,7 +206,7 @@ test('settings shows a server alert when saving fails', async () => {
   );
   const { user } = renderApp('/settings');
   await user.click(
-    await screen.findByRole('button', { name: 'Save settings' })
+    await screen.findByRole('button', { name: /^Save settings/ })
   );
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -169,17 +218,18 @@ test('disables the save button and fields while saving', async () => {
   const response = deferred<Settings>();
   vi.mocked(updateSettings).mockReturnValue(response.promise);
   const { user } = renderApp('/settings');
-  await user.click(
-    await screen.findByRole('button', { name: 'Save settings' })
-  );
+  const save = await screen.findByRole('button', { name: /^Save settings/ });
+  await user.click(save);
 
   try {
-    expect(
-      await screen.findByRole('button', { name: 'Saving…' })
-    ).toBeDisabled();
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(save).toHaveTextContent('Saving…');
+    const allPanels = screen.getAllByRole('tabpanel', { hidden: true });
     const fields = [
-      ...screen.getAllByRole('spinbutton'),
-      screen.getByRole('textbox', { name: 'User agent' }),
+      ...allPanels.flatMap((panel) =>
+        within(panel).queryAllByRole('spinbutton', { hidden: true })
+      ),
+      screen.getByLabelText('User agent'),
     ];
     expect(fields).toHaveLength(9);
     for (const field of fields) {
@@ -190,9 +240,11 @@ test('disables the save button and fields while saving', async () => {
   }
 
   await waitFor(() => {
-    expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: /^Save settings/ })
+    ).toBeEnabled();
   });
-  expect(screen.getByRole('textbox', { name: 'User agent' })).toBeEnabled();
+  expect(screen.getByLabelText('User agent')).toBeEnabled();
 });
 
 test('settings shows a load failure and recovers on retry', async () => {
@@ -201,26 +253,32 @@ test('settings shows a load failure and recovers on retry', async () => {
   );
   const { user } = renderApp('/settings');
 
-  expect(await screen.findByText('Could not load')).toBeVisible();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'A server error occurred.'
+  );
   await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await selectTab(user, 'Fetching');
 
   expect(
     await screen.findByRole('textbox', { name: 'User agent' })
   ).toHaveValue('Moonfeed/test');
-  expect(screen.queryByText('Could not load')).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(getSettings).toHaveBeenCalledTimes(2);
 });
 
-test('saves LLM settings and keeps or clears the API key', async () => {
+test('saves LLM settings while retaining the API key', async () => {
   vi.mocked(getSettings).mockResolvedValue({
     ...makeSettings(),
     llm_api_key: '••••wxyz',
   });
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
+  await selectTab(user, 'LLM');
+  expect(screen.getByLabelText('API key')).toHaveValue('');
   const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
-  expect(screen.getByLabelText('API key')).toHaveAccessibleDescription(
-    'Set (••••wxyz); leave empty to keep it.'
+  expect(screen.getByLabelText('API key')).toHaveAttribute(
+    'placeholder',
+    'Leave empty to keep the saved API key'
   );
 
   await user.type(baseURL, 'https://llm.example/v1');
@@ -228,7 +286,7 @@ test('saves LLM settings and keeps or clears the API key', async () => {
   const limit = screen.getByRole('spinbutton', { name: 'Daily token limit' });
   await user.clear(limit);
   await user.type(limit, '50000');
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({

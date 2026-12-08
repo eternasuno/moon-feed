@@ -1,8 +1,8 @@
-import { screen, within } from '@testing-library/dom';
+import { screen, waitFor, within } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
 import { list, stats } from '../src/api/scripts';
-import { makeRun, makeScript, makeStats, now } from './fixtures';
+import { deferred, makeRun, makeScript, makeStats, now } from './fixtures';
 import { renderApp } from './render';
 
 const failed = makeScript({
@@ -27,20 +27,32 @@ const running = makeScript({
 });
 
 const expectCounts = (statsPanel: ReturnType<typeof within>) => {
-  for (const [label, count] of [
-    ['Total scripts', 3],
-    ['Succeeded last run', 2],
-    ['Paused scripts', 1],
-    ['Feeds', 2],
-    ['Running now', 1],
+  for (const [label, value, detail] of [
+    ['Total scripts', '3', '2 active · 1 paused'],
+    ['Failed last run', '1', '2 succeeded last run'],
+    ['Feeds', '2', ''],
+    ['Running now', '1', ''],
   ] as const) {
-    expect(statsPanel.getByText(label).parentElement).toHaveTextContent(
-      String(count)
-    );
+    const stat = statsPanel.getByText(label).parentElement;
+    expect(stat?.children[1]).toHaveTextContent(value);
+    expect(stat).toHaveTextContent(`${label}${value}${detail}`);
   }
 };
 
-test('shows run counts and toggles the failed script filter', async () => {
+const expectFailedRow = (row: HTMLElement) => {
+  expect(row).toHaveTextContent('upstream timeout');
+  expect(within(row).getByText('Failed')).toBeVisible();
+  expect(within(row).getByText('Never')).toBeVisible();
+  expect(row.querySelector('time')).toHaveAttribute(
+    'datetime',
+    new Date(now - 5000).toISOString()
+  );
+  expect(
+    within(row).getByRole('link', { name: 'Broken script' })
+  ).toHaveAttribute('href', '/scripts/broken');
+};
+
+test('shows run counts and filters failed and paused scripts', async () => {
   vi.mocked(list).mockResolvedValue([makeScript(), failed, running]);
   vi.mocked(stats).mockResolvedValue({
     scripts: { total: 3, active: 2, paused: 1, succeeded: 2, failed: 1 },
@@ -53,28 +65,32 @@ test('shows run counts and toggles the failed script filter', async () => {
     await screen.findByRole('region', { name: 'Run statistics' })
   );
   expectCounts(statsPanel);
-  const filter = statsPanel.getByRole('button', { name: 'Failed last run 1' });
-  const scripts = within(screen.getByRole('list', { name: 'Scripts' }));
-  expect(scripts.getAllByRole('listitem')).toHaveLength(3);
-
-  await user.click(filter);
-  flush();
-  expect(filter).toHaveAttribute('aria-pressed', 'true');
-  const row = scripts.getByRole('listitem');
-  expect(row).toHaveTextContent('upstream timeout');
-  expect(within(row).getByText('Failed')).toBeVisible();
-  expect(within(row).getByText('Never')).toBeVisible();
-  expect(row.querySelector('time')).toHaveAttribute(
-    'datetime',
-    new Date(now - 5000).toISOString()
+  const scripts = within(screen.getByRole('region', { name: 'Scripts' }));
+  const filters = within(
+    scripts.getByRole('group', { name: 'Filter scripts' })
   );
+  const all = filters.getByRole('button', { name: 'All 3' });
+  const failedFilter = filters.getByRole('button', { name: 'Failed 1' });
+  expect(all).toHaveAttribute('aria-pressed', 'true');
   expect(
-    within(row).getByRole('link', { name: 'Broken script' })
-  ).toHaveAttribute('href', '/scripts/broken');
+    scripts
+      .getAllByRole('listitem')
+      .map((row) => within(row).getByRole('link').textContent)
+  ).toEqual([makeScript().name, failed.name, running.name]);
 
-  await user.click(filter);
+  await user.click(failedFilter);
   flush();
-  expect(filter).toHaveAttribute('aria-pressed', 'false');
+  expect(failedFilter).toHaveAttribute('aria-pressed', 'true');
+  expectFailedRow(scripts.getByRole('listitem'));
+
+  await user.click(filters.getByRole('button', { name: 'Paused 1' }));
+  flush();
+  expect(
+    within(scripts.getByRole('listitem')).getByRole('link')
+  ).toHaveTextContent(running.name);
+
+  await user.click(all);
+  flush();
   expect(scripts.getAllByRole('listitem')).toHaveLength(3);
 });
 
@@ -125,4 +141,26 @@ test('shows both running and paused badges and falls back to never run', async (
   expect(runningLink.closest('li')).not.toHaveTextContent('Succeeded');
   const neverLink = screen.getByRole('link', { name: never.name });
   expect(neverLink.closest('li')).toHaveTextContent('Never run');
+});
+
+test('aborts a loading Home request on navigation and discards its late response', async () => {
+  const pending = deferred<Array<ReturnType<typeof makeScript>>>();
+  vi.mocked(list).mockReturnValue(pending.promise);
+  const { user } = renderApp('/');
+  expect(await screen.findByText('Loading…')).toBeVisible();
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+  const signal = vi.mocked(list).mock.calls[0]?.[0];
+  expect(signal?.aborted).toBe(false);
+
+  await user.click(screen.getByRole('link', { name: 'Feeds' }));
+  expect(await screen.findByText('No feeds yet')).toBeVisible();
+  expect(signal?.aborted).toBe(true);
+
+  pending.resolve([failed]);
+  await pending.promise;
+  flush();
+  expect(screen.getByText('No feeds yet')).toBeVisible();
+  expect(
+    screen.queryByRole('link', { name: failed.name })
+  ).not.toBeInTheDocument();
 });
