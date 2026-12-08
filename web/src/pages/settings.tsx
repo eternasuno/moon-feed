@@ -15,17 +15,14 @@ import { LLMSection } from '../components/llm-settings';
 import { PageHeader } from '../components/page-header';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
 import { SaveFooter, tabSecrets } from '../components/settings-footer';
-import {
-  SettingsNav,
-  SettingsRow,
-  SettingsSection,
-} from '../components/settings-section';
+import { SettingsRow, SettingsSection } from '../components/settings-section';
+import { TabList } from '../components/tab-list';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
 import { readValidSettings, rejectedInput } from './settings-data';
 
-const tabs = ['global', 'fetch', 'browserless', 'llm'] as const;
+const tabs = ['global', 'fetch', 'llm'] as const;
 
 type Tab = (typeof tabs)[number];
 
@@ -125,7 +122,6 @@ const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
 };
 
 const SettingsForm = (props: { initial: Settings }) => {
-  const { t } = useI18n();
   const tabState = useSettingsTabs();
   const [dirty, setDirty] = createSignal(false, { name: 'settings changed' });
   const save = useSettingsSave(tabState, () => setDirty(false));
@@ -142,7 +138,7 @@ const SettingsForm = (props: { initial: Settings }) => {
   return (
     <form
       ref={form}
-      class="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start"
+      class="grid min-w-0 gap-6"
       novalidate
       onSubmit={save.submit}
       onInput={() => {
@@ -150,12 +146,7 @@ const SettingsForm = (props: { initial: Settings }) => {
         setDirty(true);
       }}
     >
-      <SettingsNav
-        {...tabState}
-        tabs={tabs}
-        label={t('settings.title')}
-        labelOf={(tab) => `settings.${tab}`}
-      />
+      <SettingsTabs {...tabState} />
       <fieldset
         class="min-w-0"
         disabled={save.pending()}
@@ -177,6 +168,22 @@ const SettingsForm = (props: { initial: Settings }) => {
   );
 };
 
+const SettingsTabs = (props: TabState) => {
+  const { t } = useI18n();
+
+  return (
+    <TabList
+      tabs={tabs}
+      label={t('settings.title')}
+      labelOf={(tab) => t(`settings.${tab}`)}
+      selected={props.selected()}
+      onSelect={props.select}
+      tabId={props.tabId}
+      panelId={props.panelId}
+    />
+  );
+};
+
 type PanelsProps = TabState &
   SectionProps & { dirty: boolean; footer: (tab: Tab) => JSX.Element };
 
@@ -187,7 +194,6 @@ const Panel = (props: ParentProps<PanelsProps & { tab: Tab }>) => {
     <SettingsSection
       id={props.panelId(props.tab)}
       labelledBy={props.tabId(props.tab)}
-      title={t(`settings.${props.tab}`)}
       hint={t(`settings.${props.tab}Hint`)}
       active={props.selected() === props.tab}
       dirty={props.dirty}
@@ -205,8 +211,6 @@ const SettingsPanels = (props: PanelsProps) => (
     </Panel>
     <Panel {...props} tab="fetch">
       <UserAgent settings={props.settings} error={props.error} />
-    </Panel>
-    <Panel {...props} tab="browserless">
       <BrowserlessSection settings={props.settings} error={props.error} />
     </Panel>
     <Panel {...props} tab="llm">

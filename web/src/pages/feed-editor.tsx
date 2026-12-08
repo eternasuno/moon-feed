@@ -128,7 +128,6 @@ const FeedFields = (props: {
       />
       <InheritableNumberField
         name="max_items"
-        layout="stacked"
         label={t('feeds.maxItems')}
         description={t('feeds.maxItems.hint')}
         unit={t('settings.unit.items')}

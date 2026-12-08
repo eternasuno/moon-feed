@@ -3,7 +3,8 @@ export const zh = {
   'settings.global': '调度和默认值',
   'settings.globalHint': '设置并行任务数、脚本默认限制和订阅源默认条目数。',
   'settings.fetch': '抓取',
-  'settings.fetchHint': '请求上游订阅源时使用的参数。',
+  'settings.fetchHint':
+    '请求上游订阅源和网页时使用的参数，以及可选的 Browserless 渲染服务。',
   'settings.concurrency': '并行处理任务数',
   'settings.default_interval_min': '默认运行间隔',
   'settings.default_max_items': '默认最多条目数',
@@ -49,7 +50,8 @@ export const en = {
   'settings.globalHint':
     'Set concurrency, default script limits, and the default feed item count.',
   'settings.fetch': 'Fetching',
-  'settings.fetchHint': 'Parameters for requests to upstream feeds.',
+  'settings.fetchHint':
+    'Parameters for requests to upstream feeds and pages, plus the optional Browserless rendering service.',
   'settings.concurrency': 'Concurrent workers',
   'settings.default_interval_min': 'Default run interval',
   'settings.default_max_items': 'Default maximum items',

@@ -6,7 +6,7 @@ import { clearField, type SecretName } from './secret-field';
 
 /** The secret each section can delete from its footer. */
 export const tabSecrets: Partial<Record<string, SecretName>> = {
-  browserless: 'browserless_token',
+  fetch: 'browserless_token',
   llm: 'llm_api_key',
 };
 
