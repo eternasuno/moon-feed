@@ -37,7 +37,7 @@ func TestWatchdogObserve(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := newWatchdog(kill)
+			w := watchdog{kill: kill}
 			for i, inUse := range tc.samples {
 				if got := w.observe(inUse); got != tc.stop[i] {
 					t.Fatalf("sample %d (%d bytes): observe = %t, want %t", i+1, inUse, got, tc.stop[i])

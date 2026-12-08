@@ -154,9 +154,8 @@ const FeedRow = (props: {
   defaultMaxItems: number;
   onAction: (action: FeedAction, trigger: HTMLButtonElement) => void;
 }) => {
-  const { t, locale } = useI18n();
-  const count = () =>
-    (props.feed.max_items ?? props.defaultMaxItems).toLocaleString(locale());
+  const { t } = useI18n();
+  const count = () => props.feed.max_items ?? props.defaultMaxItems;
 
   return (
     <li class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 px-4 py-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-start">

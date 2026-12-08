@@ -5,7 +5,6 @@ export const zh = {
   'feeds.delete': '删除',
   'feeds.deleteNamed': '删除「{name}」',
   'feeds.deleteTitle': '删除“{name}”？',
-  'feeds.deleting': '正在删除…',
   'feeds.itemCount': '{count} 条',
   'feeds.deleteNote': '使用此订阅源的脚本只有在下次成功运行后才会更新输出。',
   'feeds.deleted': '订阅源已删除。',
@@ -31,7 +30,6 @@ export const en = {
   'feeds.delete': 'Delete',
   'feeds.deleteNamed': 'Delete {name}',
   'feeds.deleteTitle': 'Delete “{name}”?',
-  'feeds.deleting': 'Deleting…',
   'feeds.itemCount': '{count} items',
   'feeds.deleteNote':
     'Their outputs change only after their next successful run.',

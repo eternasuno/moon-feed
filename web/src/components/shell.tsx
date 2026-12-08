@@ -5,13 +5,13 @@ import {
   createSignal,
   createUniqueId,
   For,
-  onCleanup,
   onSettled,
   type ParentProps,
   Show,
 } from 'solid-js';
 import { ApiError, getSession, logout } from '../api/client';
 import { type MessageKey, useI18n } from '../i18n';
+import { usePageSignal } from '../resources';
 import { AsyncBoundary, ErrorAlert } from './feedback';
 import { Icon, type IconName, Logo } from './icons';
 import { Preferences } from './preferences';
@@ -25,10 +25,9 @@ const LoginRedirect = () => {
 };
 
 const readSession = async () => {
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   try {
-    return (await getSession(controller.signal)).authenticated;
+    return (await getSession(signal)).authenticated;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return false;
 
@@ -62,8 +61,7 @@ const useAccount = () => {
   const navigate = useNavigate();
   const { translateError } = useI18n();
   const toast = useToast();
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   const [pending, setPending] = createSignal(false, { name: 'logout pending' });
   const [error, setError] = createSignal<unknown>(null, {
     name: 'logout error',
@@ -74,11 +72,11 @@ const useAccount = () => {
     setError(null);
     setPending(true);
     try {
-      await logout(controller.signal);
-      controller.signal.throwIfAborted();
+      await logout(signal);
+      signal.throwIfAborted();
       navigate('/login', { replace: true });
     } catch (failure) {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
 
       setError(failure);
       toast.show(() => translateError(failure), 'error');

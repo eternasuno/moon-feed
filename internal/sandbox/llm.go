@@ -44,9 +44,7 @@ func (run *execution) luaLLM(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		return failure(t, c, fmt.Errorf("invalid JSON reply: %w", err)), nil
 	}
 
-	chargeLuaValue(t, value)
-
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(value)), nil
+	return pushValue(t, c, value)
 }
 
 func llmRequest(promptArg, optsArg lua.Value) (model.LLMRequest, error) {

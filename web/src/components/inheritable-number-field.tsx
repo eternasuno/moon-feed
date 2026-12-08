@@ -65,11 +65,11 @@ export const InheritableNumberField = (props: InheritableNumberFieldProps) => {
 };
 
 const FieldText = (props: InheritableNumberFieldProps & { id: string }) => {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const range = () =>
     t('fields.range', {
-      min: props.min.toLocaleString(locale()),
-      max: props.max.toLocaleString(locale()),
+      min: props.min,
+      max: props.max,
       unit: props.unit,
     });
 
@@ -145,9 +145,9 @@ const FieldStatus = (
     onRestore: () => void;
   }
 ) => {
-  const { t, locale, translateError } = useI18n();
+  const { t, translateError } = useI18n();
   const globalValue = () => ({
-    value: props.global.toLocaleString(locale()),
+    value: props.global,
     unit: props.unit,
   });
 

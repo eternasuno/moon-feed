@@ -1,6 +1,6 @@
-import { createUniqueId, Show } from 'solid-js';
+import { createUniqueId } from 'solid-js';
 import { useI18n } from '../i18n';
-import { fieldError, TextField } from './form-fields';
+import { FieldError, fieldError, TextField } from './form-fields';
 import { SecretField } from './secret-field';
 import { type SectionProps, SettingNumber } from './setting-number';
 import { SettingsRow } from './settings-section';
@@ -57,7 +57,7 @@ const LLMLimits = (props: SectionProps) => (
 );
 
 const DailyTokenLimit = (props: SectionProps) => {
-  const { t, translateError } = useI18n();
+  const { t } = useI18n();
   const id = createUniqueId();
   const name = 'llm_daily_token_limit';
   const error = () => fieldError(props.error, name);
@@ -92,17 +92,7 @@ const DailyTokenLimit = (props: SectionProps) => {
       <p id={`${id}-hint`} class="text-sm text-base-content/70">
         ≥ 0 · {t('settings.llm_daily_token_limitHint')}
       </p>
-      <Show when={error()}>
-        {(failure) => (
-          <p
-            id={`${id}-error`}
-            role="alert"
-            class="wrap-anywhere text-sm text-error"
-          >
-            {translateError(failure())}
-          </p>
-        )}
-      </Show>
+      <FieldError error={error()} id={`${id}-error`} />
     </div>
   );
 };

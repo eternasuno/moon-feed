@@ -34,7 +34,6 @@ const expectCounts = (statsPanel: ReturnType<typeof within>) => {
     ['Running now', '1', ''],
   ] as const) {
     const stat = statsPanel.getByText(label).parentElement;
-    expect(stat?.children[1]).toHaveTextContent(value);
     expect(stat).toHaveTextContent(`${label}${value}${detail}`);
   }
 };

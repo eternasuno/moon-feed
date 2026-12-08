@@ -16,43 +16,43 @@ type FieldWithRange = FieldProps & { range?: string };
 
 const Field = (
   props: FieldWithRange & { id: string; children: JSX.Element }
-) => {
+) => (
+  <div class="fieldset min-w-0 gap-2 p-0">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <label class="text-sm font-medium" for={props.id}>
+        {props.label}
+      </label>
+      <Show when={props.range}>
+        <span
+          class="wrap-anywhere text-xs leading-snug text-base-content/70 tabular-nums"
+          id={`${props.id}-range`}
+        >
+          {props.range}
+        </span>
+      </Show>
+      {props.action}
+    </div>
+    {props.children}
+    <Show when={props.hint}>
+      <p class="text-sm text-base-content/70" id={`${props.id}-hint`}>
+        {props.hint}
+      </p>
+    </Show>
+    <FieldError error={props.error} id={`${props.id}-error`} />
+  </div>
+);
+
+export const FieldError = (props: { error: unknown; id: string }) => {
   const { translateError } = useI18n();
 
   return (
-    <div class="fieldset min-w-0 gap-2 p-0">
-      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <label class="text-sm font-medium" for={props.id}>
-          {props.label}
-        </label>
-        <Show when={props.range}>
-          <span
-            class="wrap-anywhere text-xs leading-snug text-base-content/70 tabular-nums"
-            id={`${props.id}-range`}
-          >
-            {props.range}
-          </span>
-        </Show>
-        {props.action}
-      </div>
-      {props.children}
-      <Show when={props.hint}>
-        <p class="text-sm text-base-content/70" id={`${props.id}-hint`}>
-          {props.hint}
+    <Show when={props.error}>
+      {(error) => (
+        <p class="wrap-anywhere text-sm text-error" id={props.id} role="alert">
+          {translateError(error())}
         </p>
-      </Show>
-      <Show when={props.error}>
-        {(error) => (
-          <p
-            class="wrap-anywhere text-sm text-error"
-            id={`${props.id}-error`}
-            role="alert"
-          >
-            {translateError(error())}
-          </p>
-        )}
-      </Show>
-    </div>
+      )}
+    </Show>
   );
 };
 

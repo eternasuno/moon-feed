@@ -44,7 +44,6 @@ func history(t *testing.T, r *runner.Runner, scriptID string) []historyRow {
 
 func TestRunsAreRecordedInHistory(t *testing.T) {
 	r, fake, claim := fixture(t)
-	claim.StartedAt = fake.Now().UnixMilli()
 	claim.Code = `ctx.log("one item")
 		return {title="t", link="", description="", items={{guid="g", title="", link="", description="", pubDate=0}}}`
 	fake.Advance(2 * time.Second)
@@ -70,7 +69,7 @@ func TestRunsAreRecordedInHistory(t *testing.T) {
 func TestHistoryKeepsTheNewestRuns(t *testing.T) {
 	r, fake, claim := fixture(t)
 	var newest []string
-	for range runner.HistorySize + 2 {
+	for range 52 {
 		claim.RunID, claim.StartedAt = r.NewID(), fake.Now().UnixMilli()
 		claimJob(t, r, claim)
 		run(t, r, claim)
@@ -84,8 +83,8 @@ func TestHistoryKeepsTheNewestRuns(t *testing.T) {
 		ids[i] = row.ID
 	}
 
-	if !reflect.DeepEqual(ids, newest[:runner.HistorySize]) {
-		t.Fatalf("kept %d runs %v, want the newest %d", len(ids), ids, runner.HistorySize)
+	if !reflect.DeepEqual(ids, newest[:50]) {
+		t.Fatalf("kept %d runs %v, want the newest 50", len(ids), ids)
 	}
 }
 

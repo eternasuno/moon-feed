@@ -8,7 +8,7 @@ import {
 
 export const themes = ['system', 'light', 'dark'] as const;
 
-export type ThemePreference = (typeof themes)[number];
+type ThemePreference = (typeof themes)[number];
 
 type Theme = {
   theme: () => ThemePreference;

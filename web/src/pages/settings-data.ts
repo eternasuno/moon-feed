@@ -40,7 +40,7 @@ const submittedData = (form: HTMLFormElement, submitter: unknown) => {
   return data;
 };
 
-const readValidSettings = (
+export const readValidSettings = (
   form: HTMLFormElement,
   validationMessage: string,
   submitter: unknown
@@ -56,12 +56,3 @@ const readValidSettings = (
     ? readSettings(submittedData(form, submitter), value)
     : undefined;
 };
-
-/** The settings a submit event carries, or undefined when the form is invalid. */
-export const readSubmission = (
-  event: SubmitEvent,
-  validationMessage: string
-) =>
-  event.currentTarget instanceof HTMLFormElement
-    ? readValidSettings(event.currentTarget, validationMessage, event.submitter)
-    : undefined;

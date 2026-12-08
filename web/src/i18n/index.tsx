@@ -35,7 +35,7 @@ export type Locale = keyof typeof messages;
 
 export type MessageKey = keyof typeof messages.zh;
 
-export type Translate = (
+type Translate = (
   key: MessageKey,
   params?: Record<string, string | number>
 ) => string;

@@ -1,10 +1,10 @@
 import { Errored, Loading, type ParentProps, Show } from 'solid-js';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
-import { Icon, type IconName } from './icons';
+import { Icon } from './icons';
 import { useToast } from './toast';
 
-export const LoadingStatus = () => {
+const LoadingStatus = () => {
   const { t } = useI18n();
 
   return (
@@ -25,7 +25,7 @@ export const ErrorAlert = (props: { error: unknown; id?: string }) => {
   );
 };
 
-export const LoadError = (props: { error: unknown; retry: () => void }) => {
+const LoadError = (props: { error: unknown; retry: () => void }) => {
   const { t } = useI18n();
 
   return (
@@ -42,29 +42,17 @@ export const LoadError = (props: { error: unknown; retry: () => void }) => {
   );
 };
 
-export const AsyncBoundary = (props: ParentProps<{ on?: unknown }>) => (
+export const AsyncBoundary = (props: ParentProps) => (
   <Errored
     fallback={(error, reset) => <LoadError error={error()} retry={reset} />}
   >
-    <Loading on={props.on} fallback={<LoadingStatus />}>
-      {props.children}
-    </Loading>
+    <Loading fallback={<LoadingStatus />}>{props.children}</Loading>
   </Errored>
 );
 
-export const EmptyState = (props: {
-  title: string;
-  hint?: string;
-  icon?: IconName;
-}) => (
+export const EmptyState = (props: { title: string }) => (
   <div class="grid justify-items-center gap-2 p-6 text-center text-base-content/70">
-    <Show when={props.icon}>
-      {(icon) => <Icon name={icon()} class="size-5" />}
-    </Show>
     <p class="font-medium">{props.title}</p>
-    <Show when={props.hint}>
-      <p class="text-sm">{props.hint}</p>
-    </Show>
   </div>
 );
 

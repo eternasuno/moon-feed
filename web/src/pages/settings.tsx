@@ -23,7 +23,7 @@ import {
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
-import { readSubmission, rejectedInput } from './settings-data';
+import { readValidSettings, rejectedInput } from './settings-data';
 
 const tabs = ['global', 'fetch', 'browserless', 'llm'] as const;
 
@@ -107,11 +107,12 @@ const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
     if (pending()) return;
 
     const form = event.currentTarget;
-    const settings = readSubmission(event, t('errors.validation'));
-    if (settings) {
-      void save(form, settings);
-      return;
-    }
+    const settings = readValidSettings(
+      form,
+      t('errors.validation'),
+      event.submitter
+    );
+    if (settings) return void save(form, settings);
 
     const invalid = form.querySelector<HTMLInputElement>('input:invalid');
     if (!invalid) return;

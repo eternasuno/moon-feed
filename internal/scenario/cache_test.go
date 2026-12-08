@@ -2,6 +2,7 @@ package scenario
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ import (
 
 func (f *fixture) assertCache(t *testing.T, id, key, want string) {
 	t.Helper()
-	data, found, err := f.cache.Lookup(t.Context(), id, key)
+	data, found, err := f.cache.LookupWithinLimit(t.Context(), id, key, math.MaxInt64)
 	if err != nil {
 		t.Fatal(err)
 	}

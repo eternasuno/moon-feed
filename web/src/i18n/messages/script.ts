@@ -1,10 +1,8 @@
 export const zh = {
-  'script.settings': '脚本设置',
   'script.back': '返回首页',
   'script.danger': '危险操作',
   'script.dangerHint': '删除后无法恢复，订阅此输出网址的阅读器将不再收到更新。',
   'script.noFeeds': '没有可选的订阅源。',
-  'script.deleting': '正在删除…',
   'script.name': '脚本名称',
   'script.interval': '运行间隔',
   'script.timeout': '运行超时',
@@ -54,13 +52,11 @@ export const zh = {
 };
 
 export const en = {
-  'script.settings': 'Script settings',
   'script.back': 'Back to Home',
   'script.danger': 'Danger zone',
   'script.dangerHint':
     'Deletion cannot be undone; readers subscribed to the output URL stop receiving updates.',
   'script.noFeeds': 'No feeds available.',
-  'script.deleting': 'Deleting…',
   'script.name': 'Script name',
   'script.interval': 'Run interval',
   'script.timeout': 'Run timeout',

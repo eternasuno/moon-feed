@@ -8,7 +8,6 @@ import (
 	"time"
 
 	lua "github.com/arnodel/golua/runtime"
-	"github.com/eternasuno/moon-feed/internal/luavalue"
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
@@ -44,9 +43,7 @@ func (run *execution) luaFetch(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	value := map[string]any{
 		"status": int64(res.Status), "headers": headers, "body": res.Body, "url": res.URL,
 	}
-	chargeLuaValue(t, value)
-
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(value)), nil
+	return pushValue(t, c, value)
 }
 
 // failure returns the ordinary-failure pair nil, message.

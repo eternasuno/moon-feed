@@ -2,18 +2,19 @@ import { screen, waitFor, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, getSettings } from '../src/api/client';
 import * as scripts from '../src/api/scripts';
-import { makeRun, makeScriptDetail, makeSettings } from './fixtures';
+import {
+  makeRun,
+  makeScriptDetail,
+  makeSettings,
+  mockScriptDetail,
+} from './fixtures';
 import { renderApp } from './render';
 
 const detail = makeScriptDetail();
 const route = `/scripts/${detail.id}`;
 
 beforeEach(() => {
-  vi.mocked(scripts.get).mockResolvedValue(detail);
-  vi.mocked(scripts.update).mockImplementation(async (_id, patch) => ({
-    ...detail,
-    ...patch,
-  }));
+  mockScriptDetail(detail);
 });
 
 const expectInheritedLimit = (label: string, defaultValue: string) => {

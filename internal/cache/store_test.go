@@ -3,6 +3,7 @@ package cache_test
 import (
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -153,9 +154,9 @@ func assertInsert(t *testing.T, s *cache.Store, scriptID, runID, key, data strin
 
 func assertLookup(t *testing.T, s *cache.Store, scriptID, key, wantData string, wantFound bool) {
 	t.Helper()
-	data, found, err := s.Lookup(t.Context(), scriptID, key)
+	data, found, err := s.LookupWithinLimit(t.Context(), scriptID, key, math.MaxInt64)
 	if err != nil || string(data) != wantData || found != wantFound {
-		t.Fatalf("Lookup(%q) = (%q, %t, %v), want (%q, %t, nil)", key, data, found, err, wantData, wantFound)
+		t.Fatalf("LookupWithinLimit(%q) = (%q, %t, %v), want (%q, %t, nil)", key, data, found, err, wantData, wantFound)
 	}
 }
 

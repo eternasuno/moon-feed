@@ -10,7 +10,6 @@ import (
 	lua "github.com/arnodel/golua/runtime"
 	"github.com/microcosm-cc/bluemonday"
 
-	"github.com/eternasuno/moon-feed/internal/luavalue"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
@@ -39,9 +38,7 @@ func luaExtract(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		return failure(t, c, err), nil
 	}
 
-	chargeLuaValue(t, value)
-
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(value)), nil
+	return pushValue(t, c, value)
 }
 
 func extract(document, base string) (map[string]any, error) {

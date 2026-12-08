@@ -43,7 +43,7 @@ func Execute(ctx context.Context, deps ServeDeps, start Start, r io.Reader, w io
 		conn:        conn,
 		clock:       deps.Clock,
 		feedFetcher: feeds,
-		pageFetcher: pages,
+		PageFetcher: pages,
 		feeds:       start.Feeds,
 		memory:      start.Limits.Memory,
 	}

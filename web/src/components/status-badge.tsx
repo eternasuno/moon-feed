@@ -2,7 +2,7 @@ import { Show } from 'solid-js';
 import type { RunSummary, ScriptSummary } from '../api/types';
 import { useI18n } from '../i18n';
 
-export type RunState = RunSummary['status'] | 'running' | 'never';
+type RunState = RunSummary['status'] | 'running' | 'never';
 
 const runTones = {
   never: 'badge-ghost',
@@ -22,7 +22,7 @@ export const RunStatus = (props: { status: RunState }) => {
   );
 };
 
-export const scriptRunState = (script: ScriptSummary): RunState =>
+const scriptRunState = (script: ScriptSummary): RunState =>
   script.state === 'running' ? 'running' : (script.last_run?.status ?? 'never');
 
 /** A script's run badge, followed by a paused badge when it is paused. */

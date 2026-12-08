@@ -1,14 +1,16 @@
-import { EditorView } from '@codemirror/view';
+import type { EditorView } from '@codemirror/view';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../src/api/client';
 import { list } from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
 import type { TrialResult } from '../src/api/types';
+import { findEditor, replaceCode } from './editor';
 import {
   deferred,
   makeFeed,
   makeScriptDetail,
+  mockScriptDetail,
   now,
   trialSuccess,
 } from './fixtures';
@@ -21,28 +23,9 @@ const changedCode = '-- edited\nreturn { items = {} }';
 const secondFeed = makeFeed({ id: 'feed-2', name: 'Other News' });
 
 beforeEach(() => {
-  vi.mocked(scripts.get).mockResolvedValue(detail);
+  mockScriptDetail(detail);
   vi.mocked(list).mockResolvedValue([makeFeed(), secondFeed]);
-  vi.mocked(scripts.update).mockImplementation(async (_id, patch) => ({
-    ...detail,
-    ...patch,
-  }));
 });
-
-const findEditor = async () => {
-  const content = await screen.findByLabelText('Lua script');
-  const editor = content.closest<HTMLElement>('.cm-editor');
-  const view = editor && EditorView.findFromDOM(editor);
-  if (!view) throw new Error('Could not find the Lua CodeMirror editor');
-
-  return view;
-};
-
-const replaceCode = (editor: EditorView, code: string) => {
-  editor.dispatch({
-    changes: { from: 0, to: editor.state.doc.length, insert: code },
-  });
-};
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' });
 

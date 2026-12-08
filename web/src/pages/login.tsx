@@ -1,11 +1,12 @@
 import { useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import { ApiError, login } from '../api/client';
 import { ErrorAlert } from '../components/feedback';
 import { Logo } from '../components/icons';
 import { Preferences } from '../components/preferences';
 import { useI18n } from '../i18n';
+import { usePageSignal } from '../resources';
 
 export const Login = () => {
   const { t } = useI18n();
@@ -39,8 +40,7 @@ export const Login = () => {
 const LoginForm = () => {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   const [pending, setPending] = createSignal(false, { name: 'login pending' });
   const [error, setError] = createSignal<unknown>(null, {
     name: 'login error',
@@ -49,11 +49,11 @@ const LoginForm = () => {
     setError(null);
     setPending(true);
     try {
-      await login(password, controller.signal);
-      controller.signal.throwIfAborted();
+      await login(password, signal);
+      signal.throwIfAborted();
       navigate('/', { replace: true });
     } catch (failure) {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
 
       setError(failure);
     } finally {

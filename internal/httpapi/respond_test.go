@@ -26,7 +26,7 @@ func TestDecodeJSON(t *testing.T) {
 			var dst struct {
 				Value string `json:"value"`
 			}
-			err := decodeJSON(httptest.NewRecorder(), r, &dst, maxBodyBytes)
+			err := decodeJSON(httptest.NewRecorder(), r, &dst)
 			if tc.want != "" {
 				if err == nil || err.Error() != tc.want {
 					t.Fatalf("decodeJSON error = %v, want %q", err, tc.want)
