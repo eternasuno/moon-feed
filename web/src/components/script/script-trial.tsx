@@ -50,7 +50,7 @@ export const TrialOutput = (props: {
 
   return (
     <Show when={props.error || props.result}>
-      <section class="grid min-w-0 gap-4 rounded-box border border-base-300 p-4 sm:p-5">
+      <section class="grid min-w-0 gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:p-5">
         <h2 class="font-semibold">{t('script.trialResult')}</h2>
         <Show when={props.error}>
           {(error) => <ErrorAlert error={error()} />}

@@ -13,6 +13,7 @@ import { BrowserlessSection } from '../components/browserless-settings';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import { fieldError, formError, TextField } from '../components/form-fields';
 import { LLMSection } from '../components/llm-settings';
+import { PageHeader } from '../components/page-header';
 import { readSecret } from '../components/secret-field';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
 import { useToast } from '../components/toast';
@@ -29,8 +30,8 @@ export const SettingsPage = () => {
   const { t } = useI18n();
 
   return (
-    <section class="grid w-full max-w-4xl gap-5">
-      <h1 class="text-2xl font-semibold">{t('settings.title')}</h1>
+    <section class="grid w-full max-w-4xl gap-6">
+      <PageHeader title={t('settings.title')} />
       <AsyncBoundary>
         <LoadedSettings />
       </AsyncBoundary>
@@ -168,7 +169,7 @@ const SettingsForm = (props: { initial: Settings }) => {
   return (
     <form
       ref={form}
-      class="grid gap-4"
+      class="grid min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100"
       novalidate
       onSubmit={save.submit}
       onInput={save.clearError}
@@ -189,10 +190,12 @@ const SettingsForm = (props: { initial: Settings }) => {
           )}
         </Show>
       </fieldset>
-      <Show when={formError(save.error(), form)}>
-        {(error) => <ErrorAlert error={error()} />}
-      </Show>
-      <SaveButton pending={save.pending()} />
+      <footer class="grid gap-3 border-t border-base-300 bg-base-200/50 px-5 py-4 sm:px-6">
+        <Show when={formError(save.error(), form)}>
+          {(error) => <ErrorAlert error={error()} />}
+        </Show>
+        <SaveButton pending={save.pending()} />
+      </footer>
     </form>
   );
 };
@@ -216,7 +219,7 @@ const SettingsTabs = (props: TabState) => {
 
   return (
     <div
-      class="tabs tabs-border w-fit max-w-full"
+      class="tabs tabs-border border-b border-base-300 px-2 sm:px-4"
       role="tablist"
       aria-label={t('settings.title')}
     >
@@ -246,7 +249,7 @@ const SettingsTabs = (props: TabState) => {
 
 const SettingsPanel = (props: ParentProps<TabState & { tab: Tab }>) => (
   <section
-    class="@container rounded-box border border-base-300 bg-base-100 p-4 sm:p-6"
+    class="@container p-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:p-6"
     role="tabpanel"
     id={props.panelId(props.tab)}
     aria-labelledby={props.tabId(props.tab)}

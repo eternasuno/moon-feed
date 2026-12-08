@@ -1,6 +1,7 @@
 import { createUniqueId, For, Show } from 'solid-js';
 import type { Feed, ScriptDetail, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { Card } from '../card';
 import {
   LimitField,
   SettingsError,
@@ -15,24 +16,30 @@ type SettingsProps = {
   error: unknown;
 };
 
-export const ScriptSettings = (props: SettingsProps) => (
-  <div class="grid w-full max-w-4xl gap-6">
-    <ScriptName
-      initial={props.initial?.name ?? ''}
-      error={settingsField(props.error) === 'name' ? props.error : null}
-    />
-    <FeedSelection
-      feeds={props.feeds}
-      selected={props.initial?.feed_ids ?? []}
-      error={settingsField(props.error) === 'feed_ids' ? props.error : null}
-    />
-    <RunLimits
-      initial={props.initial}
-      defaults={props.defaults}
-      error={props.error}
-    />
-  </div>
-);
+export const ScriptSettings = (props: SettingsProps) => {
+  const { t } = useI18n();
+
+  return (
+    <>
+      <Card title={t('script.basics')}>
+        <ScriptName
+          initial={props.initial?.name ?? ''}
+          error={settingsField(props.error) === 'name' ? props.error : null}
+        />
+        <FeedSelection
+          feeds={props.feeds}
+          selected={props.initial?.feed_ids ?? []}
+          error={settingsField(props.error) === 'feed_ids' ? props.error : null}
+        />
+      </Card>
+      <RunLimits
+        initial={props.initial}
+        defaults={props.defaults}
+        error={props.error}
+      />
+    </>
+  );
+};
 
 const ScriptName = (props: { initial: string; error: unknown }) => {
   const { t } = useI18n();
@@ -40,16 +47,13 @@ const ScriptName = (props: { initial: string; error: unknown }) => {
 
   return (
     <div class="grid gap-2">
-      <label for={id} class="text-sm font-semibold">
+      <label for={id} class="text-sm font-medium">
         {t('script.name')}
       </label>
       <input
         id={id}
         name="name"
-        class={[
-          'input w-full max-w-lg',
-          { 'input-error': Boolean(props.error) },
-        ]}
+        class={['input w-full', { 'input-error': Boolean(props.error) }]}
         defaultValue={props.initial}
         pattern={'.*\\S.*'}
         required
@@ -74,9 +78,7 @@ const FeedSelection = (props: {
       aria-describedby={props.error ? id : undefined}
       class="grid gap-2"
     >
-      <legend class="mb-2 text-sm font-semibold">
-        {t('script.selection')}
-      </legend>
+      <legend class="mb-2 text-sm font-medium">{t('script.selection')}</legend>
       <Show
         when={props.feeds.length}
         fallback={
@@ -92,7 +94,7 @@ const FeedSelection = (props: {
         <div class="grid gap-2 sm:grid-cols-2">
           <For each={props.feeds}>
             {(feed) => (
-              <label class="flex cursor-pointer items-start gap-3 rounded-box border border-base-300 p-3 text-sm">
+              <label class="flex cursor-pointer items-start gap-3 rounded-field border border-base-300 p-3 text-sm transition-colors hover:bg-base-200 has-checked:border-primary/50 has-checked:bg-primary/5">
                 <input
                   type="checkbox"
                   name="feed_ids"
@@ -121,9 +123,8 @@ const RunLimits = (
     settingsField(props.error) === field ? props.error : null;
 
   return (
-    <section class="grid gap-3">
-      <h2 class="text-sm font-semibold">{t('script.limits')}</h2>
-      <div class="grid gap-3 sm:grid-cols-2">
+    <Card title={t('script.limits')}>
+      <div class="grid gap-x-6 gap-y-6 sm:grid-cols-2">
         <LimitField
           name="interval_min"
           label={t('script.interval')}
@@ -146,7 +147,7 @@ const RunLimits = (
         />
         <StorageLimits {...props} />
       </div>
-    </section>
+    </Card>
   );
 };
 

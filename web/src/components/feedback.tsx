@@ -31,7 +31,11 @@ export const LoadError = (props: { error: unknown; retry: () => void }) => {
   return (
     <div class="flex flex-col items-start gap-3">
       <ErrorAlert error={props.error} />
-      <button class="btn btn-sm" type="button" onClick={() => props.retry()}>
+      <button
+        class="btn btn-sm border-base-300 bg-base-100 hover:bg-base-200"
+        type="button"
+        onClick={() => props.retry()}
+      >
         {t('app.retry')}
       </button>
     </div>
@@ -53,7 +57,7 @@ export const EmptyState = (props: {
   hint?: string;
   icon?: IconName;
 }) => (
-  <div class="grid justify-items-center gap-2 p-6 text-center">
+  <div class="grid justify-items-center gap-2 p-6 text-center text-base-content/70">
     <Show when={props.icon}>
       {(icon) => <Icon name={icon()} class="size-5" />}
     </Show>

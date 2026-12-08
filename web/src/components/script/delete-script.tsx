@@ -3,6 +3,7 @@ import { createSignal, onCleanup } from 'solid-js';
 import { remove } from '../../api/scripts';
 import type { ScriptDetail } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { Card } from '../card';
 import { ConfirmDialog } from '../confirm-dialog';
 import { useToast } from '../toast';
 
@@ -20,20 +21,25 @@ export const DeleteScript = (props: DeleteProps) => {
   const deletion = useDeleteScript(props);
 
   return (
-    <section class="flex flex-wrap items-center justify-between gap-3 rounded-box border border-error/40 p-4">
-      <h2 class="text-sm font-semibold">{t('script.danger')}</h2>
-      <button
-        type="button"
-        class="btn btn-error btn-outline btn-sm"
-        aria-haspopup="dialog"
-        disabled={props.disabled}
-        onClick={() => {
-          deletion.clearError();
-          setOpen(true);
-        }}
-      >
-        {t('script.delete')}
-      </button>
+    <Card
+      tone="danger"
+      title={t('script.danger')}
+      description={t('script.dangerHint')}
+      actions={
+        <button
+          type="button"
+          class="btn btn-error btn-outline"
+          aria-haspopup="dialog"
+          disabled={props.disabled}
+          onClick={() => {
+            deletion.clearError();
+            setOpen(true);
+          }}
+        >
+          {t('script.delete')}
+        </button>
+      }
+    >
       <ConfirmDialog
         open={open()}
         title={t('script.deleteTitle', { name: props.script.name })}
@@ -44,7 +50,7 @@ export const DeleteScript = (props: DeleteProps) => {
         onClose={() => setOpen(false)}
         onConfirm={() => void deletion.confirm()}
       />
-    </section>
+    </Card>
   );
 };
 

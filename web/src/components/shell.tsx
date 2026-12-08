@@ -102,7 +102,7 @@ const Shell = (props: ParentProps) => {
           error={account.error()}
           signOut={account.signOut}
         />
-        <main class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 lg:py-10">
+        <main class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 lg:py-8">
           {props.children}
         </main>
       </div>
@@ -319,7 +319,8 @@ const Navigation = (props: { compact?: boolean; onNavigate?: () => void }) => {
                 class={[
                   'flex min-h-11 items-center gap-3',
                   {
-                    'menu-active': section() === item.href,
+                    'bg-primary/10 font-medium text-primary hover:bg-primary/15':
+                      section() === item.href,
                     'w-full justify-center px-0': props.compact,
                   },
                 ]}

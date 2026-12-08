@@ -4,8 +4,8 @@ import type { RunSummary } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { withAbort } from '../../resources';
 import { AsyncBoundary } from '../feedback';
+import { RunStatus } from '../status-badge';
 import { RelativeTime } from '../time';
-import { RunStatus } from './script-header';
 import { ScriptLogs } from './script-trial';
 
 export const RunHistory = (props: { scriptId: string }) => (
@@ -29,11 +29,13 @@ const RunList = (props: { scriptId: string }) => {
     <Show
       when={runs().length}
       fallback={
-        <p class="py-4 text-sm text-base-content/70">{t('script.noRuns')}</p>
+        <p class="rounded-box border border-dashed border-base-300 bg-base-100 p-6 text-center text-sm text-base-content/70">
+          {t('script.noRuns')}
+        </p>
       }
     >
       <ul
-        class="divide-y divide-base-300 rounded-box border border-base-300"
+        class="divide-y divide-base-300 rounded-box border border-base-300 bg-base-100"
         aria-label={t('script.history')}
       >
         <For each={runs()}>

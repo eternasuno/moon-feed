@@ -102,19 +102,20 @@ test('pending feed deletion shows affected scripts as text and aborts on navigat
   expect(list).toHaveBeenCalledTimes(1);
 });
 
-test('offers New script in the empty failed-filter state', async () => {
+test('offers a way back from the empty failed-filter state', async () => {
   const script = makeScript();
   vi.mocked(listScripts).mockResolvedValue([script]);
   const { user } = renderApp('/');
   expect(await screen.findByRole('link', { name: script.name })).toBeVisible();
 
-  await user.click(
-    screen.getByRole('checkbox', { name: 'Show failed scripts only' })
-  );
+  await user.click(screen.getByRole('button', { name: /^Failed/ }));
   const scripts = within(screen.getByRole('region', { name: 'Scripts' }));
   expect(await scripts.findByText('No failed scripts')).toBeVisible();
-  await user.click(scripts.getByRole('link', { name: 'New script' }));
-  expect(
-    await screen.findByRole('heading', { name: 'New script' })
-  ).toBeVisible();
+  expect(scripts.queryByRole('link', { name: script.name })).toBeNull();
+  await user.click(scripts.getByRole('button', { name: 'Show all scripts' }));
+  expect(await scripts.findByRole('link', { name: script.name })).toBeVisible();
+  expect(scripts.getByRole('button', { name: /^All/ })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
 });

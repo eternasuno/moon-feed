@@ -2,6 +2,8 @@ export const zh = {
   'script.settings': '脚本设置',
   'script.back': '返回首页',
   'script.danger': '危险操作',
+  'script.basics': '基本信息',
+  'script.dangerHint': '删除后无法恢复，订阅此输出网址的阅读器将不再收到更新。',
   'script.noFeeds': '没有可选的订阅源。',
   'script.deleting': '正在删除…',
   'script.name': '脚本名称',
@@ -34,6 +36,8 @@ export const zh = {
   'script.trial': '试运行',
   'script.trialPending': '正在试运行…',
   'script.trialResult': '试运行结果',
+  'script.trialHint':
+    '点击“试运行”，用当前代码（无需保存）生成一次输出，结果会显示在这里。',
   'script.elapsed': '用时 {ms} 毫秒',
   'script.items': '条目',
   'script.noItems': '没有条目',
@@ -52,6 +56,9 @@ export const en = {
   'script.settings': 'Script settings',
   'script.back': 'Back to Home',
   'script.danger': 'Danger zone',
+  'script.basics': 'Basics',
+  'script.dangerHint':
+    'Deletion cannot be undone; readers subscribed to the output URL stop receiving updates.',
   'script.noFeeds': 'No feeds available.',
   'script.deleting': 'Deleting…',
   'script.name': 'Script name',
@@ -84,6 +91,8 @@ export const en = {
   'script.trial': 'Trial run',
   'script.trialPending': 'Running trial…',
   'script.trialResult': 'Trial result',
+  'script.trialHint':
+    'Choose Trial run to build an output from the current code without saving; the result appears here.',
   'script.elapsed': 'Elapsed: {ms} ms',
   'script.items': 'Items',
   'script.noItems': 'No items',

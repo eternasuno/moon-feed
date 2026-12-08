@@ -158,7 +158,7 @@ test('stores dark theme and clears it for System', async () => {
   await user.keyboard('{ArrowDown}');
   await user.click(options.getByRole('menuitemradio', { name: 'Dark' }));
 
-  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  expect(document.documentElement).toHaveAttribute('data-theme', 'night');
   expect(localStorage.getItem('moonfeed.theme')).toBe('dark');
   await user.keyboard('{ArrowDown}');
   expect(
@@ -187,7 +187,7 @@ test('applies the stored light theme at startup', async () => {
   expect(
     options.getByRole('menuitemradio', { name: 'Light', checked: true })
   ).toBeVisible();
-  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(document.documentElement).toHaveAttribute('data-theme', 'winter');
 });
 
 test('navigates across the three sidebar destinations', async () => {

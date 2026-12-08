@@ -4,6 +4,7 @@ import { ApiError, getSettings } from '../api/client';
 import { list } from '../api/feeds';
 import { get } from '../api/scripts';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
+import { Icon } from '../components/icons';
 import { DeleteScript } from '../components/script/delete-script';
 import { RunHistory } from '../components/script/run-history';
 import { ScriptDocs } from '../components/script/script-docs';
@@ -64,7 +65,6 @@ const LoadedScript = (props: { id: string }) => {
 };
 
 const ScriptWorkspace = (props: WorkspaceProps) => {
-  const { t } = useI18n();
   const workspace = useWorkspace(props);
   const tabs = useWorkspaceTabs();
   const { errors } = workspace;
@@ -75,7 +75,7 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
       ref={(form) => {
         workspace.refs.form = form;
       }}
-      class="grid min-w-0 gap-5"
+      class="grid min-w-0 gap-6"
       novalidate
       onSubmit={workspace.actions.save}
       onInput={errors.clear}
@@ -84,6 +84,7 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
         script={workspace.saved()}
         saving={workspace.mutation.saving()}
         blocked={workspace.blocked() || !workspace.editor.editor()}
+        dirty={workspace.editor.dirty()}
         onStatusChange={(script) => void workspace.status.toggleStatus(script)}
       />
       <Show when={workspace.status.error()}>
@@ -92,13 +93,6 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
       <Show when={hasCodeError() ? null : errors.saveError()}>
         {(error) => <ErrorAlert error={error()} />}
       </Show>
-      <div aria-live="polite">
-        <Show when={workspace.editor.dirty()}>
-          <span class="badge badge-soft badge-warning">
-            {t('script.draft')}
-          </span>
-        </Show>
-      </div>
       <WorkspaceTabs
         {...tabs}
         selected={errors.tab()}
@@ -141,7 +135,7 @@ const SettingsPanel = (
   props: Omit<WorkspaceProps, 'id'> & { workspace: Workspace }
 ) => (
   <fieldset
-    class="grid w-full max-w-4xl gap-8"
+    class="grid w-full max-w-4xl gap-6"
     disabled={props.workspace.blocked()}
   >
     <ScriptSettings
@@ -166,7 +160,6 @@ const isCodeFieldError = (error: unknown) =>
   error instanceof ApiError && error.field === 'code';
 
 const CodePanel = (props: { workspace: Workspace }) => {
-  const { t } = useI18n();
   const errorId = createUniqueId();
   const codeError = () => {
     const error = props.workspace.errors.saveError();
@@ -180,25 +173,47 @@ const CodePanel = (props: { workspace: Workspace }) => {
   );
 
   return (
+    <div class="@container min-w-0">
+      <div class="grid min-w-0 gap-4 @5xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @5xl:items-start">
+        <div class="grid min-w-0 gap-3">
+          <div class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100">
+            <CodeToolbar workspace={props.workspace} />
+            <div
+              ref={(host) => {
+                props.workspace.refs.editorHost = host;
+              }}
+              class="min-w-0"
+            />
+          </div>
+          <Show when={codeError()}>
+            {(error) => <ErrorAlert id={errorId} error={error()} />}
+          </Show>
+        </div>
+        <RunOutput workspace={props.workspace} />
+      </div>
+    </div>
+  );
+};
+
+const RunOutput = (props: { workspace: Workspace }) => {
+  const { t } = useI18n();
+  const preview = () => props.workspace.preview;
+
+  return (
     <div class="grid min-w-0 gap-4">
-      <h2 class="text-sm font-semibold">{t('script.editor')}</h2>
-      <div
-        ref={(host) => {
-          props.workspace.refs.editorHost = host;
-        }}
-        class="min-w-0 overflow-hidden rounded-box border border-base-300"
-      />
-      <Show when={codeError()}>
-        {(error) => <ErrorAlert id={errorId} error={error()} />}
+      <Show
+        when={preview().result() || preview().error()}
+        fallback={
+          <p class="rounded-box border border-dashed border-base-300 bg-base-100 p-6 text-center text-sm text-base-content/70">
+            {t('script.trialHint')}
+          </p>
+        }
+      >
+        <TrialOutput result={preview().result()} error={preview().error()} />
       </Show>
-      <CodeActions workspace={props.workspace} />
-      <TrialOutput
-        result={props.workspace.preview.result()}
-        error={props.workspace.preview.error()}
-      />
       <Show when={props.workspace.saved()}>
         {(script) => (
-          <div class="border-t border-base-300 pt-4">
+          <div class="rounded-box border border-base-300 bg-base-100 p-4 sm:p-5">
             <ScriptLogs label="script.lastLogs" logs={script().last_logs} />
           </div>
         )}
@@ -229,16 +244,22 @@ const useCodeErrorDescription = (
   );
 };
 
-const CodeActions = (props: { workspace: Workspace }) => {
+const CodeToolbar = (props: { workspace: Workspace }) => {
   const { t } = useI18n();
   const pending = () => props.workspace.preview.pending();
 
   return (
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2 border-b border-base-300 bg-base-200/60 px-3 py-2">
+      <span class="me-auto text-sm font-medium text-base-content/70">
+        {t('script.editor')}
+      </span>
+      <span role="status" class="text-sm text-base-content/70">
+        <Show when={pending()}>{t('script.trialPending')}</Show>
+      </span>
       <ScriptDocs disabled={props.workspace.blocked()} />
       <button
         type="button"
-        class="btn btn-primary btn-soft btn-sm"
+        class="btn btn-primary btn-sm"
         disabled={
           props.workspace.blocked() ||
           pending() ||
@@ -247,11 +268,9 @@ const CodeActions = (props: { workspace: Workspace }) => {
         aria-busy={pending() ? 'true' : 'false'}
         onClick={props.workspace.actions.trial}
       >
+        <Icon name="code" />
         {t('script.trial')}
       </button>
-      <span role="status" class="text-sm text-base-content/70">
-        <Show when={pending()}>{t('script.trialPending')}</Show>
-      </span>
     </div>
   );
 };

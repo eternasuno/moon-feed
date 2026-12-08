@@ -123,9 +123,9 @@ const ItemLimit = (props: {
   );
 
   return (
-    <fieldset class="fieldset gap-2 rounded-box border border-base-300 p-3">
-      <legend class="fieldset-legend px-1">{t('feeds.maxItems')}</legend>
-      <label class="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
+    <fieldset class="grid min-w-0 gap-2">
+      <legend class="mb-2 text-sm font-medium">{t('feeds.maxItems')}</legend>
+      <label class="flex w-fit cursor-pointer flex-wrap items-center gap-2 text-sm">
         <input
           type="checkbox"
           class="toggle toggle-primary toggle-sm"
@@ -167,7 +167,7 @@ const ItemLimitInputs = (props: {
     <>
       <label
         class={[
-          'input w-full max-w-36',
+          'input w-40 max-w-full',
           { 'input-error': Boolean(props.errorId) },
         ]}
         hidden={!props.followsGlobal}
@@ -180,11 +180,13 @@ const ItemLimitInputs = (props: {
           aria-invalid={props.errorId ? 'true' : undefined}
           aria-describedby={props.errorId}
         />
-        <span>{t('settings.unit.items')}</span>
+        <span class="text-sm text-base-content/60">
+          {t('settings.unit.items')}
+        </span>
       </label>
       <label
         class={[
-          'input w-full max-w-36',
+          'input w-40 max-w-full',
           { 'input-error': Boolean(props.errorId) },
         ]}
         hidden={props.followsGlobal}
@@ -202,7 +204,9 @@ const ItemLimitInputs = (props: {
           aria-invalid={props.errorId ? 'true' : undefined}
           aria-describedby={props.errorId}
         />
-        <span>{t('settings.unit.items')}</span>
+        <span class="text-sm text-base-content/60">
+          {t('settings.unit.items')}
+        </span>
       </label>
     </>
   );
@@ -212,10 +216,10 @@ const EditorActions = (props: { pending: boolean; onClose: () => void }) => {
   const { t } = useI18n();
 
   return (
-    <div class="modal-action mt-2 flex-wrap">
+    <div class="modal-action mt-2 flex-wrap border-t border-base-300 pt-4">
       <button
         type="button"
-        class="btn"
+        class="btn border-base-300 bg-base-100 hover:bg-base-200"
         disabled={props.pending}
         onClick={props.onClose}
       >

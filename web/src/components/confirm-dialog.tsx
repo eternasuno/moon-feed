@@ -39,7 +39,7 @@ export const ModalDialog = (props: ModalProps) => {
       }}
     >
       <div class="modal-box grid min-w-0 max-w-lg gap-4 p-5 sm:p-6">
-        <h2 id={id} class="wrap-anywhere text-xl font-semibold">
+        <h2 id={id} class="wrap-anywhere text-lg font-semibold">
           {props.title}
         </h2>
         <Show when={props.description}>
@@ -95,10 +95,10 @@ const ConfirmActions = (
   const { t } = useI18n();
 
   return (
-    <div class="modal-action mt-2 flex-wrap">
+    <div class="modal-action mt-2 flex-wrap border-t border-base-300 pt-4">
       <button
         type="button"
-        class="btn"
+        class="btn border-base-300 bg-base-100 hover:bg-base-200"
         disabled={props.pending}
         autofocus
         onClick={props.onClose}

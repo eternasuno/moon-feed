@@ -49,7 +49,7 @@ export const WorkspaceTabs = (props: TabProps) => {
   return (
     <div
       role="tablist"
-      class="tabs tabs-border"
+      class="tabs tabs-border border-b border-base-300"
       aria-label={t('scripts.title')}
     >
       <For each={tabs()}>

@@ -10,6 +10,7 @@ import { getScriptDocs } from '../../api/scripts';
 import { useI18n } from '../../i18n';
 import { withAbort } from '../../resources';
 import { AsyncBoundary, CopyButton } from '../feedback';
+import { Icon } from '../icons';
 
 export const ScriptDocs = (props: { disabled: boolean }) => {
   const { t } = useI18n();
@@ -21,12 +22,13 @@ export const ScriptDocs = (props: { disabled: boolean }) => {
     <>
       <button
         ref={trigger}
-        class="btn btn-outline btn-sm"
+        class="btn btn-ghost btn-sm"
         type="button"
         aria-haspopup="dialog"
         disabled={props.disabled}
         onClick={() => setOpen(true)}
       >
+        <Icon name="book" />
         {t('script.docs')}
       </button>
       <Show when={open()}>

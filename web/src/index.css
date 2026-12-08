@@ -2,8 +2,53 @@
 
 @plugin "daisyui" {
   themes:
-    light --default,
-    dark --prefersdark;
+    winter --default,
+    night --prefersdark;
+}
+
+/*
+ * Tweaks on top of the built-in winter and night themes. Pages sit on
+ * base-200, cards and panels on base-100, and base-300 draws borders, so both
+ * themes keep those three levels clearly apart. Status colours are mid-tone so
+ * soft badges, alerts and error text stay readable on either background.
+ */
+@plugin "daisyui/theme" {
+  name: "winter";
+  default: true;
+  --color-base-200: oklch(97% 0.012 255);
+  --color-base-300: oklch(91.5% 0.018 258);
+  --color-base-content: oklch(30% 0.045 260);
+  --color-primary-content: oklch(98.5% 0.01 257);
+  --color-neutral: oklch(30% 0.045 260);
+  --color-info: oklch(60% 0.15 240);
+  --color-info-content: oklch(98% 0.01 240);
+  --color-success: oklch(58% 0.13 165);
+  --color-success-content: oklch(98% 0.01 165);
+  --color-warning: oklch(66% 0.15 65);
+  --color-warning-content: oklch(20% 0.04 65);
+  --color-error: oklch(57% 0.2 25);
+  --color-error-content: oklch(98% 0.01 25);
+  --radius-box: 0.75rem;
+}
+
+@plugin "daisyui/theme" {
+  name: "night";
+  prefersdark: true;
+  --color-base-100: oklch(22% 0.035 265);
+  --color-base-200: oklch(18% 0.032 265);
+  --color-base-300: oklch(30% 0.035 265);
+  --color-base-content: oklch(88% 0.01 265);
+  --color-neutral: oklch(32% 0.035 262);
+  --radius-box: 0.75rem;
 }
 
 @plugin "@tailwindcss/typography";
+
+/* Focus rings follow the brand colour; error states keep their own colour. */
+:is(.input, .select, .textarea):is(:focus, :focus-within):not(
+  .input-error,
+  .select-error,
+  .textarea-error
+) {
+  --input-color: var(--color-primary);
+}

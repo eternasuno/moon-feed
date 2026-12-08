@@ -27,21 +27,32 @@ const running = makeScript({
 });
 
 const expectCounts = (statsPanel: ReturnType<typeof within>) => {
-  for (const [label, count] of [
-    ['Total scripts', 3],
-    ['Succeeded last run', 2],
-    ['Failed last run', 1],
-    ['Paused scripts', 1],
-    ['Feeds', 2],
-    ['Running now', 1],
+  for (const [label, value, detail] of [
+    ['Total scripts', '3', '2 active · 1 paused'],
+    ['Failed last run', '1', '2 succeeded last run'],
+    ['Feeds', '2', ''],
+    ['Running now', '1', ''],
   ] as const) {
-    expect(statsPanel.getByText(label).parentElement).toHaveTextContent(
-      String(count)
-    );
+    const stat = statsPanel.getByText(label).parentElement;
+    expect(stat?.children[1]).toHaveTextContent(value);
+    expect(stat).toHaveTextContent(`${label}${value}${detail}`);
   }
 };
 
-test('shows run counts and toggles the failed script filter', async () => {
+const expectFailedRow = (row: HTMLElement) => {
+  expect(row).toHaveTextContent('upstream timeout');
+  expect(within(row).getByText('Failed')).toBeVisible();
+  expect(within(row).getByText('Never')).toBeVisible();
+  expect(row.querySelector('time')).toHaveAttribute(
+    'datetime',
+    new Date(now - 5000).toISOString()
+  );
+  expect(
+    within(row).getByRole('link', { name: 'Broken script' })
+  ).toHaveAttribute('href', '/scripts/broken');
+};
+
+test('shows run counts and filters failed and paused scripts', async () => {
   vi.mocked(list).mockResolvedValue([makeScript(), failed, running]);
   vi.mocked(stats).mockResolvedValue({
     scripts: { total: 3, active: 2, paused: 1, succeeded: 2, failed: 1 },
@@ -54,34 +65,32 @@ test('shows run counts and toggles the failed script filter', async () => {
     await screen.findByRole('region', { name: 'Run statistics' })
   );
   expectCounts(statsPanel);
-  const filter = statsPanel.getByRole('checkbox', {
-    name: 'Show failed scripts only',
-  });
   const scripts = within(screen.getByRole('region', { name: 'Scripts' }));
+  const filters = within(
+    scripts.getByRole('group', { name: 'Filter scripts' })
+  );
+  const all = filters.getByRole('button', { name: 'All 3' });
+  const failedFilter = filters.getByRole('button', { name: 'Failed 1' });
+  expect(all).toHaveAttribute('aria-pressed', 'true');
   expect(
     scripts
       .getAllByRole('listitem')
       .map((row) => within(row).getByRole('link').textContent)
   ).toEqual([makeScript().name, failed.name, running.name]);
 
-  await user.click(filter);
+  await user.click(failedFilter);
   flush();
-  expect(filter).toBeChecked();
-  const row = scripts.getByRole('listitem');
-  expect(row).toHaveTextContent('upstream timeout');
-  expect(within(row).getByText('Failed')).toBeVisible();
-  expect(within(row).getByText('Never')).toBeVisible();
-  expect(row.querySelector('time')).toHaveAttribute(
-    'datetime',
-    new Date(now - 5000).toISOString()
-  );
-  expect(
-    within(row).getByRole('link', { name: 'Broken script' })
-  ).toHaveAttribute('href', '/scripts/broken');
+  expect(failedFilter).toHaveAttribute('aria-pressed', 'true');
+  expectFailedRow(scripts.getByRole('listitem'));
 
-  await user.click(filter);
+  await user.click(filters.getByRole('button', { name: 'Paused 1' }));
   flush();
-  expect(filter).not.toBeChecked();
+  expect(
+    within(scripts.getByRole('listitem')).getByRole('link')
+  ).toHaveTextContent(running.name);
+
+  await user.click(all);
+  flush();
   expect(scripts.getAllByRole('listitem')).toHaveLength(3);
 });
 

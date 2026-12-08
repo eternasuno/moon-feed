@@ -1,14 +1,10 @@
-import {
-  createMemo,
-  createSignal,
-  For,
-  type ParentProps,
-  Show,
-} from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { list, stats } from '../api/scripts';
 import type { ScriptSummary, Stats } from '../api/types';
 import { AsyncBoundary, CopyButton, EmptyState } from '../components/feedback';
 import { Icon } from '../components/icons';
+import { PageHeader } from '../components/page-header';
+import { ScriptStatus } from '../components/status-badge';
 import { RelativeTime } from '../components/time';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
@@ -28,11 +24,8 @@ export const HomePage = () => {
   const { t } = useI18n();
 
   return (
-    <section class="@container grid min-w-0 gap-8">
-      <header class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-2xl font-semibold tracking-tight">{t('nav.home')}</h1>
-        <NewScript />
-      </header>
+    <section class="@container grid min-w-0 gap-6">
+      <PageHeader title={t('nav.home')} actions={<NewScript />} />
       <AsyncBoundary>
         <Dashboard />
       </AsyncBoundary>
@@ -40,89 +33,105 @@ export const HomePage = () => {
   );
 };
 
+const filters = ['all', 'failed', 'paused'] as const;
+
+type Filter = (typeof filters)[number];
+
+const matches: Record<Filter, (script: ScriptSummary) => boolean> = {
+  all: () => true,
+  failed: (script) => script.last_run?.status === 'failed',
+  paused: (script) => script.status === 'paused',
+};
+
 const Dashboard = () => {
   const counts = createMemo(() => withAbort(stats), { name: 'home stats' });
   const scripts = createMemo(() => withAbort(list), { name: 'home scripts' });
-  const [failedOnly, setFailedOnly] = createSignal(false, {
-    name: 'failed scripts filter',
+  const [filter, setFilter] = createSignal<Filter>('all', {
+    name: 'script filter',
   });
-  const visible = createMemo(
-    () =>
-      failedOnly()
-        ? scripts().filter((script) => script.last_run?.status === 'failed')
-        : scripts(),
-    { name: 'visible scripts' }
-  );
+  const visible = createMemo(() => scripts().filter(matches[filter()]), {
+    name: 'visible scripts',
+  });
 
   return (
     <>
-      <Overview
-        counts={counts()}
-        failedOnly={failedOnly()}
-        onFilter={setFailedOnly}
+      <Overview counts={counts()} />
+      <ScriptList
+        scripts={visible()}
+        all={scripts()}
+        filter={filter()}
+        onFilter={setFilter}
       />
-      <ScriptList scripts={visible()} failedOnly={failedOnly()} />
     </>
   );
 };
 
-const Stat = (
-  props: ParentProps<{ label: string; value: number | string; class?: string }>
-) => {
+const Stat = (props: {
+  label: string;
+  value: number | string;
+  detail?: string;
+  tone?: 'error';
+  class?: string;
+}) => {
   const { locale } = useI18n();
 
   return (
     <div
-      class={[
-        'stats grid min-w-0 border border-base-300 bg-base-100',
-        props.class,
-      ]}
+      class={['grid min-w-0 content-start gap-1 bg-base-100 p-4', props.class]}
     >
-      <div class="stat min-w-0 gap-1 px-3 py-3 @sm:px-4">
-        <div class="stat-title whitespace-normal text-sm">{props.label}</div>
-        <div class="stat-value wrap-anywhere whitespace-normal text-2xl tabular-nums @lg:text-3xl">
-          {props.value.toLocaleString(locale())}
-        </div>
-        {props.children}
+      <div class="text-sm text-base-content/70">{props.label}</div>
+      <div
+        class={[
+          'text-2xl font-semibold tabular-nums wrap-anywhere',
+          { 'text-error': props.tone === 'error' },
+        ]}
+      >
+        {props.value.toLocaleString(locale())}
       </div>
+      <Show when={props.detail}>
+        <div class="text-xs text-base-content/60">{props.detail}</div>
+      </Show>
     </div>
   );
 };
 
-const Overview = (props: {
-  counts: Stats;
-  failedOnly: boolean;
-  onFilter: (checked: boolean) => void;
-}) => {
+const Overview = (props: { counts: Stats }) => {
   const { t, locale } = useI18n();
+  const format = (value: number) => value.toLocaleString(locale());
+  const scripts = () => props.counts.scripts;
   const tokenUsage = () =>
     t('home.llmUsage', {
-      used: props.counts.llm.tokens_today.toLocaleString(locale()),
+      used: format(props.counts.llm.tokens_today),
       limit: props.counts.llm.daily_limit
-        ? props.counts.llm.daily_limit.toLocaleString(locale())
+        ? format(props.counts.llm.daily_limit)
         : t('home.unlimited'),
     });
 
   return (
     <section
       aria-label={t('home.stats')}
-      class="grid grid-cols-2 gap-3 @2xl:grid-cols-4"
+      class="grid grid-cols-2 gap-px overflow-hidden rounded-box border border-base-300 bg-base-300 @2xl:grid-cols-5"
     >
-      <Stat label={t('home.total')} value={props.counts.scripts.total} />
       <Stat
-        label={t('home.succeeded')}
-        value={props.counts.scripts.succeeded}
+        label={t('home.total')}
+        value={scripts().total}
+        detail={t('home.scriptsDetail', {
+          active: format(scripts().active),
+          paused: format(scripts().paused),
+        })}
       />
-      <FailureStat
-        count={props.counts.scripts.failed}
-        checked={props.failedOnly}
-        onFilter={props.onFilter}
+      <Stat
+        label={t('home.failed')}
+        value={scripts().failed}
+        tone={scripts().failed ? 'error' : undefined}
+        detail={t('home.failedDetail', {
+          succeeded: format(scripts().succeeded),
+        })}
       />
       <Stat label={t('home.running')} value={props.counts.running} />
       <Stat label={t('home.feeds')} value={props.counts.feeds} />
-      <Stat label={t('home.paused')} value={props.counts.scripts.paused} />
       <Stat
-        class="col-span-2"
+        class="col-span-2 @2xl:col-span-1"
         label={t('home.llmTokens')}
         value={tokenUsage()}
       />
@@ -130,44 +139,65 @@ const Overview = (props: {
   );
 };
 
-const FailureStat = (props: {
-  count: number;
-  checked: boolean;
-  onFilter: (checked: boolean) => void;
+const ScriptFilter = (props: {
+  scripts: Array<ScriptSummary>;
+  filter: Filter;
+  onFilter: (filter: Filter) => void;
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const count = (filter: Filter) =>
+    props.scripts.filter(matches[filter]).length.toLocaleString(locale());
 
   return (
-    <Stat
-      label={t('home.failed')}
-      value={props.count}
-      class={props.checked ? 'border-error' : undefined}
-    >
-      <label class="stat-actions flex min-w-0 cursor-pointer items-start gap-2 text-sm whitespace-normal">
-        <input
-          type="checkbox"
-          class="checkbox checkbox-error checkbox-xs mt-0.5 shrink-0"
-          checked={props.checked}
-          onChange={(event) => props.onFilter(event.currentTarget.checked)}
-        />
-        {t('home.failedOnly')}
-      </label>
-    </Stat>
+    <fieldset class="join" aria-label={t('home.filter')}>
+      <For each={filters}>
+        {(filter) => (
+          <button
+            type="button"
+            class={[
+              'btn join-item btn-sm',
+              props.filter === filter ? 'btn-primary btn-soft' : 'btn-ghost',
+            ]}
+            aria-pressed={props.filter === filter ? 'true' : 'false'}
+            onClick={() => props.onFilter(filter)}
+          >
+            {t(`home.filter.${filter}`)}
+            <span class="tabular-nums opacity-70">{count(filter)}</span>
+          </button>
+        )}
+      </For>
+    </fieldset>
   );
 };
 
 const ScriptList = (props: {
   scripts: Array<ScriptSummary>;
-  failedOnly: boolean;
+  all: Array<ScriptSummary>;
+  filter: Filter;
+  onFilter: (filter: Filter) => void;
 }) => {
   const { t } = useI18n();
 
   return (
     <section class="grid min-w-0 gap-3" aria-label={t('scripts.title')}>
-      <h2 class="text-lg font-semibold">{t('scripts.title')}</h2>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold">{t('scripts.title')}</h2>
+        <Show when={props.all.length}>
+          <ScriptFilter
+            scripts={props.all}
+            filter={props.filter}
+            onFilter={props.onFilter}
+          />
+        </Show>
+      </div>
       <Show
         when={props.scripts.length}
-        fallback={<EmptyScripts failedOnly={props.failedOnly} />}
+        fallback={
+          <EmptyScripts
+            filter={props.filter}
+            onReset={() => props.onFilter('all')}
+          />
+        }
       >
         <ul class="grid min-w-0 gap-2">
           <For each={props.scripts} keyed={(script) => script.id}>
@@ -179,15 +209,32 @@ const ScriptList = (props: {
   );
 };
 
-const EmptyScripts = (props: { failedOnly: boolean }) => {
+const emptyMessages = {
+  all: 'scripts.empty',
+  failed: 'scripts.noFailures',
+  paused: 'scripts.noPaused',
+} as const;
+
+const EmptyScripts = (props: { filter: Filter; onReset: () => void }) => {
   const { t } = useI18n();
 
   return (
-    <div class="grid justify-items-center rounded-box border border-base-300 bg-base-100 pb-6">
-      <EmptyState
-        title={t(props.failedOnly ? 'scripts.noFailures' : 'scripts.empty')}
-      />
-      <NewScript />
+    <div class="grid justify-items-center rounded-box border border-dashed border-base-300 bg-base-100 pb-6">
+      <EmptyState title={t(emptyMessages[props.filter])} />
+      <Show
+        when={props.filter === 'all'}
+        fallback={
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            onClick={() => props.onReset()}
+          >
+            {t('home.filter.showAll')}
+          </button>
+        }
+      >
+        <NewScript />
+      </Show>
     </div>
   );
 };
@@ -196,20 +243,21 @@ const ScriptRow = (props: { script: ScriptSummary }) => {
   const { t } = useI18n();
 
   return (
-    <li class="min-w-0 rounded-box border border-base-300 bg-base-100 px-4 py-3">
+    <li class="relative min-w-0 rounded-box border border-base-300 bg-base-100 px-4 py-3 transition-colors hover:border-primary/40 hover:bg-primary/5">
       <div class="flex items-start justify-between gap-3">
-        <div class="grid min-w-0 gap-2 @2xl:flex @2xl:flex-wrap @2xl:items-center @2xl:gap-x-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <a
-            class="link link-hover wrap-anywhere font-semibold"
+            class="font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-box focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-primary"
             href={`/scripts/${encodeURIComponent(props.script.id)}`}
           >
             {props.script.name}
           </a>
-          <RunBadges script={props.script} />
+          <ScriptStatus script={props.script} />
         </div>
         <Show when={props.script.output_url}>
           {(url) => (
             <CopyButton
+              class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
               text={url()}
               label={t('scripts.copyUrl', { name: props.script.name })}
             />
@@ -221,35 +269,6 @@ const ScriptRow = (props: { script: ScriptSummary }) => {
   );
 };
 
-const runBadge = {
-  running: 'badge-info',
-  succeeded: 'badge-success',
-  failed: 'badge-error',
-  never: 'badge-ghost',
-} as const;
-
-const RunBadges = (props: { script: ScriptSummary }) => {
-  const { t } = useI18n();
-  const status = () => {
-    if (props.script.state === 'running') return 'running';
-
-    return props.script.last_run?.status ?? 'never';
-  };
-
-  return (
-    <div class="flex flex-wrap gap-2">
-      <span class={['badge badge-sm badge-soft', runBadge[status()]]}>
-        {t(`scripts.status.${status()}`)}
-      </span>
-      <Show when={props.script.status === 'paused'}>
-        <span class="badge badge-sm badge-outline">
-          {t('scripts.status.paused')}
-        </span>
-      </Show>
-    </div>
-  );
-};
-
 const RunDetails = (props: { script: ScriptSummary }) => {
   const { t } = useI18n();
   const lastRun = () =>
@@ -258,27 +277,34 @@ const RunDetails = (props: { script: ScriptSummary }) => {
       : (props.script.last_run?.started_at ?? null);
 
   return (
-    <dl class="mt-3 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
-      <div class="flex flex-wrap gap-x-2">
-        <dt class="text-base-content/70">{t('scripts.lastRun')}</dt>
-        <dd>
-          <RelativeTime value={lastRun()} />
-        </dd>
-      </div>
-      <div class="flex flex-wrap gap-x-2">
-        <dt class="text-base-content/70">{t('scripts.lastSuccess')}</dt>
-        <dd>
-          <RelativeTime value={props.script.last_success_at} />
-        </dd>
-      </div>
-      <Show when={props.script.last_run?.error}>
-        {(error) => (
-          <div class="w-full wrap-anywhere text-error">
-            <dt class="inline font-medium">{t('scripts.lastError')}</dt>{' '}
-            <dd class="inline">{error()}</dd>
-          </div>
-        )}
-      </Show>
-    </dl>
+    <Show
+      when={lastRun() !== null}
+      fallback={
+        <p class="mt-2 text-sm text-base-content/60">{t('scripts.neverRun')}</p>
+      }
+    >
+      <dl class="mt-2 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
+        <div class="flex flex-wrap gap-x-2">
+          <dt class="text-base-content/60">{t('scripts.lastRun')}</dt>
+          <dd>
+            <RelativeTime value={lastRun()} />
+          </dd>
+        </div>
+        <div class="flex flex-wrap gap-x-2">
+          <dt class="text-base-content/60">{t('scripts.lastSuccess')}</dt>
+          <dd>
+            <RelativeTime value={props.script.last_success_at} />
+          </dd>
+        </div>
+        <Show when={props.script.last_run?.error}>
+          {(error) => (
+            <div class="w-full wrap-anywhere text-error">
+              <dt class="inline font-medium">{t('scripts.lastError')}</dt>{' '}
+              <dd class="inline">{error()}</dd>
+            </div>
+          )}
+        </Show>
+      </dl>
+    </Show>
   );
 };

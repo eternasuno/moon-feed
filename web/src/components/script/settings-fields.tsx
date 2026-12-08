@@ -56,11 +56,11 @@ export const LimitField = (props: LimitProps) => {
     t('fields.globalValue', { value: props.global, unit: props.unit });
 
   return (
-    <fieldset class="grid content-start gap-3 rounded-box border border-base-300 p-4">
-      <legend id={`${id}-label`} class="px-1 text-sm font-semibold">
+    <fieldset class="grid min-w-0 content-start gap-2">
+      <legend id={`${id}-label`} class="mb-2 text-sm font-medium">
         {props.label}
       </legend>
-      <label class="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <label class="flex w-fit cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <input
           type="checkbox"
           role="switch"
@@ -74,7 +74,7 @@ export const LimitField = (props: LimitProps) => {
           onChange={(event) => setInherits(event.currentTarget.checked)}
         />
         <span id={`${id}-global`}>{t('fields.useGlobalDefault')}</span>
-        <span id={`${id}-value`} class="text-xs text-base-content/70">
+        <span id={`${id}-value`} class="text-base-content/60">
           {globalValue()}
         </span>
       </label>
@@ -90,36 +90,42 @@ const LimitInput = (props: LimitProps & { id: string; inherits: boolean }) => {
     `${props.min.toLocaleString(locale())}–${props.max.toLocaleString(locale())} ${props.unit}`;
 
   return (
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <input
-        type="number"
-        class="input input-sm w-36 max-w-full"
-        value={props.global}
-        disabled
-        hidden={!props.inherits}
-        aria-labelledby={`${props.id}-label`}
-        aria-describedby={`${props.id}-range`}
-      />
-      <input
-        name={props.name}
-        type="number"
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div class="input w-40 max-w-full" hidden={!props.inherits}>
+        <input
+          type="number"
+          value={props.global}
+          disabled
+          aria-labelledby={`${props.id}-label`}
+          aria-describedby={`${props.id}-range`}
+        />
+        <span class="text-sm text-base-content/60">{props.unit}</span>
+      </div>
+      <div
         class={[
-          'input input-sm w-36 max-w-full',
+          'input w-40 max-w-full has-[:user-invalid]:input-error',
           { 'input-error': Boolean(props.error) },
         ]}
-        defaultValue={props.value ?? props.global}
-        min={props.min}
-        max={props.max}
-        disabled={props.inherits}
         hidden={props.inherits}
-        required
-        aria-labelledby={`${props.id}-label`}
-        aria-invalid={props.error ? 'true' : undefined}
-        aria-describedby={`${props.id}-range${props.error ? ` ${props.id}-error` : ''}`}
-      />
+      >
+        <input
+          name={props.name}
+          type="number"
+          inputmode="numeric"
+          defaultValue={props.value ?? props.global}
+          min={props.min}
+          max={props.max}
+          disabled={props.inherits}
+          required
+          aria-labelledby={`${props.id}-label`}
+          aria-invalid={props.error ? 'true' : undefined}
+          aria-describedby={`${props.id}-range${props.error ? ` ${props.id}-error` : ''}`}
+        />
+        <span class="text-sm text-base-content/60">{props.unit}</span>
+      </div>
       <span
         id={`${props.id}-range`}
-        class="wrap-anywhere text-xs leading-snug text-base-content/70 tabular-nums"
+        class="text-xs text-base-content/60 tabular-nums wrap-anywhere"
       >
         {range()}
       </span>

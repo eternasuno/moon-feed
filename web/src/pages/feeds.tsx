@@ -10,6 +10,8 @@ import { list, remove } from '../api/feeds';
 import type { Feed } from '../api/types';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
+import { Icon } from '../components/icons';
+import { PageHeader } from '../components/page-header';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings, withAbort } from '../resources';
@@ -20,21 +22,33 @@ type FeedAction =
   | { kind: 'edit'; feed: Feed }
   | { kind: 'delete'; feed: Feed };
 
-export const FeedsPage = () => {
+export const FeedsPage = () => (
+  <section class="@container grid min-w-0 gap-6">
+    <FeedCatalog />
+  </section>
+);
+
+const AddFeed = (props: {
+  ref: (element: HTMLButtonElement) => void;
+  onClick: (trigger: HTMLButtonElement) => void;
+}) => {
   const { t } = useI18n();
 
   return (
-    <section class="@container grid min-w-0 gap-5">
-      <h1 class="text-2xl font-semibold tracking-tight">{t('nav.feeds')}</h1>
-      <AsyncBoundary>
-        <FeedCatalog />
-      </AsyncBoundary>
-    </section>
+    <button
+      ref={props.ref}
+      type="button"
+      aria-haspopup="dialog"
+      class="btn btn-primary"
+      onClick={(event) => props.onClick(event.currentTarget)}
+    >
+      <Icon name="plus" />
+      {t('feeds.add')}
+    </button>
   );
 };
 
-const FeedCatalog = () => {
-  const { t } = useI18n();
+const useFeedCatalog = () => {
   const [active, setActive] = createSignal<FeedAction | null>(null, {
     name: 'feed dialog',
   });
@@ -47,7 +61,6 @@ const FeedCatalog = () => {
     },
     { name: 'feed list' }
   );
-  const settings = useSettings();
   let addButton: HTMLButtonElement | undefined;
   const open = (action: FeedAction, trigger: HTMLButtonElement) => {
     trigger.focus();
@@ -61,36 +74,46 @@ const FeedCatalog = () => {
       if (document.activeElement === document.body) addButton?.focus();
     });
   };
+  const setAddButton = (element: HTMLButtonElement) => {
+    addButton = element;
+  };
+
+  return { active, feeds, open, close, reload, setAddButton };
+};
+
+const FeedCatalog = () => {
+  const { t } = useI18n();
+  const { active, feeds, open, close, reload, setAddButton } = useFeedCatalog();
+  const settings = useSettings();
 
   return (
     <>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-lg font-semibold">{t('feeds.list')}</h2>
-        <button
-          ref={addButton}
-          type="button"
-          aria-haspopup="dialog"
-          class="btn btn-primary"
-          onClick={(event) => open({ kind: 'add' }, event.currentTarget)}
-        >
-          {t('feeds.add')}
-        </button>
-      </div>
-      <FeedList
-        feeds={feeds()}
-        defaultMaxItems={settings().default_max_items}
-        onAction={open}
-      />
-      <Show when={active()} keyed>
-        {(action) => (
-          <FeedDialog
-            action={action}
-            defaultMaxItems={settings().default_max_items}
-            onClose={close}
-            onChanged={reload}
+      <PageHeader
+        title={t('nav.feeds')}
+        actions={
+          <AddFeed
+            ref={setAddButton}
+            onClick={(trigger) => open({ kind: 'add' }, trigger)}
           />
-        )}
-      </Show>
+        }
+      />
+      <AsyncBoundary>
+        <FeedList
+          feeds={feeds()}
+          defaultMaxItems={settings().default_max_items}
+          onAction={open}
+        />
+        <Show when={active()} keyed>
+          {(action) => (
+            <FeedDialog
+              action={action}
+              defaultMaxItems={settings().default_max_items}
+              onClose={close}
+              onChanged={reload}
+            />
+          )}
+        </Show>
+      </AsyncBoundary>
     </>
   );
 };
@@ -106,12 +129,12 @@ const FeedList = (props: {
     <Show
       when={props.feeds.length}
       fallback={
-        <div class="rounded-box border border-base-300 bg-base-100">
+        <div class="rounded-box border border-dashed border-base-300 bg-base-100">
           <EmptyState title={t('feeds.empty')} />
         </div>
       }
     >
-      <ul class="grid min-w-0 gap-3" aria-label={t('feeds.list')}>
+      <ul class="grid min-w-0 gap-2" aria-label={t('feeds.list')}>
         <For each={props.feeds} keyed={(feed) => feed.id}>
           {(feed) => (
             <FeedRow
@@ -136,21 +159,25 @@ const FeedRow = (props: {
     (props.feed.max_items ?? props.defaultMaxItems).toLocaleString(locale());
 
   return (
-    <li class="grid min-w-0 gap-4 rounded-box border border-base-300 bg-base-100 p-4 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-start">
+    <li class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 px-4 py-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-start">
       <div class="grid min-w-0 gap-1">
-        <h3 class="wrap-anywhere font-semibold">{props.feed.name}</h3>
-        <p class="wrap-anywhere text-sm text-base-content/70">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 class="wrap-anywhere font-semibold">{props.feed.name}</h3>
+          <span class="badge badge-ghost badge-sm tabular-nums">
+            {props.feed.max_items === null
+              ? t('fields.globalValue', {
+                  value: count(),
+                  unit: t('settings.unit.items'),
+                })
+              : t('feeds.itemCount', { count: count() })}
+          </span>
+        </div>
+        <p class="font-mono text-xs wrap-anywhere text-base-content/60">
           {props.feed.url}
         </p>
-        <p class="mt-2 text-sm">
-          {props.feed.max_items === null
-            ? t('fields.globalValue', {
-                value: count(),
-                unit: t('settings.unit.items'),
-              })
-            : t('feeds.itemCount', { count: count() })}
-        </p>
-        <UsedBy scripts={props.feed.used_by} />
+        <div class="mt-1">
+          <UsedBy scripts={props.feed.used_by} />
+        </div>
       </div>
       <FeedActions feed={props.feed} onAction={props.onAction} />
     </li>
@@ -163,10 +190,10 @@ const FeedActions = (
   const { t } = useI18n();
 
   return (
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="-my-1 flex flex-wrap items-center gap-1">
       <button
         type="button"
-        class="btn btn-sm"
+        class="btn btn-ghost btn-sm"
         aria-haspopup="dialog"
         aria-label={t('feeds.editNamed', { name: props.feed.name })}
         onClick={(event) =>
@@ -180,7 +207,7 @@ const FeedActions = (
       </button>
       <button
         type="button"
-        class="btn btn-error btn-soft btn-sm"
+        class="btn btn-ghost btn-sm hover:bg-error/10 hover:text-error"
         aria-haspopup="dialog"
         aria-label={t('feeds.deleteNamed', { name: props.feed.name })}
         onClick={(event) =>
@@ -202,10 +229,10 @@ const UsedBy = (props: { scripts: Feed['used_by']; plainText?: boolean }) => {
   return (
     <Show
       when={props.scripts.length}
-      fallback={<p class="text-sm text-base-content/70">{t('feeds.unused')}</p>}
+      fallback={<p class="text-sm text-base-content/60">{t('feeds.unused')}</p>}
     >
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-        <span class="text-base-content/70">{t('feeds.usedBy')}</span>
+        <span class="text-base-content/60">{t('feeds.usedBy')}</span>
         <ul
           class="flex min-w-0 flex-wrap gap-x-3 gap-y-1"
           aria-label={t('feeds.usedBy')}
@@ -218,7 +245,7 @@ const UsedBy = (props: { scripts: Feed['used_by']; plainText?: boolean }) => {
                   fallback={<span class="wrap-anywhere">{script.name}</span>}
                 >
                   <a
-                    class="link link-primary wrap-anywhere"
+                    class="link link-hover link-primary wrap-anywhere"
                     href={`/scripts/${encodeURIComponent(script.id)}`}
                   >
                     {script.name}

@@ -47,7 +47,7 @@ export const Icon = (props: { name: IconName; class?: string }) => (
 export const Logo = (props: { class?: string }) => (
   <span
     class={[
-      'grid shrink-0 place-items-center rounded-xl bg-neutral text-neutral-content',
+      'grid shrink-0 place-items-center rounded-xl bg-primary text-primary-content',
       props.class ?? 'size-9',
     ]}
   >
