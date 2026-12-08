@@ -24,11 +24,6 @@ type Store struct {
 	Clock clock.Clock
 }
 
-// Lookup returns the stored JSON and whether the key exists.
-func (s *Store) Lookup(ctx context.Context, scriptID, key string) ([]byte, bool, error) {
-	return s.LookupWithinLimit(ctx, scriptID, key, math.MaxInt64)
-}
-
 // ErrEntryTooLarge reports a cache hit whose value exceeds the lookup budget.
 var ErrEntryTooLarge = errors.New("cache entry exceeds lookup budget")
 

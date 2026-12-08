@@ -8,7 +8,6 @@ type PageHeaderProps = {
   back?: { href: string; label: string };
   /** Badges or other short status shown beside the title. */
   meta?: JSX.Element;
-  description?: string;
   /** Page-level actions; at most one of them is a primary button. */
   actions?: JSX.Element;
 };
@@ -38,8 +37,5 @@ export const PageHeader = (props: PageHeaderProps) => (
         <div class="flex flex-wrap items-center gap-2">{props.actions}</div>
       </Show>
     </div>
-    <Show when={props.description}>
-      <p class="text-sm text-base-content/70">{props.description}</p>
-    </Show>
   </header>
 );

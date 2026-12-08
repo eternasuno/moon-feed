@@ -1,8 +1,9 @@
 import { useNavigate } from '@solidjs/router';
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal } from 'solid-js';
 import { remove } from '../../api/scripts';
 import type { ScriptDetail } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { usePageSignal } from '../../resources';
 import { Card } from '../card';
 import { ConfirmDialog } from '../confirm-dialog';
 import { useToast } from '../toast';
@@ -22,7 +23,6 @@ export const DeleteScript = (props: DeleteProps) => {
 
   return (
     <Card
-      tone="danger"
       title={t('script.danger')}
       description={t('script.dangerHint')}
       actions={
@@ -64,9 +64,7 @@ const useDeleteScript = (props: DeleteProps) => {
   const [error, setError] = createSignal<unknown>(null, {
     name: 'script deletion error',
   });
-  const controller = new AbortController();
-  const { signal } = controller;
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   const confirm = async () => {
     if (pending()) return;
 

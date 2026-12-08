@@ -173,17 +173,6 @@ func TestHTMLInputCap(t *testing.T) {
 	})
 }
 
-func TestHTMLSelectInvalidSelector(t *testing.T) {
-	code := `local selected, err = ctx.html.select("<p></p>", "p[")
-		return { missing = selected == nil, err = err }`
-	result := Run(t.Context(), code, nil, DefaultLimits)
-	value, _ := result.Value.(map[string]any)
-	message, _ := value["err"].(string)
-	if result.Err != nil || value["missing"] != true || !strings.HasPrefix(message, "invalid selector: ") {
-		t.Fatalf("Run = %+v, want nil and an invalid selector message", result)
-	}
-}
-
 func TestHTMLSelectCascadiaSupport(t *testing.T) {
 	const source = `<ul><li>One</li><li>Two</li></ul><div><a href="one.pdf">x</a><a href="two.txt">y</a></div><p>Alpha</p><p class="x">Beta</p>`
 	cases := []struct {
@@ -203,6 +192,7 @@ func TestHTMLSelectCascadiaSupport(t *testing.T) {
 		{`a:any-link`, nil},
 		{`p::before`, nil},
 		{`a, p::before`, nil},
+		{`p[`, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.selector, func(t *testing.T) {

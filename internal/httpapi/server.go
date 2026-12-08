@@ -77,7 +77,7 @@ func New(d Deps) http.Handler {
 
 	s := &Server{Deps: d, limiter: newLoginLimiter(d.Clock)}
 
-	return s.securityHeaders(s.routes())
+	return securityHeaders(s.routes())
 }
 
 func (s *Server) routes() *http.ServeMux {
@@ -105,12 +105,12 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("POST /api/trial", s.requireSession(s.checkCSRF(http.HandlerFunc(s.handleTrial))))
 	api("GET /api/settings", s.handleGetSettings)
 	api("PUT /api/settings", s.handleSaveSettings)
-	api("GET /api/script-docs", s.handleScriptDocs)
+	api("GET /api/script-docs", handleScriptDocs)
 	api("/api", s.handleAPINotFound)
 	api("/api/", s.handleAPINotFound)
 
 	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS)))
-	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(s.handleHealth)))
+	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(handleHealth)))
 	spa := http.NewServeMux()
 	spa.Handle("GET /", withTimeout(http.HandlerFunc(s.handleStatic)))
 	mux.Handle("/", spa)

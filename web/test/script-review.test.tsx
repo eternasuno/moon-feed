@@ -1,4 +1,3 @@
-import { EditorView } from '@codemirror/view';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import { flush } from 'solid-js';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -6,6 +5,7 @@ import { ApiError } from '../src/api/client';
 import { list } from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
 import type { TrialResult } from '../src/api/types';
+import { findEditor, replaceCode } from './editor';
 import { deferred, makeFeed, makeScriptDetail } from './fixtures';
 import { renderApp } from './render';
 
@@ -23,21 +23,6 @@ beforeEach(() => {
   vi.mocked(scripts.get).mockResolvedValue(detail);
   vi.mocked(list).mockResolvedValue([makeFeed()]);
 });
-
-const findEditor = async () => {
-  const content = await screen.findByLabelText('Lua script');
-  const view = EditorView.findFromDOM(content);
-  if (!view) throw new Error('Could not find the Lua CodeMirror editor');
-
-  return view;
-};
-
-const replaceCode = (editor: EditorView, code: string) => {
-  editor.dispatch({
-    changes: { from: 0, to: editor.state.doc.length, insert: code },
-  });
-  flush();
-};
 
 test('ignores a submit from a form inside the editor', async () => {
   renderApp(route);
@@ -73,6 +58,7 @@ test('keeps a local draft on resume and clears it when it matches the newly save
   const { user } = renderApp(route);
   const editor = await findEditor();
   replaceCode(editor, localCode);
+  flush();
   await user.click(screen.getByRole('button', { name: 'Resume script' }));
   await screen.findByRole('button', { name: 'Pause script' });
   fireEvent(window, new Event('pagehide'));
@@ -80,6 +66,7 @@ test('keeps a local draft on resume and clears it when it matches the newly save
   expect(localStorage.getItem(draftKey)).toBe(localCode);
 
   replaceCode(editor, remoteCode);
+  flush();
   fireEvent(window, new Event('pagehide'));
   expect(localStorage.getItem(draftKey)).toBeNull();
   expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
@@ -112,6 +99,7 @@ test('keeps a stale trial feed error on the trial result', async () => {
 test('shows the unsaved draft notice on Settings and History', async () => {
   const { user } = renderApp(route);
   replaceCode(await findEditor(), localCode);
+  flush();
   for (const name of ['Settings', 'Run history']) {
     await user.click(screen.getByRole('tab', { name }));
     expect(screen.getByText('Unsaved draft')).toBeVisible();

@@ -17,7 +17,7 @@ export type FeedInput = {
 
 export type FeedPatch = Partial<FeedInput>;
 
-export type ScriptStatus = 'active' | 'paused';
+type ScriptStatus = 'active' | 'paused';
 
 type ScriptLimits = {
   interval_min: number | null;

@@ -17,17 +17,9 @@ type childHost struct {
 	conn        childConn
 	clock       clock.Clock
 	feedFetcher FeedFetcher
-	pageFetcher PageFetcher
-	feeds       []model.Feed
-	memory      uint64
-}
-
-func (h *childHost) Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
-	return h.pageFetcher.Fetch(ctx, req)
-}
-
-func (h *childHost) Unblock(ctx context.Context, req model.UnblockRequest) (string, error) {
-	return h.pageFetcher.Unblock(ctx, req)
+	PageFetcher
+	feeds  []model.Feed
+	memory uint64
 }
 
 func (h *childHost) Now() int64 {

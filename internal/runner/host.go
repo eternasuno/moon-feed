@@ -9,7 +9,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/cache"
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/settings"
-	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
 type scriptHost struct {
@@ -21,8 +20,6 @@ type scriptHost struct {
 	logs    []string
 	dbErr   error
 }
-
-var _ worker.ParentHost = (*scriptHost)(nil)
 
 // LLM enforces the daily quota and records every dispatched call.
 func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {

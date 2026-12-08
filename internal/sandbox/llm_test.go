@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/eternasuno/moon-feed/internal/model"
@@ -79,7 +80,7 @@ func TestLLMReturnsOrdinaryFailures(t *testing.T) {
 			result := sandbox.Run(t.Context(), code, replying(tc.reply, tc.err, nil), sandbox.DefaultLimits)
 			value, _ := result.Value.(map[string]any)
 			message, _ := value["err"].(string)
-			if result.Err != nil || value["missing"] != true || len(message) < len(tc.want) || message[:len(tc.want)] != tc.want {
+			if result.Err != nil || value["missing"] != true || !strings.HasPrefix(message, tc.want) {
 				t.Fatalf("Run = %+v, want err starting with %q", result, tc.want)
 			}
 		})

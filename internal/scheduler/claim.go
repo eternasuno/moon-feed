@@ -39,7 +39,7 @@ func (s *Scheduler) claim(ctx context.Context, id string) (*runner.Claim, error)
 		now := s.Clock.Now().UnixMilli()
 		claim := runner.Claim{ScriptID: id, RunID: s.Runner.NewID(), StartedAt: now}
 		err := tx.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', run_id = ?, started_at = ?, next_run_at = NULL
-			WHERE script_id = ? AND state = 'idle' AND next_run_at IS NOT NULL AND next_run_at <= ?
+			WHERE script_id = ? AND state = 'idle' AND next_run_at <= ?
 			AND EXISTS (SELECT 1 FROM scripts WHERE id = jobs.script_id AND status = 'active')
 			RETURNING run_id`, claim.RunID, now, id, now).Scan(&claim.RunID)
 		if errors.Is(err, sql.ErrNoRows) {

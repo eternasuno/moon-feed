@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +139,7 @@ func seedCache(t *testing.T, r *runner.Runner, id, key string) {
 
 func assertCache(t *testing.T, r *runner.Runner, id, key, want string) {
 	t.Helper()
-	data, found, err := r.Cache.Lookup(t.Context(), id, key)
+	data, found, err := r.Cache.LookupWithinLimit(t.Context(), id, key, math.MaxInt64)
 	if err != nil || found != (want != "") || string(data) != want {
 		t.Fatalf("cache %s = %q, found=%v, err=%v, want %q", key, data, found, err, want)
 	}

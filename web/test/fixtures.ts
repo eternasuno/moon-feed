@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import * as scripts from '../src/api/scripts';
 import type {
   Feed,
   RunSummary,
@@ -121,4 +123,19 @@ export const deferred = <T>() => {
   });
 
   return { promise, resolve, reject };
+};
+
+export const stubFetch = () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+
+  return fetchMock;
+};
+
+export const mockScriptDetail = (detail: ScriptDetail) => {
+  vi.mocked(scripts.get).mockResolvedValue(detail);
+  vi.mocked(scripts.update).mockImplementation(async (_id, patch) => ({
+    ...detail,
+    ...patch,
+  }));
 };

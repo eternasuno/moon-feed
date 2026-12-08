@@ -1,9 +1,7 @@
 export const zh = {
   'app.name': 'Moonfeed',
-  'app.tagline': 'RSS 后处理工作台',
   'app.loading': '正在加载…',
   'app.retry': '重试',
-  'app.loadFailed': '加载失败',
   'app.notifications': '通知',
   'app.dismiss': '关闭',
   'fields.inherits': '跟随全局 · {value} {unit}',
@@ -49,10 +47,8 @@ export const zh = {
 
 export const en = {
   'app.name': 'Moonfeed',
-  'app.tagline': 'RSS post-processing workbench',
   'app.loading': 'Loading…',
   'app.retry': 'Retry',
-  'app.loadFailed': 'Could not load',
   'app.notifications': 'Notifications',
   'app.dismiss': 'Dismiss',
   'fields.inherits': 'Global default · {value} {unit}',

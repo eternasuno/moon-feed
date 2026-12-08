@@ -96,14 +96,13 @@ const Stat = (props: {
 };
 
 const Overview = (props: { counts: Stats }) => {
-  const { t, locale } = useI18n();
-  const format = (value: number) => value.toLocaleString(locale());
+  const { t } = useI18n();
   const scripts = () => props.counts.scripts;
   const tokenUsage = () =>
     t('home.llmUsage', {
-      used: format(props.counts.llm.tokens_today),
+      used: props.counts.llm.tokens_today,
       limit: props.counts.llm.daily_limit
-        ? format(props.counts.llm.daily_limit)
+        ? props.counts.llm.daily_limit
         : t('home.unlimited'),
     });
 
@@ -116,8 +115,8 @@ const Overview = (props: { counts: Stats }) => {
         label={t('home.total')}
         value={scripts().total}
         detail={t('home.scriptsDetail', {
-          active: format(scripts().active),
-          paused: format(scripts().paused),
+          active: scripts().active,
+          paused: scripts().paused,
         })}
       />
       <Stat
@@ -125,7 +124,7 @@ const Overview = (props: { counts: Stats }) => {
         value={scripts().failed}
         tone={scripts().failed ? 'error' : undefined}
         detail={t('home.failedDetail', {
-          succeeded: format(scripts().succeeded),
+          succeeded: scripts().succeeded,
         })}
       />
       <Stat label={t('home.running')} value={props.counts.running} />
@@ -254,15 +253,11 @@ const ScriptRow = (props: { script: ScriptSummary }) => {
           </a>
           <ScriptStatus script={props.script} />
         </div>
-        <Show when={props.script.output_url}>
-          {(url) => (
-            <CopyButton
-              class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
-              text={url()}
-              label={t('scripts.copyUrl', { name: props.script.name })}
-            />
-          )}
-        </Show>
+        <CopyButton
+          class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
+          text={props.script.output_url}
+          label={t('scripts.copyUrl', { name: props.script.name })}
+        />
       </div>
       <RunDetails script={props.script} />
     </li>

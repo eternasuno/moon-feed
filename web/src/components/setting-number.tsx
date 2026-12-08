@@ -11,18 +11,17 @@ type NumericSetting = {
 export const SettingNumber = (
   props: SectionProps & {
     name: NumericSetting;
-    unit: 'minutes' | 'seconds' | 'items' | 'mib' | 'workers' | 'tokens';
+    unit: 'minutes' | 'seconds' | 'items' | 'mib' | 'workers';
     min: number;
-    max?: number;
-    hint?: string;
+    max: number;
   }
 ) => {
   const { t, locale } = useI18n();
   const range = () => {
     const min = props.min.toLocaleString(locale());
-    const max = props.max?.toLocaleString(locale());
+    const max = props.max.toLocaleString(locale());
 
-    return max === undefined ? `≥ ${min}` : `${min}–${max}`;
+    return `${min}–${max}`;
   };
 
   return (
@@ -31,7 +30,6 @@ export const SettingNumber = (
       label={t(`settings.${props.name}`)}
       unit={t(`settings.unit.${props.unit}`)}
       range={range()}
-      hint={props.hint}
       value={props.settings[props.name]}
       min={props.min}
       max={props.max}

@@ -25,9 +25,7 @@ func (run *execution) luaFeeds(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		value[i] = feedValue(feed)
 	}
 
-	chargeLuaValue(t, value)
-
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(value)), nil
+	return pushValue(t, c, value)
 }
 
 func feedValue(feed model.FeedData) map[string]any {
@@ -57,6 +55,12 @@ func optionalText(fields map[string]any, key string, value *string) {
 	if value != nil {
 		fields[key] = *value
 	}
+}
+
+func pushValue(t *lua.Thread, c *lua.GoCont, value any) (lua.Cont, error) {
+	chargeLuaValue(t, value)
+
+	return c.PushingNext1(t.Runtime, luavalue.ToLua(value)), nil
 }
 
 // ToLua uses unmetered, preallocated tables. Charge their headers, backing

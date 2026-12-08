@@ -16,6 +16,10 @@ type scriptDetail struct {
 	OutputURL string `json:"output_url"`
 }
 
+func (s *Server) toScriptDetail(script catalog.ScriptDetail) scriptDetail {
+	return scriptDetail{ScriptDetail: script, OutputURL: s.outputURL(script.ID)}
+}
+
 func (s *Server) outputURL(id string) string {
 	return s.Config.AppURL.String() + "/rss/" + id + ".xml"
 }
@@ -44,12 +48,12 @@ func (s *Server) handleGetScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, scriptDetail{ScriptDetail: script, OutputURL: s.outputURL(script.ID)})
+	writeJSON(w, http.StatusOK, s.toScriptDetail(script))
 }
 
 func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request) {
 	var input catalog.ScriptInput
-	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeError(w, r, err)
 
 		return
@@ -62,12 +66,12 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, scriptDetail{ScriptDetail: script, OutputURL: s.outputURL(script.ID)})
+	writeJSON(w, http.StatusCreated, s.toScriptDetail(script))
 }
 
 func (s *Server) handleUpdateScript(w http.ResponseWriter, r *http.Request) {
 	var input catalog.ScriptPatch
-	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeError(w, r, err)
 
 		return
@@ -80,7 +84,7 @@ func (s *Server) handleUpdateScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, scriptDetail{ScriptDetail: script, OutputURL: s.outputURL(script.ID)})
+	writeJSON(w, http.StatusOK, s.toScriptDetail(script))
 }
 
 func (s *Server) handleDeleteScript(w http.ResponseWriter, r *http.Request) {

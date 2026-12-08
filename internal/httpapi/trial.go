@@ -43,7 +43,7 @@ type trialItem struct {
 
 func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
 	var input trialRequest
-	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeTrialError(w, r, err)
 
 		return
@@ -65,9 +65,7 @@ func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
 func (s *Server) writeTrialError(w http.ResponseWriter, r *http.Request, err error) {
 	var appErr *apperr.Error
 	if errors.As(err, &appErr) && appErr.Code == apperr.CodeValidation {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{
-			Code: appErr.Code, Message: appErr.Message, Field: appErr.Field,
-		}})
+		writeAPIError(w, http.StatusBadRequest, appErr)
 
 		return
 	}

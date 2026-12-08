@@ -84,23 +84,21 @@ const OutputDetails = (props: { script: ScriptDetail }) => {
 
   return (
     <>
-      <Show when={props.script.output_url}>
-        {(url) => (
-          <div class="flex min-w-0 items-center gap-3 rounded-box border border-base-300 bg-base-100 py-2 ps-4 pe-2">
-            <div class="grid min-w-0 grow gap-0.5">
-              <span class="text-xs text-base-content/60">
-                {t('script.outputUrl')}
-              </span>
-              <span class="font-mono text-sm wrap-anywhere">{url()}</span>
-            </div>
-            <CopyButton
-              class="btn btn-ghost btn-sm btn-square"
-              text={url()}
-              label={t('scripts.copyUrl', { name: props.script.name })}
-            />
-          </div>
-        )}
-      </Show>
+      <div class="flex min-w-0 items-center gap-3 rounded-box border border-base-300 bg-base-100 py-2 ps-4 pe-2">
+        <div class="grid min-w-0 grow gap-0.5">
+          <span class="text-xs text-base-content/60">
+            {t('script.outputUrl')}
+          </span>
+          <span class="font-mono text-sm wrap-anywhere">
+            {props.script.output_url}
+          </span>
+        </div>
+        <CopyButton
+          class="btn btn-ghost btn-sm btn-square"
+          text={props.script.output_url}
+          label={t('scripts.copyUrl', { name: props.script.name })}
+        />
+      </div>
       <Show when={props.script.last_run?.error}>
         {(error) => (
           <div class="alert alert-error alert-soft block wrap-anywhere">

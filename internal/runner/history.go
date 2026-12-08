@@ -5,8 +5,8 @@ import (
 	"database/sql"
 )
 
-// HistorySize is the number of scheduled runs kept per script.
-const HistorySize = 50
+// historySize is the number of scheduled runs kept per script.
+const historySize = 50
 
 type runRecord struct {
 	ID, ScriptID, Status, Error, Logs string
@@ -25,7 +25,7 @@ func recordRun(ctx context.Context, tx *sql.Tx, run runRecord) error {
 
 	_, err = tx.ExecContext(ctx, `DELETE FROM runs WHERE script_id = ? AND id NOT IN
 		(SELECT id FROM runs WHERE script_id = ? ORDER BY started_at DESC, id DESC LIMIT ?)`,
-		run.ScriptID, run.ScriptID, HistorySize)
+		run.ScriptID, run.ScriptID, historySize)
 
 	return err
 }

@@ -2,12 +2,9 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, createUniqueId, For, Show } from 'solid-js';
 import type { Feed, ScriptDetail, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { fieldError } from '../form-fields';
 import { InheritableNumberField } from '../inheritable-number-field';
-import {
-  SettingsError,
-  type SettingsField,
-  settingsField,
-} from './settings-fields';
+import { SettingsError } from './settings-fields';
 
 type SettingsProps = {
   initial: ScriptDetail | null;
@@ -22,13 +19,13 @@ export const ScriptSettings = (props: SettingsProps) => (
   <div class="grid w-full gap-5">
     <ScriptName
       initial={props.initial?.name ?? ''}
-      error={settingsField(props.error) === 'name' ? props.error : null}
+      error={fieldError(props.error, 'name')}
     />
     <FeedSelection
       feeds={props.feeds}
       selected={props.initial?.feed_ids ?? []}
       defaultMaxItems={props.defaults.default_max_items}
-      error={settingsField(props.error) === 'feed_ids' ? props.error : null}
+      error={fieldError(props.error, 'feed_ids')}
     />
     <RunLimits
       initial={props.initial}
@@ -91,7 +88,7 @@ const countChecked = (fieldset: HTMLFieldSetElement) =>
   fieldset.querySelectorAll('input[name="feed_ids"]:checked').length;
 
 const FeedSelection = (props: FeedSelectionProps) => {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const id = createUniqueId();
   const [count, setCount] = createSignal(
     () => props.feeds.filter((feed) => props.selected.includes(feed.id)).length,
@@ -99,8 +96,8 @@ const FeedSelection = (props: FeedSelectionProps) => {
   );
   const selected = () =>
     t('script.selected', {
-      count: count().toLocaleString(locale()),
-      total: props.feeds.length.toLocaleString(locale()),
+      count: count(),
+      total: props.feeds.length,
     });
 
   return (
@@ -157,10 +154,9 @@ const FeedOption = (props: {
   defaultMaxItems: number;
   errorId?: string;
 }) => {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const id = createUniqueId();
-  const items = () =>
-    (props.feed.max_items ?? props.defaultMaxItems).toLocaleString(locale());
+  const items = () => props.feed.max_items ?? props.defaultMaxItems;
 
   return (
     <li>
@@ -201,8 +197,6 @@ const FeedOption = (props: {
 
 const RunLimits = (props: LimitsProps) => {
   const { t } = useI18n();
-  const errorFor = (field: SettingsField) =>
-    settingsField(props.error) === field ? props.error : null;
 
   return (
     <SettingsCard title={t('script.limits')}>
@@ -219,7 +213,7 @@ const RunLimits = (props: LimitsProps) => {
           unit={t('settings.unit.minutes')}
           min={15}
           max={525600}
-          error={errorFor('interval_min')}
+          error={fieldError(props.error, 'interval_min')}
         />
         <InheritableNumberField
           name="timeout_sec"
@@ -230,7 +224,7 @@ const RunLimits = (props: LimitsProps) => {
           unit={t('settings.unit.seconds')}
           min={30}
           max={3600}
-          error={errorFor('timeout_sec')}
+          error={fieldError(props.error, 'timeout_sec')}
         />
         <StorageLimits {...props} />
       </div>
@@ -240,7 +234,6 @@ const RunLimits = (props: LimitsProps) => {
 
 const StorageLimits = (props: LimitsProps) => {
   const { t } = useI18n();
-  const field = () => settingsField(props.error);
 
   return (
     <>
@@ -253,7 +246,7 @@ const StorageLimits = (props: LimitsProps) => {
         unit={t('settings.unit.mib')}
         min={16}
         max={1024}
-        error={field() === 'memory_mib' ? props.error : null}
+        error={fieldError(props.error, 'memory_mib')}
       />
       <InheritableNumberField
         name="cache_mib"
@@ -264,7 +257,7 @@ const StorageLimits = (props: LimitsProps) => {
         unit={t('settings.unit.mib')}
         min={1}
         max={1024}
-        error={field() === 'cache_mib' ? props.error : null}
+        error={fieldError(props.error, 'cache_mib')}
       />
     </>
   );

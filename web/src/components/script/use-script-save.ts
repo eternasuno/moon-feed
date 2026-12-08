@@ -1,8 +1,9 @@
 import { useNavigate } from '@solidjs/router';
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal } from 'solid-js';
 import { create, update } from '../../api/scripts';
 import type { ScriptDetail, ScriptInput } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { usePageSignal } from '../../resources';
 import { useToast } from '../toast';
 import type { ScriptEditorSession } from './use-script-editor';
 
@@ -14,9 +15,7 @@ export const useScriptSave = (
   const toast = useToast();
   const navigate = useNavigate();
   const [saving, setSaving] = createSignal(false, { name: 'saving script' });
-  const controller = new AbortController();
-  const { signal } = controller;
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   const save = async (
     id: string | undefined,
     input: ScriptInput,
@@ -56,9 +55,7 @@ export const useScriptStatus = (setSaved: (script: ScriptDetail) => void) => {
   const [error, setError] = createSignal<unknown>(null, {
     name: 'script status error',
   });
-  const controller = new AbortController();
-  const { signal } = controller;
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   const toggleStatus = async (script: ScriptDetail) => {
     if (pending()) return;
 

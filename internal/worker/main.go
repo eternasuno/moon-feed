@@ -40,7 +40,7 @@ func Main() int {
 // above the kill threshold.
 func watchWorkerMemory(kill uint64) {
 	ticker := time.NewTicker(10 * time.Millisecond)
-	wd := newWatchdog(kill)
+	wd := watchdog{kill: kill}
 	for range ticker.C {
 		if wd.observe(memoryInUse()) {
 			os.Exit(ExitMemory)

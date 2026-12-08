@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ assert(ctx.cache("second", function() return second end) == second)
 		{"Q", q, "first", first},
 		{"Q", q, "second", second},
 	} {
-		data, found, err := f.cache.Lookup(t.Context(), entry.id, entry.key)
+		data, found, err := f.cache.LookupWithinLimit(t.Context(), entry.id, entry.key, math.MaxInt64)
 		if err != nil {
 			t.Fatalf("script %s cache key %q: %v", entry.name, entry.key, err)
 		}

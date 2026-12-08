@@ -51,10 +51,10 @@ func (r *Runner) Trial(ctx context.Context, req TrialRequest) (TrialResult, erro
 	}
 
 	host := scriptHost{
-		runner: r, claim: Claim{ScriptID: req.ScriptID, Feeds: feeds, Limits: limits},
+		runner: r, claim: Claim{ScriptID: req.ScriptID, Code: req.Code, Feeds: feeds, Limits: limits},
 		memo: make(map[string][]byte), logs: []string{},
 	}
-	result := r.execute(ctx, req.Code, &host, true)
+	result := r.execute(ctx, &host, true)
 	if host.dbErr != nil {
 		return TrialResult{}, host.dbErr
 	}

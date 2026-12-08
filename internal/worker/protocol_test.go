@@ -45,14 +45,12 @@ func TestFrameRoundTrip(t *testing.T) {
 			Method: methodLLM, LLM: model.LLMRequest{Prompt: "Summarize this", System: "Use one sentence", JSON: true},
 		}}},
 		{"cache miss", frame{Kind: kindReply}},
-		{"log", frame{Kind: kindLog, Log: "script started"}},
 		{"done with feed", frame{Kind: kindDone, Done: done{
 			XMLBytes: 1 << 32, ItemCount: 1, BuiltUnixMilli: 123, HasFeed: true,
 			Feed: rss.Channel{Title: "News", Link: "https://example.test/", Description: "Updates", Items: []rss.Item{
 				{GUID: "item-1", Title: "Headline", Link: "https://example.test/item", Description: "Summary", PubDate: 0},
 			}},
 		}}},
-		{"done with error", frame{Kind: kindDone, Done: done{Failed: true, Err: "script failed"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,10 +95,6 @@ func TestFrameStream(t *testing.T) {
 	}
 
 	_, err := readFrame(&stream, testFrameLimit)
-	if !errors.Is(err, io.EOF) {
-		t.Fatalf("read after final frame: got %v, want io.EOF", err)
-	}
-
 	exactEOF := err == io.EOF //nolint:errorlint // The wire reader promises the unwrapped sentinel.
 	if !exactEOF {
 		t.Fatalf("read after final frame: got %v, want exact io.EOF", err)

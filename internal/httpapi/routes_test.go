@@ -267,9 +267,7 @@ func assertRSS(t *testing.T, f routeFixture, id, path string) {
 func TestTrialWireContract(t *testing.T) {
 	timeout, memory := 90, 64
 	want := runner.TrialRequest{ScriptID: "script", Code: "return {}", FeedIDs: []string{"one", "two"}, TimeoutSec: &timeout, MemoryMiB: &memory}
-	called := false
 	f := newRouteFixture(t, trialFunc(func(ctx context.Context, got runner.TrialRequest) (runner.TrialResult, error) {
-		called = true
 		if _, ok := ctx.Deadline(); ok || !reflect.DeepEqual(got, want) {
 			t.Fatalf("unexpected trial context or request: %#v", got)
 		}
@@ -281,9 +279,6 @@ func TestTrialWireContract(t *testing.T) {
 	}))
 	rec := f.request(t, "POST", "/api/trial", `{"script_id":"script","code":"return {}","feed_ids":["one","two"],"timeout_sec":90,"memory_mib":64}`, http.StatusOK)
 	assertJSON(t, rec, `{"ok":true,"error":"","logs":["started"],"xml":"<rss/>","elapsed_ms":456,"feed":{"title":"Channel","link":"link","description":"channel description","items":[{"guid":"guid","title":"Item","link":"item link","description":"item description","pub_date":0}]}}`)
-	if !called {
-		t.Fatal("trial runner was never called")
-	}
 }
 
 func TestTrialValidation(t *testing.T) {

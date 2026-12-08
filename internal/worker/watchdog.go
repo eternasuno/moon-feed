@@ -20,10 +20,6 @@ type watchdog struct {
 	over int
 }
 
-func newWatchdog(kill uint64) *watchdog {
-	return &watchdog{kill: kill}
-}
-
 // observe records one sample of mapped, unreleased Go memory and reports whether the run must stop:
 // two consecutive samples strictly above the threshold.
 func (w *watchdog) observe(inUse uint64) bool {

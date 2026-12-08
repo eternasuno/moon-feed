@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { translateError } from '../src/i18n';
-import { makeFeed, makeSettings } from './fixtures';
+import { makeFeed, makeSettings, stubFetch } from './fixtures';
 
 const { ApiError, getSession, login, request, updateSettings } =
   await vi.importActual<typeof import('../src/api/client')>(
@@ -20,13 +20,6 @@ const json = (data: unknown, status = 200) =>
     status,
     headers: { 'Content-Type': 'application/json' },
   });
-
-const stubFetch = () => {
-  const fetchMock = vi.fn<typeof fetch>();
-  vi.stubGlobal('fetch', fetchMock);
-
-  return fetchMock;
-};
 
 const t: Parameters<typeof translateError>[1] = (key) => key;
 

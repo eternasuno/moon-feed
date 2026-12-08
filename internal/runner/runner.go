@@ -68,7 +68,7 @@ type Runner struct {
 // Run executes a claim whose gate slot is held by the caller. Only database errors are fatal.
 func (r *Runner) Run(ctx context.Context, claim Claim) error {
 	host := scriptHost{runner: r, claim: claim, touched: make(map[string]struct{}), logs: []string{}}
-	result := r.execute(ctx, claim.Code, &host, false)
+	result := r.execute(ctx, &host, false)
 	if host.dbErr != nil {
 		return host.dbErr
 	}
@@ -85,7 +85,7 @@ func (r *Runner) Run(ctx context.Context, claim Claim) error {
 	return err
 }
 
-func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wantFeed bool) (result worker.Result) {
+func (r *Runner) execute(ctx context.Context, host *scriptHost, wantFeed bool) (result worker.Result) {
 	cfg := r.Settings.Get()
 	host.secrets = cfg
 	limit := host.claim.Limits.Timeout
@@ -106,7 +106,7 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wan
 		}
 	}()
 
-	start := r.workerStart(timedCtx, code, host.claim, cfg, wantFeed)
+	start := r.workerStart(timedCtx, host.claim, cfg, wantFeed)
 	run := r.Engine.Run(timedCtx, host, start)
 	var outputErr *worker.OutputError
 	if errors.As(run.Err, &outputErr) {
@@ -120,12 +120,12 @@ func (r *Runner) execute(ctx context.Context, code string, host *scriptHost, wan
 	return run
 }
 
-func (r *Runner) workerStart(ctx context.Context, code string, claim Claim, cfg settings.Settings, wantFeed bool) worker.Start {
+func (r *Runner) workerStart(ctx context.Context, claim Claim, cfg settings.Settings, wantFeed bool) worker.Start {
 	limits := sandbox.DefaultLimits
 	limits.Memory = claim.Limits.MemoryBytes
 	cfg.LLMAPIKey = ""
 	start := worker.Start{
-		Code: code, Limits: limits, Feeds: claim.Feeds, Settings: cfg, AllowPrivate: r.AllowPrivate,
+		Code: claim.Code, Limits: limits, Feeds: claim.Feeds, Settings: cfg, AllowPrivate: r.AllowPrivate,
 		SelfURL: r.AppURL + "/rss/" + claim.ScriptID + ".xml", WantFeed: wantFeed,
 	}
 	if deadline, ok := ctx.Deadline(); ok {

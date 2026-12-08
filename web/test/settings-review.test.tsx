@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { getSettings, updateSettings } from '../src/api/client';
-import { makeSettings } from './fixtures';
+import { makeSettings, stubFetch } from './fixtures';
 import { renderApp } from './render';
 
 const maxInt64 = 9223372036854775807n;
@@ -20,11 +20,10 @@ test.each([9007199254740993n, maxInt64])(
       '"llm_daily_token_limit":0',
       `"llm_daily_token_\\u006cimit":${limit}`
     );
-    const fetchMock = vi.fn<typeof fetch>(
+    const fetchMock = stubFetch().mockImplementation(
       async () =>
         new Response(json, { headers: { 'Content-Type': 'application/json' } })
     );
-    vi.stubGlobal('fetch', fetchMock);
 
     try {
       const loaded = await settingsClient.getSettings();
@@ -56,14 +55,9 @@ test('rejects a quoted token limit in the response', async () => {
     ...makeSettings(),
     llm_daily_token_limit: '0017',
   });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(json, {
-          headers: { 'Content-Type': 'application/json' },
-        })
-    )
+  stubFetch().mockImplementation(
+    async () =>
+      new Response(json, { headers: { 'Content-Type': 'application/json' } })
   );
   try {
     await expect(settingsClient.getSettings()).rejects.toMatchObject({

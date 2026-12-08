@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
 import { createFeed, enterCode, openNewScript } from './records';
 
@@ -22,6 +22,19 @@ return {
     description = '', pubDate = 'yesterday'}},
 }`;
 
+const saveNewScript = async (page: Page, name: string) => {
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+};
+
+const expectNextTrialToSucceed = async (page: Page) => {
+  await enterCode(page, trialCode);
+  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+};
+
 test('Trial-run a draft', async ({ page, request }) => {
   const rss = `新闻 ${randomUUID()}`;
   const atom = `期刊 ${randomUUID()}`;
@@ -33,9 +46,7 @@ test('Trial-run a draft', async ({ page, request }) => {
   await page.getByRole('checkbox', { name: rss, exact: true }).check();
   await page.getByRole('checkbox', { name: atom, exact: true }).check();
   await enterCode(page, trialCode);
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await saveNewScript(page, name);
   await page.getByRole('tab', { name: '设置', exact: true }).click();
   await expect(
     page.getByRole('checkbox', { name: rss, exact: true })
@@ -67,9 +78,7 @@ test('Pause and resume a saved script', async ({ page }) => {
   const name = `暂停与恢复 ${randomUUID()}`;
   await openNewScript(page, name);
   await enterCode(page, trialCode);
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await saveNewScript(page, name);
 
   const pause = page.getByRole('button', { name: '暂停脚本', exact: true });
   const resume = page.getByRole('button', { name: '恢复脚本', exact: true });
@@ -107,16 +116,12 @@ test('A trial reaches its deadline and the next trial succeeds', async ({
   await openNewScript(page, `运行超时 ${randomUUID()}`);
   await page.getByRole('spinbutton', { name: '运行超时' }).fill('30');
   await enterCode(page, 'while true do end');
-  const trial = page.getByRole('button', { name: '试运行', exact: true });
-  await trial.click();
+  await page.getByRole('button', { name: '试运行', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText(/^run deadline exceeded\b/, {
     timeout: 60_000,
   });
 
-  await enterCode(page, trialCode);
-  await trial.click();
-  await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expectNextTrialToSucceed(page);
 });
 
 test('A trial exceeds its memory limit and the next trial succeeds', async ({
@@ -125,14 +130,10 @@ test('A trial exceeds its memory limit and the next trial succeeds', async ({
   await openNewScript(page, `内存上限 ${randomUUID()}`);
   await page.getByRole('spinbutton', { name: '内存上限' }).fill('16');
   await enterCode(page, 'local s = "x" while true do s = s .. s end');
-  const trial = page.getByRole('button', { name: '试运行', exact: true });
-  await trial.click();
+  await page.getByRole('button', { name: '试运行', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('memory limit exceeded');
 
-  await enterCode(page, trialCode);
-  await trial.click();
-  await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expectNextTrialToSucceed(page);
 });
 
 test('Syntax check', async ({ page }) => {
@@ -147,9 +148,7 @@ test('Output before any success', async ({ page, context }) => {
   const name = `没有成功输出 ${randomUUID()}`;
   await openNewScript(page, name);
   await enterCode(page, 'error("始终失败")');
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await saveNewScript(page, name);
   await page.getByRole('button', { name: '试运行', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('始终失败');
 

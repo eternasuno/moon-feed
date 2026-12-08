@@ -43,7 +43,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	var input settingsInput
-	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeError(w, r, err)
 
 		return
@@ -67,7 +67,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, maskSettings(v))
 }
 
-func (s *Server) handleScriptDocs(w http.ResponseWriter, _ *http.Request) {
+func handleScriptDocs(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	_, _ = w.Write(scriptdocs.Markdown())
 }
@@ -76,6 +76,6 @@ func (s *Server) handleAPINotFound(w http.ResponseWriter, r *http.Request) {
 	s.writeError(w, r, apperr.ErrNotFound)
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("ok"))
 }

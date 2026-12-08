@@ -1,9 +1,7 @@
 import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
 
-export const secretFields = ['browserless_token', 'llm_api_key'] as const;
-
-export type SecretName = (typeof secretFields)[number];
+export type SecretName = 'browserless_token' | 'llm_api_key';
 
 /** The form field a delete button submits to clear a saved secret. */
 export const clearField = (name: SecretName) => `${name}_clear`;

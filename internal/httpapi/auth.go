@@ -89,7 +89,7 @@ func readLoginPassword(w http.ResponseWriter, r *http.Request) (string, error) {
 		Password *string `json:"password"`
 	}
 
-	if err := decodeJSON(w, r, &body, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		return "", apperr.Validation("", "invalid JSON body")
 	}
 
@@ -199,7 +199,7 @@ func (s *Server) validateCSRF(r *http.Request) error {
 	return nil
 }
 
-func (s *Server) securityHeaders(h http.Handler) http.Handler {
+func securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("X-Content-Type-Options", "nosniff")

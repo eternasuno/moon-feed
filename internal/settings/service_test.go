@@ -70,6 +70,7 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 	want := svc.Get()
 	want.DefaultMaxItems = 100
 	want.DefaultTimeoutSec = 90
+	want.UserAgent = "custom-agent/1.0"
 	if err := svc.Save(t.Context(), want); err != nil {
 		t.Fatal(err)
 	}

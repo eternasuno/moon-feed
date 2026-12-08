@@ -1,6 +1,5 @@
 export const zh = {
   'settings.title': '设置',
-  'settings.subtitle': '管理脚本运行、抓取、缓存、Browserless 和 LLM。',
   'settings.global': '调度和默认值',
   'settings.globalHint': '设置并行任务数、脚本默认限制和订阅源默认条目数。',
   'settings.fetch': '抓取',
@@ -46,8 +45,6 @@ export const zh = {
 
 export const en = {
   'settings.title': 'Settings',
-  'settings.subtitle':
-    'Manage script runs, fetching, caching, Browserless, and the LLM.',
   'settings.global': 'Scheduling and defaults',
   'settings.globalHint':
     'Set concurrency, default script limits, and the default feed item count.',

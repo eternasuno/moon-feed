@@ -38,17 +38,21 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		appErr = &apperr.Error{Code: apperr.CodeInternal, Message: "internal error"}
 	}
 
-	writeJSON(w, apperr.Status(appErr), errorBody{Error: errorDetail{
-		Code:    appErr.Code,
-		Message: appErr.Message,
-		Field:   appErr.Field,
+	writeAPIError(w, apperr.Status(appErr), appErr)
+}
+
+func writeAPIError(w http.ResponseWriter, status int, err *apperr.Error) {
+	writeJSON(w, status, errorBody{Error: errorDetail{
+		Code:    err.Code,
+		Message: err.Message,
+		Field:   err.Field,
 	}})
 }
 
 // decodeJSON decodes the request body into v, rejecting unknown fields and
 // trailing data.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
-	dec := jsontext.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := jsontext.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	value, err := dec.ReadValue()
 	if err != nil {
 		return apperr.Validation("", "invalid JSON body: "+err.Error())

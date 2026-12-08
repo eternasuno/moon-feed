@@ -1,8 +1,9 @@
-import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import { trial } from '../../api/scripts';
 import type { TrialRequest, TrialResult } from '../../api/types';
 import { safeHttpUrl } from '../../format';
 import { type MessageKey, useI18n } from '../../i18n';
+import { usePageSignal } from '../../resources';
 import { ErrorAlert } from '../feedback';
 import { RelativeTime } from '../time';
 
@@ -16,9 +17,7 @@ export const useScriptTrial = (
   const [error, setError] = createSignal<unknown>(null, {
     name: 'trial request error',
   });
-  const controller = new AbortController();
-  const { signal } = controller;
-  onCleanup(() => controller.abort());
+  const signal = usePageSignal();
   const run = async (input: TrialRequest) => {
     setPending(true);
     setResult(null);
@@ -64,13 +63,13 @@ export const TrialOutput = (props: {
 };
 
 const TrialResultDetails = (props: { result: TrialResult }) => {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
 
   return (
     <>
       <p class="text-sm text-base-content/70" role="status">
         {t('script.elapsed', {
-          ms: props.result.elapsed_ms.toLocaleString(locale()),
+          ms: props.result.elapsed_ms,
         })}
       </p>
       <Show when={props.result.error}>

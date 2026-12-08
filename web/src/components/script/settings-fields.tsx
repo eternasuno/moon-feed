@@ -2,7 +2,7 @@ import { Show } from 'solid-js';
 import { ApiError } from '../../api/client';
 import { useI18n } from '../../i18n';
 
-export type SettingsField =
+type SettingsField =
   | 'name'
   | 'feed_ids'
   | 'interval_min'

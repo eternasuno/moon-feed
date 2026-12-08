@@ -30,7 +30,7 @@ func (s *Server) handleGetFeed(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateFeed(w http.ResponseWriter, r *http.Request) {
 	var input catalog.FeedInput
-	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeError(w, r, err)
 
 		return
@@ -48,7 +48,7 @@ func (s *Server) handleCreateFeed(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateFeed(w http.ResponseWriter, r *http.Request) {
 	var input catalog.FeedPatch
-	if err := decodeJSON(w, r, &input, maxBodyBytes); err != nil {
+	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeError(w, r, err)
 
 		return
