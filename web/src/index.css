@@ -2,8 +2,8 @@
 
 @plugin "daisyui" {
   themes:
-    light --default,
-    dark --prefersdark;
+    winter --default,
+    night --prefersdark;
 }
 
 @plugin "@tailwindcss/typography";

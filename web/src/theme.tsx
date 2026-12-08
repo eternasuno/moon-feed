@@ -29,12 +29,14 @@ const initialTheme = (): ThemePreference => {
   }
 };
 
+const daisyThemes = { light: 'winter', dark: 'night' } as const;
+
 const applyTheme = (theme: ThemePreference) => {
   const root = document.documentElement;
   if (theme === 'system') {
     root.removeAttribute('data-theme');
   } else {
-    root.dataset.theme = theme;
+    root.dataset.theme = daisyThemes[theme];
   }
 
   try {
