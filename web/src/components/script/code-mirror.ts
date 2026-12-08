@@ -58,19 +58,32 @@ const themeHighlight = HighlightStyle.define([
   { tag: tags.operator, color: 'var(--color-info)' },
 ]);
 
+const activeLine = 'color-mix(in oklab, var(--color-primary) 7%, transparent)';
+
+const editorMinHeight = 'min(30rem, 60dvh)';
+
 const editorTheme = EditorView.theme({
   '&': { maxHeight: '75dvh', fontSize: '0.875rem' },
-  '.cm-scroller': { minHeight: 'min(30rem, 60dvh)' },
+  // The editor card draws the focus ring; CodeMirror's dotted outline would
+  // only add a line under the toolbar.
+  '&.cm-focused': { outline: 'none' },
+  // A minimum height on the content and gutter (not the scroller) keeps the
+  // gutter running the full height of the editor.
+  '.cm-content, .cm-gutter': { minHeight: editorMinHeight },
   '.cm-content': { padding: '0.5rem 0', caretColor: 'currentColor' },
   '.cm-line': { padding: '0 0.75rem' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },
   '.cm-gutters': {
-    backgroundColor: 'var(--color-base-200)',
+    backgroundColor: 'transparent',
     borderRight: '1px solid var(--color-base-300)',
-    color: 'color-mix(in oklab, var(--color-base-content) 70%, transparent)',
+    color: 'color-mix(in oklab, var(--color-base-content) 50%, transparent)',
   },
-  '.cm-activeLine, .cm-activeLineGutter': {
-    backgroundColor: 'var(--color-base-200)',
+  '.cm-gutter.cm-lineNumbers .cm-gutterElement': { padding: '0 0.75rem' },
+  // The same tint across the gutter and the line, so the current line reads
+  // as one band from edge to edge.
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: activeLine },
+  '.cm-activeLineGutter': {
+    color: 'var(--color-base-content)',
   },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection':
     {

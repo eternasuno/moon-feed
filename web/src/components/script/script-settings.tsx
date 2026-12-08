@@ -19,7 +19,7 @@ type SettingsProps = {
 type LimitsProps = Pick<SettingsProps, 'initial' | 'defaults' | 'error'>;
 
 export const ScriptSettings = (props: SettingsProps) => (
-  <div class="grid w-full max-w-3xl gap-5">
+  <div class="grid w-full gap-5">
     <ScriptName
       initial={props.initial?.name ?? ''}
       error={settingsField(props.error) === 'name' ? props.error : null}

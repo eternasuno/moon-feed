@@ -134,10 +134,7 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
 const SettingsPanel = (
   props: Omit<WorkspaceProps, 'id'> & { workspace: Workspace }
 ) => (
-  <fieldset
-    class="grid w-full max-w-3xl gap-5"
-    disabled={props.workspace.blocked()}
-  >
+  <fieldset class="grid w-full gap-5" disabled={props.workspace.blocked()}>
     <ScriptSettings
       initial={props.initial}
       feeds={props.feeds}
@@ -174,7 +171,7 @@ const CodePanel = (props: { workspace: Workspace }) => {
 
   return (
     <div class="grid min-w-0 gap-4">
-      <div class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100">
+      <div class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100 transition-colors focus-within:border-primary/60">
         <CodeToolbar workspace={props.workspace} />
         <div
           ref={(host) => {

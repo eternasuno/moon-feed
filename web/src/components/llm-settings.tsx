@@ -3,36 +3,43 @@ import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
 import { SecretField } from './secret-field';
 import { type SectionProps, SettingNumber } from './setting-number';
+import { SettingsRow } from './settings-section';
 
 export const LLMSection = (props: SectionProps) => {
   const { t } = useI18n();
 
   return (
-    <div class="grid gap-5">
-      <p class="text-sm text-base-content/70">{t('settings.llmHint')}</p>
-      <TextField
-        name="llm_base_url"
-        type="url"
-        label={t('settings.llm_base_url')}
-        hint={t('settings.endpointHint')}
-        value={props.settings.llm_base_url}
-        error={fieldError(props.error, 'llm_base_url')}
-      />
-      <SecretField
-        name="llm_api_key"
-        label={t('settings.llm_api_key')}
-        removeLabel={t('settings.llm_api_keyClear')}
-        mask={props.settings.llm_api_key}
-        error={props.error}
-      />
-      <TextField
-        name="llm_model"
-        label={t('settings.llm_model')}
-        value={props.settings.llm_model}
-        error={fieldError(props.error, 'llm_model')}
-      />
-      <LLMLimits {...props} />
-    </div>
+    <>
+      <SettingsRow>
+        <TextField
+          name="llm_base_url"
+          type="url"
+          label={t('settings.llm_base_url')}
+          hint={t('settings.endpointHint')}
+          value={props.settings.llm_base_url}
+          error={fieldError(props.error, 'llm_base_url')}
+        />
+      </SettingsRow>
+      <SettingsRow>
+        <SecretField
+          name="llm_api_key"
+          label={t('settings.llm_api_key')}
+          mask={props.settings.llm_api_key}
+          error={props.error}
+        />
+      </SettingsRow>
+      <SettingsRow>
+        <TextField
+          name="llm_model"
+          label={t('settings.llm_model')}
+          value={props.settings.llm_model}
+          error={fieldError(props.error, 'llm_model')}
+        />
+      </SettingsRow>
+      <SettingsRow>
+        <LLMLimits {...props} />
+      </SettingsRow>
+    </>
   );
 };
 

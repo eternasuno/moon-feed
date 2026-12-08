@@ -2,25 +2,30 @@ import type { JSX } from '@solidjs/web';
 import {
   createSignal,
   createUniqueId,
-  For,
   flush,
   type ParentProps,
   Show,
 } from 'solid-js';
-import { ApiError, parseDailyTokenLimit, updateSettings } from '../api/client';
+import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { BrowserlessSection } from '../components/browserless-settings';
-import { AsyncBoundary, ErrorAlert } from '../components/feedback';
+import { AsyncBoundary } from '../components/feedback';
 import { fieldError, formError, TextField } from '../components/form-fields';
 import { LLMSection } from '../components/llm-settings';
 import { PageHeader } from '../components/page-header';
-import { readSecret } from '../components/secret-field';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
+import { SaveFooter, tabSecrets } from '../components/settings-footer';
+import {
+  SettingsNav,
+  SettingsRow,
+  SettingsSection,
+} from '../components/settings-section';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
+import { readSubmission, rejectedInput } from './settings-data';
 
-const tabs = ['global', 'fetch', 'llm'] as const;
+const tabs = ['global', 'fetch', 'browserless', 'llm'] as const;
 
 type Tab = (typeof tabs)[number];
 
@@ -45,26 +50,6 @@ const LoadedSettings = () => {
   return <SettingsForm initial={settings()} />;
 };
 
-const readSettings = (
-  data: FormData,
-  dailyTokenLimit: Settings['llm_daily_token_limit']
-): SettingsUpdate => ({
-  concurrency: Number(data.get('concurrency')),
-  default_interval_min: Number(data.get('default_interval_min')),
-  default_max_items: Number(data.get('default_max_items')),
-  default_timeout_sec: Number(data.get('default_timeout_sec')),
-  default_memory_mib: Number(data.get('default_memory_mib')),
-  default_cache_mib: Number(data.get('default_cache_mib')),
-  user_agent: String(data.get('user_agent')),
-  browserless_endpoint: String(data.get('browserless_endpoint')).trim(),
-  browserless_token: readSecret(data, 'browserless_token'),
-  llm_base_url: String(data.get('llm_base_url')).trim(),
-  llm_api_key: readSecret(data, 'llm_api_key'),
-  llm_model: String(data.get('llm_model')).trim(),
-  llm_timeout_sec: Number(data.get('llm_timeout_sec')),
-  llm_daily_token_limit: dailyTokenLimit,
-});
-
 const useSettingsTabs = () => {
   const id = createUniqueId();
   const [selected, select] = createSignal<Tab>('global', {
@@ -84,31 +69,7 @@ const useSettingsTabs = () => {
   return { selected, select, panelId, tabId, reveal };
 };
 
-const rejectedInput = (form: HTMLFormElement, error: unknown) => {
-  if (!(error instanceof ApiError) || !error.field) return;
-
-  const input = form.elements.namedItem(error.field);
-
-  return input instanceof HTMLInputElement ? input : undefined;
-};
-
-const readValidSettings = (
-  form: HTMLFormElement,
-  validationMessage: string
-) => {
-  const limit = form.elements.namedItem('llm_daily_token_limit');
-  if (!(limit instanceof HTMLInputElement)) return;
-
-  const value = parseDailyTokenLimit(limit.value);
-  limit.setCustomValidity(value === undefined ? validationMessage : '');
-  const valid = form.checkValidity();
-
-  return valid && value !== undefined
-    ? readSettings(new FormData(form), value)
-    : undefined;
-};
-
-const useSettingsSave = (tabState: TabState) => {
+const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
   const { t } = useI18n();
   const toast = useToast();
   const signal = usePageSignal();
@@ -129,6 +90,7 @@ const useSettingsSave = (tabState: TabState) => {
       if (signal.aborted) return;
 
       setSaved(values);
+      onSaved();
       setPending(false);
       toast.show(() => t('settings.saved'));
     } catch (failure) {
@@ -145,7 +107,7 @@ const useSettingsSave = (tabState: TabState) => {
     if (pending()) return;
 
     const form = event.currentTarget;
-    const settings = readValidSettings(form, t('errors.validation'));
+    const settings = readSubmission(event, t('errors.validation'));
     if (settings) {
       void save(form, settings);
       return;
@@ -162,19 +124,37 @@ const useSettingsSave = (tabState: TabState) => {
 };
 
 const SettingsForm = (props: { initial: Settings }) => {
+  const { t } = useI18n();
   const tabState = useSettingsTabs();
-  const save = useSettingsSave(tabState);
+  const [dirty, setDirty] = createSignal(false, { name: 'settings changed' });
+  const save = useSettingsSave(tabState, () => setDirty(false));
   let form: HTMLFormElement | undefined;
+  const footer = (tab: Tab) => (
+    <SaveFooter
+      error={formError(save.error(), form)}
+      pending={save.pending()}
+      secret={tabSecrets[tab]}
+      settings={save.saved() ?? props.initial}
+    />
+  );
 
   return (
     <form
       ref={form}
-      class="grid min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100"
+      class="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start"
       novalidate
       onSubmit={save.submit}
-      onInput={save.clearError}
+      onInput={() => {
+        save.clearError();
+        setDirty(true);
+      }}
     >
-      <SettingsTabs {...tabState} />
+      <SettingsNav
+        {...tabState}
+        tabs={tabs}
+        label={t('settings.title')}
+        labelOf={(tab) => `settings.${tab}`}
+      />
       <fieldset
         class="min-w-0"
         disabled={save.pending()}
@@ -186,186 +166,108 @@ const SettingsForm = (props: { initial: Settings }) => {
               {...tabState}
               settings={values}
               error={save.error()}
+              dirty={dirty()}
+              footer={footer}
             />
           )}
         </Show>
       </fieldset>
-      <footer class="grid gap-3 border-t border-base-300 bg-base-200/50 px-5 py-4 sm:px-6">
-        <Show when={formError(save.error(), form)}>
-          {(error) => <ErrorAlert error={error()} />}
-        </Show>
-        <SaveButton pending={save.pending()} />
-      </footer>
     </form>
   );
 };
 
-const SettingsTabs = (props: TabState) => {
-  const { t } = useI18n();
-  const moveFocus = (event: KeyboardEvent, tab: Tab) => {
-    const index = tabs.indexOf(tab);
-    const next = {
-      ArrowLeft: tabs[(index + tabs.length - 1) % tabs.length],
-      ArrowRight: tabs[(index + 1) % tabs.length],
-      Home: tabs[0],
-      End: tabs[tabs.length - 1],
-    }[event.key];
-    if (!next) return;
+type PanelsProps = TabState &
+  SectionProps & { dirty: boolean; footer: (tab: Tab) => JSX.Element };
 
-    event.preventDefault();
-    props.select(next);
-    document.getElementById(props.tabId(next))?.focus();
-  };
+const Panel = (props: ParentProps<PanelsProps & { tab: Tab }>) => {
+  const { t } = useI18n();
 
   return (
-    <div
-      class="tabs tabs-border border-b border-base-300 px-2 sm:px-4"
-      role="tablist"
-      aria-label={t('settings.title')}
+    <SettingsSection
+      id={props.panelId(props.tab)}
+      labelledBy={props.tabId(props.tab)}
+      title={t(`settings.${props.tab}`)}
+      hint={t(`settings.${props.tab}Hint`)}
+      active={props.selected() === props.tab}
+      dirty={props.dirty}
+      footer={() => props.footer(props.tab)}
     >
-      <For each={tabs}>
-        {(tab) => (
-          <button
-            class={[
-              'tab px-3 sm:px-5',
-              { 'tab-active': props.selected() === tab },
-            ]}
-            type="button"
-            role="tab"
-            id={props.tabId(tab)}
-            aria-controls={props.panelId(tab)}
-            aria-selected={props.selected() === tab ? 'true' : 'false'}
-            tabindex={props.selected() === tab ? 0 : -1}
-            onClick={() => props.select(tab)}
-            onKeyDown={(event) => moveFocus(event, tab)}
-          >
-            {t(`settings.${tab}`)}
-          </button>
-        )}
-      </For>
-    </div>
+      {props.children}
+    </SettingsSection>
   );
 };
 
-const SettingsPanel = (props: ParentProps<TabState & { tab: Tab }>) => (
-  <section
-    class="@container p-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:p-6"
-    role="tabpanel"
-    id={props.panelId(props.tab)}
-    aria-labelledby={props.tabId(props.tab)}
-    tabindex={0}
-    hidden={props.selected() !== props.tab}
-  >
-    {props.children}
-  </section>
-);
-
-const SettingsPanels = (props: TabState & SectionProps) => (
+const SettingsPanels = (props: PanelsProps) => (
   <>
-    <SettingsPanel {...props} tab="global">
+    <Panel {...props} tab="global">
       <SchedulingSettings settings={props.settings} error={props.error} />
-    </SettingsPanel>
-    <SettingsPanel {...props} tab="fetch">
-      <FetchingSettings settings={props.settings} error={props.error} />
-    </SettingsPanel>
-    <SettingsPanel {...props} tab="llm">
+    </Panel>
+    <Panel {...props} tab="fetch">
+      <UserAgent settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="browserless">
+      <BrowserlessSection settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="llm">
       <LLMSection settings={props.settings} error={props.error} />
-    </SettingsPanel>
+    </Panel>
   </>
 );
 
-const SaveButton = (props: { pending: boolean }) => {
-  const { t } = useI18n();
-
-  return (
-    <div class="flex justify-end">
-      <button class="btn btn-primary" type="submit" disabled={props.pending}>
-        <span class="grid">
-          <span
-            class={['col-start-1 row-start-1', { invisible: props.pending }]}
-            aria-hidden={props.pending ? 'true' : undefined}
-          >
-            {t('settings.save')}
-          </span>
-          <span
-            class={[
-              'col-start-1 row-start-1 flex items-center gap-2',
-              { invisible: !props.pending },
-            ]}
-            aria-hidden={props.pending ? undefined : 'true'}
-          >
-            <span
-              class="loading loading-spinner loading-xs"
-              aria-hidden="true"
-            />
-            {t('settings.saving')}
-          </span>
-        </span>
-      </button>
+const SchedulingSettings = (props: SectionProps) => (
+  <SettingsRow>
+    <div class="grid gap-5 @lg:grid-cols-2">
+      <SettingNumber
+        {...props}
+        name="concurrency"
+        unit="workers"
+        min={1}
+        max={8}
+      />
+      <SettingNumber
+        {...props}
+        name="default_interval_min"
+        unit="minutes"
+        min={15}
+        max={525600}
+      />
+      <SettingNumber
+        {...props}
+        name="default_max_items"
+        unit="items"
+        min={1}
+        max={500}
+      />
+      <SettingNumber
+        {...props}
+        name="default_timeout_sec"
+        unit="seconds"
+        min={30}
+        max={3600}
+      />
+      <SettingNumber
+        {...props}
+        name="default_memory_mib"
+        unit="mib"
+        min={16}
+        max={1024}
+      />
+      <SettingNumber
+        {...props}
+        name="default_cache_mib"
+        unit="mib"
+        min={1}
+        max={1024}
+      />
     </div>
-  );
-};
+  </SettingsRow>
+);
 
-const SchedulingSettings = (props: SectionProps) => {
+const UserAgent = (props: SectionProps) => {
   const { t } = useI18n();
 
   return (
-    <div class="grid gap-5">
-      <p class="text-sm text-base-content/70">{t('settings.globalHint')}</p>
-      <div class="grid gap-5 @lg:grid-cols-2">
-        <SettingNumber
-          {...props}
-          name="concurrency"
-          unit="workers"
-          min={1}
-          max={8}
-        />
-        <SettingNumber
-          {...props}
-          name="default_interval_min"
-          unit="minutes"
-          min={15}
-          max={525600}
-        />
-        <SettingNumber
-          {...props}
-          name="default_max_items"
-          unit="items"
-          min={1}
-          max={500}
-        />
-        <SettingNumber
-          {...props}
-          name="default_timeout_sec"
-          unit="seconds"
-          min={30}
-          max={3600}
-        />
-        <SettingNumber
-          {...props}
-          name="default_memory_mib"
-          unit="mib"
-          min={16}
-          max={1024}
-        />
-        <SettingNumber
-          {...props}
-          name="default_cache_mib"
-          unit="mib"
-          min={1}
-          max={1024}
-        />
-      </div>
-    </div>
-  );
-};
-
-const FetchingSettings = (props: SectionProps) => {
-  const { t } = useI18n();
-
-  return (
-    <div class="grid gap-5">
-      <p class="text-sm text-base-content/70">{t('settings.fetchHint')}</p>
+    <SettingsRow>
       <TextField
         name="user_agent"
         label={t('settings.user_agent')}
@@ -374,7 +276,6 @@ const FetchingSettings = (props: SectionProps) => {
         pattern={'.*\\S.*'}
         error={fieldError(props.error, 'user_agent')}
       />
-      <BrowserlessSection {...props} />
-    </div>
+    </SettingsRow>
   );
 };

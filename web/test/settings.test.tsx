@@ -41,7 +41,10 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
   expect(fetching.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/test'
   );
-  expect(fetching.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('');
+  const browserless = await selectTab(user, 'Browserless');
+  expect(browserless.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(
+    ''
+  );
   const llm = await selectTab(user, 'LLM');
   expect(llm.getAllByRole('spinbutton')).toHaveLength(2);
   expect(
@@ -108,20 +111,25 @@ test('sets the Browserless endpoint and token', async () => {
     browserless_token: '••••3456',
   });
   const { user } = renderApp('/settings');
-  await selectTab(user, 'Fetching');
+  const panel = await selectTab(user, 'Browserless');
+  expect(panel.getByText('Saved')).toBeVisible();
   const endpoint = await screen.findByRole('textbox', { name: 'Endpoint' });
-  expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
-    'Not set.'
-  );
+  expect(screen.getByLabelText('Token')).not.toHaveAttribute('placeholder');
   expect(
-    screen.queryByRole('button', { name: 'Remove the saved token' })
+    screen.queryByRole('button', { name: 'Delete token' })
   ).not.toBeInTheDocument();
 
   await user.type(endpoint, ' https://chrome.example ');
   await user.type(screen.getByLabelText('Token'), 'token-123456');
+  expect(panel.getByText('Unsaved changes')).toBeVisible();
   await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(
+    within(screen.getByRole('tabpanel', { name: 'Browserless' })).getByText(
+      'Saved'
+    )
+  ).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
     ...makeSettings(),
     browserless_endpoint: 'https://chrome.example',
@@ -129,35 +137,22 @@ test('sets the Browserless endpoint and token', async () => {
     llm_api_key: null,
   });
   expect(screen.getByLabelText('Token')).toHaveValue('');
-  expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
-    'Set (••••3456); leave empty to keep it.'
+  expect(screen.getByLabelText('Token')).toHaveAttribute(
+    'placeholder',
+    'Leave empty to keep the saved token'
   );
+  expect(screen.getByRole('button', { name: 'Delete token' })).toBeVisible();
 });
 
-test('removes a saved Browserless token, with undo', async () => {
+test('deletes a saved Browserless token from the section footer', async () => {
   vi.mocked(getSettings).mockResolvedValue({
     ...makeSettings(),
     browserless_token: '••••3456',
   });
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
-  await selectTab(user, 'Fetching');
-  const remove = await screen.findByRole('button', {
-    name: 'Remove the saved token',
-  });
-  await user.click(remove);
-  expect(screen.queryByLabelText('Token')).not.toBeInTheDocument();
-  expect(
-    screen.getByText(
-      'The saved value (••••3456) is removed when you save settings.'
-    )
-  ).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Undo' }));
-  expect(screen.getByLabelText('Token')).toBeVisible();
-  await user.click(
-    screen.getByRole('button', { name: 'Remove the saved token' })
-  );
-  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
+  await selectTab(user, 'Browserless');
+  await user.click(await screen.findByRole('button', { name: 'Delete token' }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
@@ -165,6 +160,10 @@ test('removes a saved Browserless token, with undo', async () => {
     browserless_token: '',
     llm_api_key: null,
   });
+  expect(
+    screen.queryByRole('button', { name: 'Delete token' })
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Token')).not.toHaveAttribute('placeholder');
 });
 
 test('clears the field validation error after input', async () => {
@@ -277,8 +276,9 @@ test('saves LLM settings while retaining the API key', async () => {
   await selectTab(user, 'LLM');
   expect(screen.getByLabelText('API key')).toHaveValue('');
   const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
-  expect(screen.getByLabelText('API key')).toHaveAccessibleDescription(
-    'Set (••••wxyz); leave empty to keep it.'
+  expect(screen.getByLabelText('API key')).toHaveAttribute(
+    'placeholder',
+    'Leave empty to keep the saved API key'
   );
 
   await user.type(baseURL, 'https://llm.example/v1');
