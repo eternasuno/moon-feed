@@ -203,7 +203,7 @@ const RunLimits = (props: LimitsProps) => {
       <p class="-mt-2 text-sm text-base-content/60">
         {t('script.limits.hint')}
       </p>
-      <div class="divide-y divide-base-300">
+      <div class="grid gap-x-6 gap-y-5 md:grid-cols-2">
         <InheritableNumberField
           name="interval_min"
           label={t('script.interval')}

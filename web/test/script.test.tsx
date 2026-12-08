@@ -41,8 +41,15 @@ const overrideGlobalInterval = async (
   value: string
 ) => {
   const interval = screen.getByRole('spinbutton', { name: 'Run interval' });
-  expect(interval).toHaveValue(null);
-  expect(interval).toHaveAccessibleDescription(/Global default · 60/);
+  expect(interval).toBeDisabled();
+  expect(interval).toHaveValue(60);
+  await user.click(
+    screen.getByRole('switch', {
+      name: 'Use global default for Run interval',
+    })
+  );
+  expect(interval).toHaveValue(60);
+  await user.clear(interval);
   await user.type(interval, value);
 };
 
@@ -222,6 +229,9 @@ const overrideDraftLimits = async (
     ['Memory limit', '64'],
   ] as const) {
     const field = screen.getByRole('spinbutton', { name: label });
+    await user.click(
+      screen.getByRole('switch', { name: `Use global default for ${label}` })
+    );
     await user.clear(field);
     await user.type(field, override);
   }

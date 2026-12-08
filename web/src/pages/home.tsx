@@ -272,12 +272,7 @@ const RunDetails = (props: { script: ScriptSummary }) => {
       : (props.script.last_run?.started_at ?? null);
 
   return (
-    <Show
-      when={lastRun() !== null}
-      fallback={
-        <p class="mt-2 text-sm text-base-content/60">{t('scripts.neverRun')}</p>
-      }
-    >
+    <Show when={lastRun() !== null}>
       <dl class="mt-2 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
         <div class="flex flex-wrap gap-x-2">
           <dt class="text-base-content/60">{t('scripts.lastRun')}</dt>

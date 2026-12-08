@@ -109,7 +109,12 @@ const TrialItems = (props: { items: Array<TrialItem> }) => {
 
   return (
     <section class="grid gap-2">
-      <h3 class="text-sm font-semibold">{t('script.items')}</h3>
+      <h3 class="flex items-center gap-2 text-sm font-semibold">
+        {t('script.items')}
+        <span class="badge badge-ghost badge-sm tabular-nums">
+          {props.items.length}
+        </span>
+      </h3>
       <Show
         when={props.items.length}
         fallback={

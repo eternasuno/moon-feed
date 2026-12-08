@@ -139,7 +139,10 @@ export const NumberField = (
   );
 };
 
-/** An empty input follows the global default. */
+/**
+ * A missing entry (a disabled input following its global default) reads as
+ * null. Callers validate enabled inputs, which are required, before reading.
+ */
 export const readOptionalNumber = (data: FormData, name: string) => {
   const value = data.get(name);
 

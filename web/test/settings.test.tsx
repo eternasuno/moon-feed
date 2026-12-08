@@ -41,10 +41,7 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
   expect(fetching.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/test'
   );
-  const browserless = await selectTab(user, 'Browserless');
-  expect(browserless.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(
-    ''
-  );
+  expect(fetching.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('');
   const llm = await selectTab(user, 'LLM');
   expect(llm.getAllByRole('spinbutton')).toHaveLength(2);
   expect(
@@ -53,6 +50,36 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
   expect(
     llm.getByRole('spinbutton', { name: 'Daily token limit' })
   ).toHaveValue(0);
+});
+
+test('moves between the three settings tabs with the keyboard', async () => {
+  const { user } = renderApp('/settings');
+  const list = await screen.findByRole('tablist', { name: 'Settings' });
+  const tabs = within(list).getAllByRole('tab');
+  expect(tabs.map((tab) => tab.textContent)).toStrictEqual([
+    'Scheduling and defaults',
+    'Fetching',
+    'LLM',
+  ]);
+  const expectSelected = (name: string) => {
+    const tab = screen.getByRole('tab', { name });
+    expect(tab).toHaveFocus();
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(tabs.filter((other) => other.tabIndex === 0)).toStrictEqual([tab]);
+    expect(screen.getByRole('tabpanel', { name })).toBeVisible();
+  };
+
+  tabs[0]?.focus();
+  await user.keyboard('{ArrowRight}');
+  expectSelected('Fetching');
+  await user.keyboard('{End}');
+  expectSelected('LLM');
+  await user.keyboard('{ArrowRight}');
+  expectSelected('Scheduling and defaults');
+  await user.keyboard('{ArrowLeft}');
+  expectSelected('LLM');
+  await user.keyboard('{Home}');
+  expectSelected('Scheduling and defaults');
 });
 
 test('saves all settings and displays the server response', async () => {
@@ -111,7 +138,7 @@ test('sets the Browserless endpoint and token', async () => {
     browserless_token: '••••3456',
   });
   const { user } = renderApp('/settings');
-  const panel = await selectTab(user, 'Browserless');
+  const panel = await selectTab(user, 'Fetching');
   expect(panel.getByText('Saved')).toBeVisible();
   const endpoint = await screen.findByRole('textbox', { name: 'Endpoint' });
   expect(screen.getByLabelText('Token')).not.toHaveAttribute('placeholder');
@@ -126,7 +153,7 @@ test('sets the Browserless endpoint and token', async () => {
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(
-    within(screen.getByRole('tabpanel', { name: 'Browserless' })).getByText(
+    within(screen.getByRole('tabpanel', { name: 'Fetching' })).getByText(
       'Saved'
     )
   ).toBeVisible();
@@ -151,7 +178,7 @@ test('deletes a saved Browserless token from the section footer', async () => {
   });
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
-  await selectTab(user, 'Browserless');
+  await selectTab(user, 'Fetching');
   await user.click(await screen.findByRole('button', { name: 'Delete token' }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();

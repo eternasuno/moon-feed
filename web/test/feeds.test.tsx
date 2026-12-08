@@ -8,29 +8,36 @@ import { renderApp } from './render';
 
 const globalMaxItems = 37;
 
+const useGlobal = (editor: ReturnType<typeof within>) =>
+  editor.getByRole('switch', {
+    name: 'Use global default for Maximum items',
+  });
+
 const exerciseInheritedLimit = async (
   editor: ReturnType<typeof within>,
   user: ReturnType<typeof renderApp>['user']
 ) => {
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
-  const resetName = 'Reset Maximum items to the global default';
 
   expect(maxItems).toBeVisible();
-  expect(maxItems).toBeEnabled();
-  expect(maxItems).toHaveValue(null);
-  expect(maxItems).toHaveAccessibleDescription(/Global default · 37 items/);
+  expect(maxItems).toBeDisabled();
+  expect(maxItems).toHaveValue(globalMaxItems);
+  expect(useGlobal(editor)).toBeChecked();
 
+  await user.click(useGlobal(editor));
+  expect(maxItems).toBeEnabled();
+  expect(maxItems).toHaveValue(globalMaxItems);
+  await user.clear(maxItems);
   await user.type(maxItems, '14');
   expect(maxItems).toHaveValue(14);
-  expect(editor.getByText('Custom', { exact: true })).toBeVisible();
-  const reset = editor.getByRole('button', { name: resetName });
-  expect(reset).toBeVisible();
 
-  await user.click(reset);
-  expect(maxItems).toHaveValue(null);
-  expect(maxItems).toHaveFocus();
-  expect(maxItems).toHaveAccessibleDescription(/Global default · 37 items/);
-  expect(editor.queryByRole('button', { name: resetName })).toBeNull();
+  await user.click(useGlobal(editor));
+  expect(maxItems).toBeDisabled();
+  expect(maxItems).toHaveValue(globalMaxItems);
+
+  await user.click(useGlobal(editor));
+  expect(maxItems).toHaveValue(14);
+  await user.click(useGlobal(editor));
 };
 
 test('adds a feed with a server-provided name', async () => {
@@ -47,7 +54,9 @@ test('adds a feed with a server-provided name', async () => {
   const editor = within(dialog);
   await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
-  expect(maxItems).toHaveValue(null);
+  expect(maxItems).toBeDisabled();
+  await user.click(useGlobal(editor));
+  await user.clear(maxItems);
   await user.type(maxItems, '12');
   expect(maxItems).toHaveValue(12);
   await user.click(editor.getByRole('button', { name: /^Save feed/ }));
@@ -59,6 +68,34 @@ test('adds a feed with a server-provided name', async () => {
   expect(dialog).not.toBeInTheDocument();
   expect(create).toHaveBeenCalledExactlyOnceWith(
     { url: feed.url, max_items: 12 },
+    expect.any(AbortSignal)
+  );
+});
+
+test('requires a value while the item limit is custom', async () => {
+  const feed = makeFeed({ max_items: null });
+  vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([feed]);
+  vi.mocked(create).mockResolvedValue(feed);
+  const { user } = renderApp('/feeds');
+  await user.click(await screen.findByRole('button', { name: 'Add feed' }));
+  const editor = within(
+    await screen.findByRole('dialog', { name: 'Add feed' })
+  );
+  await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+  const save = editor.getByRole('button', { name: /^Save feed/ });
+
+  await user.click(useGlobal(editor));
+  await user.clear(maxItems);
+  await user.click(save);
+  expect(maxItems).toBeInvalid();
+  expect(create).not.toHaveBeenCalled();
+
+  await user.click(useGlobal(editor));
+  await user.click(save);
+  expect(await screen.findByText('Feed saved.')).toBeVisible();
+  expect(create).toHaveBeenCalledExactlyOnceWith(
+    { url: feed.url, max_items: null },
     expect.any(AbortSignal)
   );
 });
@@ -173,12 +210,9 @@ test('resets a saved maximum-items override to the global default', async () => 
   const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
   expect(maxItems).toHaveValue(12);
-  await user.click(
-    editor.getByRole('button', {
-      name: 'Reset Maximum items to the global default',
-    })
-  );
-  expect(maxItems).toHaveValue(null);
+  expect(useGlobal(editor)).not.toBeChecked();
+  await user.click(useGlobal(editor));
+  expect(maxItems).toBeDisabled();
   await user.click(editor.getByRole('button', { name: /^Save feed/ }));
 
   expect(await screen.findByText('Feed saved.')).toBeVisible();

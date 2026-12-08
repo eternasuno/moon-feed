@@ -19,7 +19,8 @@ test('Add a feed', async ({ page }) => {
   const url = `${fixtureURL}/rss.xml`;
   const editor = await openFeedEditor(page, name, url);
   const maxItems = editor.getByRole('spinbutton', { name: '最多条目数' });
-  await expect(maxItems).toHaveValue('');
+  await expect(maxItems).toBeDisabled();
+  await editor.getByRole('switch', { name: '最多条目数使用全局默认' }).click();
   await maxItems.fill('5');
   await editor.getByRole('button', { name: '保存订阅源' }).click();
   await expect(editor).toBeHidden();
