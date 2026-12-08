@@ -18,10 +18,9 @@ test('Add a feed', async ({ page }) => {
   const name = `新闻订阅源 ${randomUUID()}`;
   const url = `${fixtureURL}/rss.xml`;
   const editor = await openFeedEditor(page, name, url);
-  const useGlobal = editor.getByRole('checkbox', { name: /^使用全局设置/ });
-  await expect(useGlobal).toBeChecked();
-  await useGlobal.uncheck();
-  await editor.getByRole('spinbutton', { name: '最多条目数' }).fill('5');
+  const maxItems = editor.getByRole('spinbutton', { name: '最多条目数' });
+  await expect(maxItems).toHaveValue('');
+  await maxItems.fill('5');
   await editor.getByRole('button', { name: '保存订阅源' }).click();
   await expect(editor).toBeHidden();
 

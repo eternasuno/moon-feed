@@ -12,35 +12,25 @@ const exerciseInheritedLimit = async (
   editor: ReturnType<typeof within>,
   user: ReturnType<typeof renderApp>['user']
 ) => {
-  const useGlobal = editor.getByRole('checkbox', {
-    name: `Use the global setting (${globalMaxItems} items)`,
-  });
-  const maxItems = () =>
-    editor.getByRole('spinbutton', { name: 'Maximum items' });
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+  const resetName = 'Reset Maximum items to the global default';
 
-  expect(useGlobal).toBeChecked();
-  expect(maxItems()).toBeVisible();
-  expect(maxItems()).toBeDisabled();
-  expect(maxItems()).toHaveValue(globalMaxItems);
+  expect(maxItems).toBeVisible();
+  expect(maxItems).toBeEnabled();
+  expect(maxItems).toHaveValue(null);
+  expect(maxItems).toHaveAccessibleDescription(/Global default · 37 items/);
 
-  await user.click(useGlobal);
-  const customLimit = maxItems();
-  expect(customLimit).toBeEnabled();
-  await user.clear(customLimit);
-  await user.type(customLimit, '14');
-  expect(maxItems()).toHaveValue(14);
+  await user.type(maxItems, '14');
+  expect(maxItems).toHaveValue(14);
+  expect(editor.getByText('Custom', { exact: true })).toBeVisible();
+  const reset = editor.getByRole('button', { name: resetName });
+  expect(reset).toBeVisible();
 
-  await user.click(useGlobal);
-  expect(maxItems()).toBeVisible();
-  expect(maxItems()).toBeDisabled();
-  expect(maxItems()).toHaveValue(globalMaxItems);
-
-  await user.click(useGlobal);
-  expect(maxItems()).toBeEnabled();
-  expect(maxItems()).toHaveValue(14);
-
-  await user.click(useGlobal);
-  expect(useGlobal).toBeChecked();
+  await user.click(reset);
+  expect(maxItems).toHaveValue(null);
+  expect(maxItems).toHaveFocus();
+  expect(maxItems).toHaveAccessibleDescription(/Global default · 37 items/);
+  expect(editor.queryByRole('button', { name: resetName })).toBeNull();
 };
 
 test('adds a feed with a server-provided name', async () => {
@@ -56,15 +46,10 @@ test('adds a feed with a server-provided name', async () => {
   });
   const editor = within(dialog);
   await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
-  await user.click(
-    editor.getByRole('checkbox', {
-      name: 'Use the global setting (20 items)',
-    })
-  );
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
-  expect(maxItems).toHaveValue(20);
-  await user.clear(maxItems);
+  expect(maxItems).toHaveValue(null);
   await user.type(maxItems, '12');
+  expect(maxItems).toHaveValue(12);
   await user.click(editor.getByRole('button', { name: /^Save feed/ }));
 
   expect(await screen.findByRole('heading', { name: feed.name })).toBeVisible();
@@ -165,6 +150,35 @@ test('edits an inherited feed and saves the global item limit after editing a cu
   );
   const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
   await exerciseInheritedLimit(editor, user);
+  await user.click(editor.getByRole('button', { name: /^Save feed/ }));
+
+  expect(await screen.findByText('Feed saved.')).toBeVisible();
+  expect(update).toHaveBeenCalledExactlyOnceWith(
+    feed.id,
+    { url: feed.url, name: feed.name, max_items: null },
+    expect.any(AbortSignal)
+  );
+});
+
+test('resets a saved maximum-items override to the global default', async () => {
+  const feed = makeFeed({ max_items: 12 });
+  const changed = { ...feed, max_items: null };
+  vi.mocked(list).mockResolvedValueOnce([feed]).mockResolvedValue([changed]);
+  vi.mocked(update).mockResolvedValue(changed);
+  const { user } = renderApp('/feeds');
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Edit Example News' })
+  );
+  const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+  expect(maxItems).toHaveValue(12);
+  await user.click(
+    editor.getByRole('button', {
+      name: 'Reset Maximum items to the global default',
+    })
+  );
+  expect(maxItems).toHaveValue(null);
   await user.click(editor.getByRole('button', { name: /^Save feed/ }));
 
   expect(await screen.findByText('Feed saved.')).toBeVisible();
