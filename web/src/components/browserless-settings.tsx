@@ -25,7 +25,7 @@ export const BrowserlessSection = (props: SectionProps) => {
       <SecretField
         name="browserless_token"
         label={t('settings.browserless_token')}
-        clearLabel={t('settings.browserless_tokenClear')}
+        removeLabel={t('settings.browserless_tokenClear')}
         mask={props.settings.browserless_token}
         error={props.error}
       />

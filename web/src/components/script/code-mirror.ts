@@ -59,8 +59,8 @@ const themeHighlight = HighlightStyle.define([
 ]);
 
 const editorTheme = EditorView.theme({
-  '&': { maxHeight: '65dvh', fontSize: '0.875rem' },
-  '.cm-scroller': { minHeight: 'min(22rem, 55dvh)' },
+  '&': { maxHeight: '75dvh', fontSize: '0.875rem' },
+  '.cm-scroller': { minHeight: 'min(30rem, 60dvh)' },
   '.cm-content': { padding: '0.5rem 0', caretColor: 'currentColor' },
   '.cm-line': { padding: '0 0.75rem' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },

@@ -21,7 +21,7 @@ export const LLMSection = (props: SectionProps) => {
       <SecretField
         name="llm_api_key"
         label={t('settings.llm_api_key')}
-        clearLabel={t('settings.llm_api_keyClear')}
+        removeLabel={t('settings.llm_api_keyClear')}
         mask={props.settings.llm_api_key}
         error={props.error}
       />

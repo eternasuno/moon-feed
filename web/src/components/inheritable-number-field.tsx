@@ -11,7 +11,11 @@ type InheritableNumberFieldProps = {
   value: number | null;
   global: number;
   error?: unknown;
-  size?: 'md' | 'sm';
+  /**
+   * `row` puts the label beside the input, for settings lists; `stacked`
+   * puts it above a full-width input, like the other fields of a form.
+   */
+  layout?: 'row' | 'stacked';
 };
 
 export const InheritableNumberField = (props: InheritableNumberFieldProps) => {
@@ -32,12 +36,11 @@ export const InheritableNumberField = (props: InheritableNumberFieldProps) => {
 
   return (
     <div
-      class={[
-        'grid gap-3 py-4 sm:items-start',
-        props.size === 'sm'
-          ? 'sm:grid-cols-[1fr_11rem]'
-          : 'sm:grid-cols-[1fr_15rem]',
-      ]}
+      class={
+        props.layout === 'stacked'
+          ? 'grid gap-2'
+          : 'grid gap-3 py-4 sm:grid-cols-[1fr_15rem] sm:items-start'
+      }
     >
       <FieldText {...props} id={id} />
       <div class="grid gap-1.5">
@@ -70,12 +73,24 @@ const FieldText = (props: InheritableNumberFieldProps & { id: string }) => {
       unit: props.unit,
     });
 
+  const stacked = () => props.layout === 'stacked';
+
+  // Stacked fields read like the other form fields: label, input, then the
+  // description as a hint below it.
   return (
-    <div class="min-w-0">
+    <div class={stacked() ? 'contents' : 'min-w-0'}>
       <label for={props.id} class="text-sm font-medium">
         {props.label}
       </label>
-      <p id={`${props.id}-desc`} class="text-sm text-base-content/60">
+      <p
+        id={`${props.id}-desc`}
+        class={[
+          'text-sm',
+          stacked()
+            ? 'order-last text-base-content/70'
+            : 'text-base-content/60',
+        ]}
+      >
         {props.description ? `${props.description} ${range()}` : range()}
       </p>
     </div>

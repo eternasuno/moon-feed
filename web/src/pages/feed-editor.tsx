@@ -126,10 +126,9 @@ const FeedFields = (props: {
         value={props.feed?.name ?? ''}
         error={fieldError(props.error, 'name')}
       />
-      <div class="divider my-0" />
       <InheritableNumberField
         name="max_items"
-        size="sm"
+        layout="stacked"
         label={t('feeds.maxItems')}
         description={t('feeds.maxItems.hint')}
         unit={t('settings.unit.items')}

@@ -173,44 +173,30 @@ const CodePanel = (props: { workspace: Workspace }) => {
   );
 
   return (
-    <div class="@container min-w-0">
-      <div class="grid min-w-0 gap-4 @5xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @5xl:items-start">
-        <div class="grid min-w-0 gap-3">
-          <div class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100">
-            <CodeToolbar workspace={props.workspace} />
-            <div
-              ref={(host) => {
-                props.workspace.refs.editorHost = host;
-              }}
-              class="min-w-0"
-            />
-          </div>
-          <Show when={codeError()}>
-            {(error) => <ErrorAlert id={errorId} error={error()} />}
-          </Show>
-        </div>
-        <RunOutput workspace={props.workspace} />
+    <div class="grid min-w-0 gap-4">
+      <div class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-100">
+        <CodeToolbar workspace={props.workspace} />
+        <div
+          ref={(host) => {
+            props.workspace.refs.editorHost = host;
+          }}
+          class="min-w-0"
+        />
       </div>
+      <Show when={codeError()}>
+        {(error) => <ErrorAlert id={errorId} error={error()} />}
+      </Show>
+      <RunOutput workspace={props.workspace} />
     </div>
   );
 };
 
 const RunOutput = (props: { workspace: Workspace }) => {
-  const { t } = useI18n();
   const preview = () => props.workspace.preview;
 
   return (
-    <div class="grid min-w-0 gap-4">
-      <Show
-        when={preview().result() || preview().error()}
-        fallback={
-          <p class="rounded-box border border-dashed border-base-300 bg-base-100 p-6 text-center text-sm text-base-content/70">
-            {t('script.trialHint')}
-          </p>
-        }
-      >
-        <TrialOutput result={preview().result()} error={preview().error()} />
-      </Show>
+    <>
+      <TrialOutput result={preview().result()} error={preview().error()} />
       <Show when={props.workspace.saved()}>
         {(script) => (
           <div class="rounded-box border border-base-300 bg-base-100 p-4 sm:p-5">
@@ -218,7 +204,7 @@ const RunOutput = (props: { workspace: Workspace }) => {
           </div>
         )}
       </Show>
-    </div>
+    </>
   );
 };
 

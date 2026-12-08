@@ -39,8 +39,6 @@ export const zh = {
   'script.trial': '试运行',
   'script.trialPending': '正在试运行…',
   'script.trialResult': '试运行结果',
-  'script.trialHint':
-    '点击“试运行”，用当前代码（无需保存）生成一次输出，结果会显示在这里。',
   'script.elapsed': '用时 {ms} 毫秒',
   'script.items': '条目',
   'script.noItems': '没有条目',
@@ -97,8 +95,6 @@ export const en = {
   'script.trial': 'Trial run',
   'script.trialPending': 'Running trial…',
   'script.trialResult': 'Trial result',
-  'script.trialHint':
-    'Choose Trial run to build an output from the current code without saving; the result appears here.',
   'script.elapsed': 'Elapsed: {ms} ms',
   'script.items': 'Items',
   'script.noItems': 'No items',

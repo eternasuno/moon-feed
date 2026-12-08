@@ -114,7 +114,7 @@ test('sets the Browserless endpoint and token', async () => {
     'Not set.'
   );
   expect(
-    screen.queryByRole('checkbox', { name: 'Clear the saved token' })
+    screen.queryByRole('button', { name: 'Remove the saved token' })
   ).not.toBeInTheDocument();
 
   await user.type(endpoint, ' https://chrome.example ');
@@ -134,7 +134,7 @@ test('sets the Browserless endpoint and token', async () => {
   );
 });
 
-test('clears a saved Browserless token', async () => {
+test('removes a saved Browserless token, with undo', async () => {
   vi.mocked(getSettings).mockResolvedValue({
     ...makeSettings(),
     browserless_token: '••••3456',
@@ -142,8 +142,20 @@ test('clears a saved Browserless token', async () => {
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
   await selectTab(user, 'Fetching');
+  const remove = await screen.findByRole('button', {
+    name: 'Remove the saved token',
+  });
+  await user.click(remove);
+  expect(screen.queryByLabelText('Token')).not.toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'The saved value (••••3456) is removed when you save settings.'
+    )
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(screen.getByLabelText('Token')).toBeVisible();
   await user.click(
-    await screen.findByRole('checkbox', { name: 'Clear the saved token' })
+    screen.getByRole('button', { name: 'Remove the saved token' })
   );
   await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 

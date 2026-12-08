@@ -8,6 +8,8 @@ type FieldProps = {
   label: string;
   hint?: string;
   error?: unknown;
+  /** A small control shown at the end of the label row. */
+  action?: JSX.Element;
 };
 
 type FieldWithRange = FieldProps & { range?: string };
@@ -31,6 +33,7 @@ const Field = (
             {props.range}
           </span>
         </Show>
+        {props.action}
       </div>
       {props.children}
       <Show when={props.hint}>
