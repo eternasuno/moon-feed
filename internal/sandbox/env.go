@@ -41,7 +41,8 @@ func environment(r *lua.Runtime) *lua.Table {
 }
 
 func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
-	ctx, html, browserless := r.NewTable(), r.NewTable(), r.NewTable()
+	ctx, html, browserless, json := r.NewTable(), r.NewTable(), r.NewTable(), r.NewTable()
+	timeLib := r.NewTable()
 	lua.SolemnlyDeclareCompliance(safeFlags,
 		r.SetEnvGoFunc(ctx, "feeds", run.luaFeeds, 0, false),
 		r.SetEnvGoFunc(ctx, "cache", run.luaCache, 2, false),
@@ -53,9 +54,14 @@ func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
 		r.SetEnvGoFunc(ctx, "llm", run.luaLLM, 2, false),
 		r.SetEnvGoFunc(html, "select", run.luaSelect, 4, false),
 		r.SetEnvGoFunc(browserless, "unblock", run.luaUnblock, 2, false),
+		r.SetEnvGoFunc(json, "decode", luaJSONDecode, 1, false),
+		r.SetEnvGoFunc(json, "encode", run.luaJSONEncode, 1, false),
+		r.SetEnvGoFunc(timeLib, "parse", run.luaTimeParse, 3, false),
 	)
 	r.SetEnv(ctx, "html", lua.TableValue(html))
 	r.SetEnv(ctx, "browserless", lua.TableValue(browserless))
+	r.SetEnv(ctx, "json", lua.TableValue(json))
+	r.SetEnv(ctx, "time", lua.TableValue(timeLib))
 
 	return ctx
 }

@@ -81,6 +81,7 @@ type execution struct {
 	logLines  int
 	logBytes  int
 	truncated bool
+	zones     map[string]*time.Location
 }
 
 func (run *execution) run(code string) (value any, err error) {

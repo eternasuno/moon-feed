@@ -131,7 +131,11 @@ func decodeNumbers(v any, depth int) (any, error) {
 			return value.Float64()
 		}
 
-		return value.Int64()
+		if integer, err := value.Int64(); err == nil {
+			return integer, nil
+		}
+
+		return value.Float64()
 	case []any:
 		return decodeArrayNumbers(value, depth)
 	case map[string]any:
@@ -146,16 +150,23 @@ func decodeArrayNumbers(values []any, depth int) ([]any, error) {
 		return nil, fmt.Errorf("nesting depth exceeds 64")
 	}
 
-	for index, item := range values {
+	kept := values[:0]
+	for _, item := range values {
+		if item == nil {
+			continue
+		}
+
 		decoded, err := decodeNumbers(item, depth+1)
 		if err != nil {
 			return nil, err
 		}
 
-		values[index] = decoded
+		kept = append(kept, decoded)
 	}
 
-	return values, nil
+	clear(values[len(kept):])
+
+	return kept, nil
 }
 
 func decodeObjectNumbers(values map[string]any, depth int) (map[string]any, error) {

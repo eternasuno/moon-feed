@@ -149,8 +149,27 @@ func TestToGoStopsBeforeExpandingSharedTables(t *testing.T) {
 	}
 }
 
+func TestDecodeOutOfRangeIntegerAsFloat(t *testing.T) {
+	for input, want := range map[string]float64{
+		"9223372036854775808":  9223372036854775808.0,
+		"-9223372036854775809": -9223372036854775809.0,
+	} {
+		if got, err := luavalue.Decode([]byte(input)); err != nil || got != want {
+			t.Errorf("Decode(%q) = %v, %v, want %v", input, got, err, want)
+		}
+	}
+}
+
+func TestDecodeDropsArrayNulls(t *testing.T) {
+	got, err := luavalue.Decode([]byte(`[null, 1, null, {"a": [null], "b": null}, null]`))
+	want := []any{int64(1), map[string]any{"a": []any{}, "b": nil}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Decode = %#v, %v, want %#v", got, err, want)
+	}
+}
+
 func TestJSONErrors(t *testing.T) {
-	for _, input := range []string{"1 true", "{", "9223372036854775808", "1e500"} {
+	for _, input := range []string{"1 true", "{", "1e500"} {
 		if _, err := luavalue.Decode([]byte(input)); err == nil {
 			t.Errorf("Decode(%q) succeeded", input)
 		}
