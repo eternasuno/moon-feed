@@ -21,7 +21,7 @@ func (s *Server) toScriptDetail(script catalog.ScriptDetail) scriptDetail {
 }
 
 func (s *Server) outputURL(id string) string {
-	return s.Config.AppURL.String() + "/rss/" + id + ".xml"
+	return s.Config.RSSURL.String() + "/rss/" + id + ".xml"
 }
 
 func (s *Server) handleListScripts(w http.ResponseWriter, r *http.Request) {

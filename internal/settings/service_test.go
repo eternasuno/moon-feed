@@ -71,6 +71,8 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 	want.DefaultMaxItems = 100
 	want.DefaultTimeoutSec = 90
 	want.UserAgent = "custom-agent/1.0"
+	want.RSSAuthUsername = "reader"
+	want.RSSAuthPassword = "rss-test-password"
 	if err := svc.Save(t.Context(), want); err != nil {
 		t.Fatal(err)
 	}

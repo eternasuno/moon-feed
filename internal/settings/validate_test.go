@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/eternasuno/moon-feed/internal/settings"
@@ -66,6 +67,46 @@ func TestValidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			v := settings.Defaults("test")
 			tt.edit(&v)
+			err := v.Validate()
+			if tt.field != "" {
+				assertValidationField(t, err, tt.field)
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestValidateRSSAuth(t *testing.T) {
+	password := strings.Repeat("密", 16)
+	tests := []struct {
+		name     string
+		username string
+		password string
+		field    string
+	}{
+		{name: "empty credentials"},
+		{name: "empty password", username: "reader"},
+		{name: "username with colon", username: "reader:", field: "rss_auth_username"},
+		{name: "username with tab", username: "reader\t", field: "rss_auth_username"},
+		{name: "username with DEL", username: "reader\x7f", field: "rss_auth_username"},
+		{name: "username with NUL", username: "reader\x00", field: "rss_auth_username"},
+		{name: "password with 15 code points", password: strings.Repeat("密", 15), field: "rss_auth_password"},
+		{name: "password with 16 code points", password: password},
+		{name: "password with tab", password: password + "\t", field: "rss_auth_password"},
+		{name: "password with DEL", password: password + "\x7f", field: "rss_auth_password"},
+		{name: "password with unit separator", password: password + "\x1f", field: "rss_auth_password"},
+		{name: "password with colon", password: ":" + strings.Repeat("密", 15)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := settings.Defaults("test")
+			v.RSSAuthUsername = tt.username
+			v.RSSAuthPassword = tt.password
 			err := v.Validate()
 			if tt.field != "" {
 				assertValidationField(t, err, tt.field)

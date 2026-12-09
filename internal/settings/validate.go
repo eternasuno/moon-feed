@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // ValidationError identifies an invalid settings key.
@@ -41,7 +42,11 @@ func (s Settings) Validate() error {
 		return err
 	}
 
-	return s.validateLLM()
+	if err := s.validateLLM(); err != nil {
+		return err
+	}
+
+	return s.validateRSSAuth()
 }
 
 func (s Settings) validateBrowserless() error {
@@ -70,6 +75,21 @@ func (s Settings) validateLLM() error {
 	return nil
 }
 
+func (s Settings) validateRSSAuth() error {
+	switch {
+	case strings.ContainsRune(s.RSSAuthUsername, ':'):
+		return &ValidationError{"rss_auth_username", "must not contain a colon"}
+	case strings.ContainsFunc(s.RSSAuthUsername, isASCIIControl):
+		return &ValidationError{"rss_auth_username", "must not contain control characters"}
+	case strings.ContainsFunc(s.RSSAuthPassword, isASCIIControl):
+		return &ValidationError{"rss_auth_password", "must not contain control characters"}
+	case s.RSSAuthPassword != "" && utf8.RuneCountInString(s.RSSAuthPassword) < 16:
+		return &ValidationError{"rss_auth_password", "must be at least 16 characters"}
+	}
+
+	return nil
+}
+
 // rangeMessage describes an inclusive integer range for validation errors.
 func rangeMessage(lo, hi int, unit string) string {
 	return fmt.Sprintf("must be between %d and %d %s", lo, hi, unit)
@@ -83,5 +103,9 @@ func isServiceURL(raw string) bool {
 }
 
 func invalidHeaderChar(r rune) bool {
-	return (r < ' ' && r != '\t') || r == 0x7f
+	return r != '\t' && isASCIIControl(r)
+}
+
+func isASCIIControl(r rune) bool {
+	return r < ' ' || r == 0x7f
 }

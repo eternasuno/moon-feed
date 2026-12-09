@@ -30,6 +30,7 @@ const readScriptInput = (data: FormData, code: string): ScriptInput => ({
   timeout_sec: readOptionalNumber(data, 'timeout_sec'),
   memory_mib: readOptionalNumber(data, 'memory_mib'),
   cache_mib: readOptionalNumber(data, 'cache_mib'),
+  auth_required: data.has('auth_required'),
 });
 
 const focusField = (form: HTMLFormElement, name: string) => {

@@ -94,8 +94,16 @@ return {title="Feed & Friends"..control, link="https://publication.test/", descr
 		t.Fatalf("RSS content type = %q", contentType)
 	}
 
+	wantOutputURL := rssOrigin + "/rss/" + id + ".xml"
+	detail := decode[struct {
+		OutputURL string `json:"output_url"`
+	}](t, f.request(t, http.MethodGet, scriptsPath+"/"+id, nil, http.StatusOK))
+	if detail.OutputURL != wantOutputURL {
+		t.Fatalf("output URL = %q, want %q", detail.OutputURL, wantOutputURL)
+	}
+
 	xml := rec.Body.String()
-	assertContains(t, xml, `<rss version="2.0"`, `<guid isPermaLink="false">older</guid>`, `<guid isPermaLink="false">newer</guid>`,
+	assertContains(t, xml, `<atom:link href="`+wantOutputURL+`" rel="self"`, `<rss version="2.0"`, `<guid isPermaLink="false">older</guid>`, `<guid isPermaLink="false">newer</guid>`,
 		`<pubDate>Thu, 01 Jan 2026 08:00:00 +0000</pubDate>`, `A &lt; B &amp; C`, `&lt;b&gt;Text&lt;/b&gt;`)
 	feed := parseRSS(t, xml)
 	if feed.Title != "Feed & Friends" || len(feed.Items) != 2 || feed.Items[0].GUID != "older" || feed.Items[1].GUID != "newer" {

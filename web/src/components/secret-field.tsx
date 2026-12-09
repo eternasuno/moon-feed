@@ -1,7 +1,10 @@
 import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
 
-export type SecretName = 'browserless_token' | 'llm_api_key';
+export type SecretName =
+  | 'browserless_token'
+  | 'llm_api_key'
+  | 'rss_auth_password';
 
 /** The form field a delete button submits to clear a saved secret. */
 export const clearField = (name: SecretName) => `${name}_clear`;
@@ -22,6 +25,7 @@ export const SecretField = (props: {
   name: SecretName;
   label: string;
   mask: string;
+  hint?: string;
   error: unknown;
 }) => {
   const { t } = useI18n();
@@ -32,6 +36,7 @@ export const SecretField = (props: {
       type="password"
       autocomplete="new-password"
       label={props.label}
+      hint={props.hint}
       placeholder={props.mask ? t(`settings.${props.name}Keep`) : undefined}
       value=""
       error={fieldError(props.error, props.name)}

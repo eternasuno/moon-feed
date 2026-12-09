@@ -3,7 +3,7 @@ import type { ScriptDetail } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { CopyButton } from '../feedback';
 import { PageHeader } from '../page-header';
-import { ScriptStatus } from '../status-badge';
+import { OutputLock, ScriptStatus } from '../status-badge';
 
 type HeaderProps = {
   script: ScriptDetail | null;
@@ -93,6 +93,9 @@ const OutputDetails = (props: { script: ScriptDetail }) => {
             {props.script.output_url}
           </span>
         </div>
+        <Show when={props.script.auth_required}>
+          <OutputLock />
+        </Show>
         <CopyButton
           class="btn btn-ghost btn-sm btn-square"
           text={props.script.output_url}

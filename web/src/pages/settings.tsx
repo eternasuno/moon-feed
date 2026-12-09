@@ -12,6 +12,7 @@ import { BrowserlessSection } from '../components/browserless-settings';
 import { AsyncBoundary } from '../components/feedback';
 import { fieldError, formError, TextField } from '../components/form-fields';
 import { LLMSection } from '../components/llm-settings';
+import { OutputAuthSection } from '../components/output-auth-settings';
 import { PageHeader } from '../components/page-header';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
 import { SaveFooter, tabSecrets } from '../components/settings-footer';
@@ -22,7 +23,7 @@ import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
 import { readValidSettings, rejectedInput } from './settings-data';
 
-const tabs = ['global', 'fetch', 'llm'] as const;
+const tabs = ['global', 'fetch', 'llm', 'outputAuth'] as const;
 
 type Tab = (typeof tabs)[number];
 
@@ -215,6 +216,9 @@ const SettingsPanels = (props: PanelsProps) => (
     </Panel>
     <Panel {...props} tab="llm">
       <LLMSection settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="outputAuth">
+      <OutputAuthSection settings={props.settings} error={props.error} />
     </Panel>
   </>
 );

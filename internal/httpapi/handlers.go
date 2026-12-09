@@ -14,6 +14,7 @@ type settingsView struct {
 	settings.Settings
 	BrowserlessToken string `json:"browserless_token"`
 	LLMAPIKey        string `json:"llm_api_key"`
+	RSSAuthPassword  string `json:"rss_auth_password"`
 }
 
 // settingsInput keeps a secret when it is omitted or null; an empty string clears it.
@@ -21,11 +22,15 @@ type settingsInput struct {
 	settings.Settings
 	BrowserlessToken *string `json:"browserless_token"`
 	LLMAPIKey        *string `json:"llm_api_key"`
+	RSSAuthPassword  *string `json:"rss_auth_password"`
 }
 
 func maskSettings(v settings.Settings) settingsView {
 	return settingsView{
-		Settings: v, BrowserlessToken: settings.Mask(v.BrowserlessToken), LLMAPIKey: settings.Mask(v.LLMAPIKey),
+		Settings:         v,
+		BrowserlessToken: settings.Mask(v.BrowserlessToken),
+		LLMAPIKey:        settings.Mask(v.LLMAPIKey),
+		RSSAuthPassword:  settings.Mask(v.RSSAuthPassword),
 	}
 }
 
@@ -52,6 +57,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	v, current := input.Settings, s.Settings.Get()
 	v.BrowserlessToken = keepSecret(input.BrowserlessToken, current.BrowserlessToken)
 	v.LLMAPIKey = keepSecret(input.LLMAPIKey, current.LLMAPIKey)
+	v.RSSAuthPassword = keepSecret(input.RSSAuthPassword, current.RSSAuthPassword)
 
 	if err := s.Settings.Save(r.Context(), v); err != nil {
 		var validation *settings.ValidationError

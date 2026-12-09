@@ -38,6 +38,7 @@ export const makeScript = (
   memory_mib: null,
   cache_mib: null,
   output_url: '/rss/script-1.xml',
+  auth_required: false,
   feed_ids: ['feed-1'],
   ...overrides,
 });
@@ -82,6 +83,8 @@ export const makeSettings = (): Settings => ({
   llm_api_key: '',
   llm_model: '',
   llm_timeout_sec: 120,
+  rss_auth_username: '',
+  rss_auth_password: '',
   llm_daily_token_limit: 0,
 });
 

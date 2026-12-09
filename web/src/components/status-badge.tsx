@@ -1,6 +1,22 @@
 import { Show } from 'solid-js';
 import type { RunSummary, ScriptSummary } from '../api/types';
 import { useI18n } from '../i18n';
+import { Icon } from './icons';
+
+export const OutputLock = () => {
+  const { t } = useI18n();
+
+  return (
+    <span
+      role="img"
+      aria-label={t('script.authRequired')}
+      title={t('script.authRequired')}
+      class="shrink-0 text-base-content/70"
+    >
+      <Icon name="lock" />
+    </span>
+  );
+};
 
 type RunState = RunSummary['status'] | 'running' | 'never';
 

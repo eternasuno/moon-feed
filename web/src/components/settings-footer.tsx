@@ -8,6 +8,7 @@ import { clearField, type SecretName } from './secret-field';
 export const tabSecrets: Partial<Record<string, SecretName>> = {
   fetch: 'browserless_token',
   llm: 'llm_api_key',
+  outputAuth: 'rss_auth_password',
 };
 
 export const SaveFooter = (props: {

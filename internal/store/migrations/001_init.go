@@ -101,11 +101,11 @@ CREATE INDEX llm_calls_called_at ON llm_calls(called_at);
 CREATE INDEX llm_calls_script ON llm_calls(script_id) WHERE script_id IS NOT NULL;
 `
 
-// All lists every migration in order. During early development the schema is edited in place and the
-// database is recreated instead of adding migrations.
+// All lists every migration in order. Applied migrations are never edited; schema changes add a new one.
 func All() []*goose.Migration {
 	return []*goose.Migration{
 		goose.NewGoMigration(1, &goose.GoFunc{RunTx: initUp}, nil),
+		goose.NewGoMigration(2, &goose.GoFunc{RunTx: scriptAuthRequiredUp}, nil),
 	}
 }
 

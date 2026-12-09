@@ -29,7 +29,8 @@ On conflict, core.feature wins, then the specification, then the design. Read on
 - Finish only if the running job still owns the run ID. Update the job, publish and sweep on success, and record run history in one transaction. Use the current script status and interval to schedule the next run. Recovery uses the same finish path.
 - Expected conditions (missing rows, a script deleted during its run, values too large for SQLite) are handled with guarded SQL and row counts, never as database errors: a finish whose run ID no longer matches writes nothing and logs it; an oversized output fails the run (previous output kept); an oversized cache value is not stored. Unexpected database errors are never retried: HTTP requests return 500, background work exits the process. Keep corner cases simple as long as stored data stays correct.
 - Failed runs keep their cache writes; trial runs never write the cache, the output or the run history (dispatched LLM calls are still recorded).
-- Secrets (Browserless token, LLM API key) are masked in the API and redacted from logs and errors.
+- Secrets (Browserless token, LLM API key, RSS auth password) are masked in the API and redacted from logs and errors; script runs never receive the RSS credentials.
+- Admin and RSS listeners stay separate: the admin listener returns 404 under `/rss/`, the RSS listener serves only `/rss/{id}.xml` and `/healthz`. Protected outputs accept only HTTP Basic, never an admin session. Output URLs and feed self links use `RSS_URL`; `APP_URL` is only for the admin origin.
 
 ## Verify
 

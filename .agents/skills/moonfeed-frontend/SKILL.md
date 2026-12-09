@@ -19,6 +19,7 @@ This document lists what the admin frontend must do. For frontend layout, visual
 - **Times** are shown relative ("2 minutes ago", locale-aware, refreshing at least every 30 s) with the absolute date-time available; a missing time reads "Never".
 - **Copy to clipboard** reports success or failure.
 - **Unknown addresses** redirect to Home.
+- **Output URLs.** Display and copy the API’s `output_url`, built from the configured `RSS_URL` origin.
 - **Accessibility.** Everything is operable by keyboard; every input, toggle and icon-only action has an accessible name; state such as "selected", "pressed", "current page", "invalid" and "busy" is exposed to assistive technology; dialogs trap focus, close with Esc unless an operation is in progress, and return focus.
 - **Narrow screens.** All pages and navigation remain usable on a 390 px wide screen.
 - Browser storage may be unavailable; the app keeps working without it.
@@ -39,7 +40,7 @@ Data: `GET /api/stats`, `GET /api/scripts`.
 
 - **Overview numbers**: total scripts, scripts whose last run succeeded, scripts whose last run failed, feeds, paused scripts, running now, and today's LLM tokens as "used / limit" (limit 0 → "unlimited"; numbers locale-formatted).
 - **Failed filter**: the user can toggle a filter that shows only scripts whose last run failed; the toggle state is exposed; an empty filtered result says there are no failed scripts.
-- **Script list** (server order), per script: name (opens the script), run status (running while `state=running`; otherwise succeeded/failed from `last_run`; otherwise "never run"), paused status when `status=paused`, last run time (`started_at` while running, else `last_run.started_at`), last success time, last error if any, and an action to copy its output URL (`output_url`).
+- **Script list** (server order), per script: name (opens the script), run status (running while `state=running`; otherwise succeeded/failed from `last_run`; otherwise "never run"), paused status when `status=paused`, a lock badge when `auth_required` is true, last run time (`started_at` while running, else `last_run.started_at`), last success time, last error if any, and an action to copy its output URL (`output_url`).
 - No scripts → an empty-state message. Action: create a new script (`/scripts/new`).
 
 ## Feeds (`/feeds`)
@@ -59,6 +60,7 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 - **Fetching**: user agent (required).
 - **Browserless**: endpoint URL (optional, empty disables), token (secret).
 - **LLM**: base URL (optional, empty disables), API key (secret), default model, request timeout (5–600 s), daily token limit (≥ 0, 0 = unlimited).
+- **Output authentication**. RSS username (`rss_auth_username`, optional, no colon or ASCII control characters) and RSS password (`rss_auth_password`, secret, empty or at least 16 Unicode code points, no ASCII control characters). Protected outputs accept only HTTP Basic with both credentials.
 - Values are prefilled; numbers show their unit and enforce their ranges before submit.
 - **Secrets** are never displayed: the input starts empty and its description says "Not set." or "Set (••••3456); leave empty to keep it."; when a secret is set the user can choose to clear it. Payload: clear chosen → `""`; blank → `null` (unchanged); otherwise the typed value. Endpoint, base URL and model are trimmed.
 - Save: input blocked while saving; success → confirmation "Settings saved." and the form shows the values returned by the server (secret inputs empty again); failure → field or form error.
@@ -67,13 +69,14 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 
 Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feeds`) and global defaults (`GET /api/settings`). The four areas below — code, settings, trial, history — belong to one editing session: unsaved edits in any area survive moving between areas.
 
-- **Summary**: name (or "New script"), run status and paused status (as on Home), output URL with copy (existing only), last error from `last_run.error` labelled as the last error.
+- **Summary**: name (or "New script"), run status, paused status and lock badge (as on Home), output URL with copy (existing only), last error from `last_run.error` labelled as the last error.
 - **Pause / resume** (existing only): `PATCH {status: "paused" | "active"}`; blocked while saving; updates the status without discarding unsaved edits; failure → error.
 - **Settings**: name (required, trimmed); feeds to read (multi-select of all feeds, saved as `feed_ids`; no feeds → message); run interval (15–525600 min), run timeout (30–3600 s), memory limit (16–1024 MiB), cache limit (1–1024 MiB), each either following its global default (a "Use global default" switch named after the field, whose description gives the current global value) → `null`, or a required override prefilled with the global value when switched; a typed override survives switching back and forth.
+- **Output protection**. The settings toggle starts off for new scripts and uses the saved value for existing scripts. When on and either RSS credential is unset, show a warning linking to `/settings` that says nobody can read the feed until both are set.
 - **Code**: Lua editor (CodeMirror 6) with syntax highlighting, line numbers, soft wrap and localized editor texts; accessible name "Lua script"; fixed height, long scripts scroll inside it.
   - Drafts: edits are kept in `localStorage['moonfeed.draft.{id|new}']` (debounced ~350 ms, flushed when leaving the page), restored on open, removed when equal to the saved code. While the code differs from the saved code an "Unsaved draft" notice is visible.
   - Ctrl/⌘+S saves from anywhere on the page.
-- **Save**: create (`POST /api/scripts`) or update (`PATCH`) with name, code, feed_ids and the four overrides. While saving, input is blocked and the save action shows progress. Success → confirmation "Script saved.", draft notice cleared, edits typed during the request remain as a draft; after creating → the address becomes `/scripts/{newId}` (replacing history) and any remaining draft moves to the new id. Failure → field error on its input, otherwise a form error; a message starting with `script:<line>:` marks that line in the editor and brings it into view, only if the editor still contains the submitted code; the mark disappears on the next edit.
+- **Save**: create (`POST /api/scripts`) or update (`PATCH`) with name, code, `feed_ids`, the four overrides and `auth_required` (`true` or `false`). While saving, input is blocked and the save action shows progress. Success → confirmation "Script saved.", draft notice cleared, edits typed during the request remain as a draft; after creating → the address becomes `/scripts/{newId}` (replacing history) and any remaining draft moves to the new id. Failure → field error on its input, otherwise a form error; a message starting with `script:<line>:` marks that line in the editor and brings it into view, only if the editor still contains the submitted code; the mark disappears on the next edit.
 - **Trial run** (new, paused or saved): `POST /api/trial` with `script_id` (saved only), the current editor code, the current feed selection, and the timeout and memory overrides (omitted when following the default). While running: a "Running trial…" indication and no second trial. A new trial replaces the previous result. Result: elapsed time; error (marks the line as for save); items with title, link (only for `http`/`https` URLs), publication date and description (server-sanitized HTML, rendered); "No items" when empty; raw XML; trial logs or "No logs". Request failure → error.
 - **Latest scheduled-run logs** (existing only): `last_logs` or "No logs".
 - **Run history** (existing only): `GET /api/scripts/{id}/runs`, newest first; per run: status, start time, duration ("took 2.5 s"), item count for successful runs, error; the user can open a run to load and read its logs (`GET …/runs/{run_id}`). No runs → "No scheduled runs yet.".
@@ -82,7 +85,7 @@ Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feed
 
 ## Testing
 
-- **Fast tests** (Vitest, `web/test`): cover the behavior above with the API request modules mocked — loading/error/retry, field and form errors, blocked input while pending, request payloads, navigation, drafts, line marking, filters, secrets.
+- **Fast tests** (Vitest, `web/test`): cover the behavior above with the API request modules mocked — loading/error/retry, field and form errors, blocked input while pending, request payloads, navigation, drafts, line marking, filters, secrets, output protection toggle, warning and badges.
 - **End-to-end** (Playwright, `web/e2e`, Chinese locale, the real binary with a temporary database and `e2e/fixtures/server.ts`; harness: `playwright.config.ts`, `e2e/env.ts`, `e2e/auth.setup.ts`):
   - sign in;
   - add a feed with a maximum-items override; an unreachable feed URL shows the error and nothing is saved; delete a feed used by scripts;
@@ -92,5 +95,6 @@ Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feed
   - a trial over its deadline fails and the next trial succeeds; same for the memory limit;
   - a syntax error on save keeps the user on `/scripts/new` with the line error;
   - output before any success / a failing saved trial; copy the output URL;
+  - configure RSS credentials and protect an unpublished script. Verify that valid Basic credentials reach the unpublished 404, that anonymous requests and requests with only an admin session cookie get 401, and that password rotation rejects the old password;
   - fetch and extract a page, and select links from a page, in a trial;
   - configure the LLM and trial-run a script that calls it; Home shows today's tokens.

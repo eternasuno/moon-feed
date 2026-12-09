@@ -93,6 +93,7 @@ test.each([
         timeout_sec: null,
         memory_mib: null,
         cache_mib: null,
+        auth_required: false,
         feed_ids: ['feed-1'],
       },
       expect.any(AbortSignal)
@@ -137,6 +138,7 @@ test.each(['button', 'Ctrl+S'])(
         timeout_sec: null,
         memory_mib: null,
         cache_mib: null,
+        auth_required: false,
         feed_ids: ['feed-1'],
       },
       expect.any(AbortSignal)

@@ -52,7 +52,7 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
   ).toHaveValue(0);
 });
 
-test('moves between the three settings tabs with the keyboard', async () => {
+test('moves between settings tabs with the keyboard', async () => {
   const { user } = renderApp('/settings');
   const list = await screen.findByRole('tablist', { name: 'Settings' });
   const tabs = within(list).getAllByRole('tab');
@@ -60,6 +60,7 @@ test('moves between the three settings tabs with the keyboard', async () => {
     'Scheduling and defaults',
     'Fetching',
     'LLM',
+    'Output authentication',
   ]);
   const expectSelected = (name: string) => {
     const tab = screen.getByRole('tab', { name });
@@ -73,11 +74,11 @@ test('moves between the three settings tabs with the keyboard', async () => {
   await user.keyboard('{ArrowRight}');
   expectSelected('Fetching');
   await user.keyboard('{End}');
-  expectSelected('LLM');
+  expectSelected('Output authentication');
   await user.keyboard('{ArrowRight}');
   expectSelected('Scheduling and defaults');
   await user.keyboard('{ArrowLeft}');
-  expectSelected('LLM');
+  expectSelected('Output authentication');
   await user.keyboard('{Home}');
   expectSelected('Scheduling and defaults');
 });
@@ -123,12 +124,17 @@ test('saves all settings and displays the server response', async () => {
   ).toHaveValue(4);
 });
 
-const submittedSettings: SettingsUpdate = {
+const unchangedSettings: SettingsUpdate = {
   ...makeSettings(),
-  concurrency: 3,
-  user_agent: 'Moonfeed/custom',
   browserless_token: null,
   llm_api_key: null,
+  rss_auth_password: null,
+};
+
+const submittedSettings: SettingsUpdate = {
+  ...unchangedSettings,
+  concurrency: 3,
+  user_agent: 'Moonfeed/custom',
 };
 
 test('sets the Browserless endpoint and token', async () => {
@@ -158,10 +164,9 @@ test('sets the Browserless endpoint and token', async () => {
     )
   ).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...makeSettings(),
+    ...unchangedSettings,
     browserless_endpoint: 'https://chrome.example',
     browserless_token: 'token-123456',
-    llm_api_key: null,
   });
   expect(screen.getByLabelText('Token')).toHaveValue('');
   expect(screen.getByLabelText('Token')).toHaveAttribute(
@@ -183,9 +188,8 @@ test('deletes a saved Browserless token from the section footer', async () => {
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...makeSettings(),
+    ...unchangedSettings,
     browserless_token: '',
-    llm_api_key: null,
   });
   expect(
     screen.queryByRole('button', { name: 'Delete token' })
@@ -317,10 +321,8 @@ test('saves LLM settings while retaining the API key', async () => {
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...makeSettings(),
-    browserless_token: null,
+    ...unchangedSettings,
     llm_base_url: 'https://llm.example/v1',
-    llm_api_key: null,
     llm_model: 'm1',
     llm_daily_token_limit: 50000,
   });

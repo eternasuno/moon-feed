@@ -12,35 +12,47 @@ import (
 
 func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 	id, isRSS := strings.CutSuffix(r.PathValue("file"), ".xml")
-	if !isRSS {
-		s.handleStatic(w, r)
-
-		return
-	}
-
-	if id == "" || strings.ContainsAny(id, ".\\/") {
+	if !isRSS || id == "" || strings.ContainsAny(id, ".\\/") {
 		http.NotFound(w, r)
 
 		return
 	}
 
-	var body, etag string
-	err := s.Outputs.QueryRowContext(r.Context(), `SELECT o.xml, o.etag
-		FROM outputs o JOIN scripts s ON s.id = o.script_id WHERE s.id = ?`, id).Scan(&body, &etag)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.NotFound(w, r)
-
-		return
-	}
-
+	var authRequired bool
+	var body, etag sql.NullString
+	err := s.Outputs.QueryRowContext(r.Context(), `SELECT s.auth_required, o.xml, o.etag
+		FROM scripts s LEFT JOIN outputs o ON o.script_id = s.id WHERE s.id = ?`, id).Scan(&authRequired, &body, &etag)
 	if err != nil {
-		s.writeError(w, r, err)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+		} else {
+			s.writeError(w, r, err)
+		}
 
 		return
+	}
+
+	if authRequired && !s.authorizeRSS(w, r) {
+		return
+	}
+
+	if !body.Valid {
+		http.NotFound(w, r)
+
+		return
+	}
+
+	serveRSS(w, r, id, body.String, etag.String, authRequired)
+}
+
+func serveRSS(w http.ResponseWriter, r *http.Request, id, body, etag string, authRequired bool) {
+	cacheControl := "max-age=300"
+	if authRequired {
+		cacheControl = "private, no-cache"
 	}
 
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "max-age=300")
+	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("ETag", `"`+etag+`"`)
 	http.ServeContent(w, r, id+".xml", time.Time{}, strings.NewReader(body))
 }

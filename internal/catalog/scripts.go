@@ -27,6 +27,8 @@ type ScriptInput struct {
 	MemoryMiB   *int     `json:"memory_mib,omitempty"`
 	CacheMiB    *int     `json:"cache_mib,omitempty"`
 	FeedIDs     []string `json:"feed_ids"`
+	// AuthRequired protects the output with HTTP Basic auth; omitted means false.
+	AuthRequired *bool `json:"auth_required,omitempty"`
 }
 
 type ScriptPatch struct {
@@ -38,6 +40,8 @@ type ScriptPatch struct {
 	MemoryMiB   Optional[int] `json:"memory_mib,omitzero"`
 	CacheMiB    Optional[int] `json:"cache_mib,omitzero"`
 	FeedIDs     *[]string     `json:"feed_ids,omitempty"`
+	// AuthRequired, when present, replaces the output protection flag.
+	AuthRequired *bool `json:"auth_required,omitempty"`
 }
 
 func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDetail, error) {
@@ -57,7 +61,8 @@ func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDe
 
 	script := ScriptDetail{ScriptSummary: ScriptSummary{ID: s.NewID(), Name: name,
 		Status: scriptActive, State: jobIdle, IntervalMin: input.IntervalMin,
-		TimeoutSec: input.TimeoutSec, MemoryMiB: input.MemoryMiB, CacheMiB: input.CacheMiB},
+		TimeoutSec: input.TimeoutSec, MemoryMiB: input.MemoryMiB, CacheMiB: input.CacheMiB,
+		AuthRequired: input.AuthRequired != nil && *input.AuthRequired},
 		Code: input.Code, LastLogs: []string{}}
 	if input.Status != nil {
 		script.Status = *input.Status
@@ -75,9 +80,9 @@ func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDe
 
 func (s *Service) insertScript(ctx context.Context, tx *sql.Tx, script *ScriptDetail, feedIDs []string, now int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO scripts
-		(id, name, code, status, interval_min, timeout_sec, memory_mib, cache_mib, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, script.ID, script.Name, script.Code, script.Status,
-		script.IntervalMin, script.TimeoutSec, script.MemoryMiB, script.CacheMiB, now, now)
+		(id, name, code, status, interval_min, timeout_sec, memory_mib, cache_mib, auth_required, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, script.ID, script.Name, script.Code, script.Status,
+		script.IntervalMin, script.TimeoutSec, script.MemoryMiB, script.CacheMiB, script.AuthRequired, now, now)
 	if err != nil {
 		return err
 	}
@@ -168,9 +173,11 @@ func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPat
 		timeout_sec = CASE WHEN ? THEN ? ELSE timeout_sec END,
 		memory_mib = CASE WHEN ? THEN ? ELSE memory_mib END,
 		cache_mib = CASE WHEN ? THEN ? ELSE cache_mib END,
+		auth_required = coalesce(?, auth_required),
 		updated_at = ? WHERE id = ?`, patch.Name, patch.Code, patch.Status,
 		patch.IntervalMin.Set, patch.IntervalMin.Value, patch.TimeoutSec.Set, patch.TimeoutSec.Value,
-		patch.MemoryMiB.Set, patch.MemoryMiB.Value, patch.CacheMiB.Set, patch.CacheMiB.Value, now, id)
+		patch.MemoryMiB.Set, patch.MemoryMiB.Value, patch.CacheMiB.Set, patch.CacheMiB.Value,
+		patch.AuthRequired, now, id)
 
 	return err
 }

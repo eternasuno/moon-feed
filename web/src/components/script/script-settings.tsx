@@ -21,6 +21,10 @@ export const ScriptSettings = (props: SettingsProps) => (
       initial={props.initial?.name ?? ''}
       error={fieldError(props.error, 'name')}
     />
+    <OutputAuthentication
+      initial={props.initial?.auth_required ?? false}
+      defaults={props.defaults}
+    />
     <FeedSelection
       feeds={props.feeds}
       selected={props.initial?.feed_ids ?? []}
@@ -73,6 +77,50 @@ const ScriptName = (props: { initial: string; error: unknown }) => {
         />
         <SettingsError id={`${id}-error`} error={props.error} />
       </div>
+    </SettingsCard>
+  );
+};
+
+const OutputAuthentication = (props: {
+  initial: boolean;
+  defaults: Settings;
+}) => {
+  const { t } = useI18n();
+  const warningId = createUniqueId();
+  const [required, setRequired] = createSignal(() => props.initial, {
+    name: 'output authentication required',
+  });
+  const showWarning = () =>
+    required() &&
+    (!props.defaults.rss_auth_username || !props.defaults.rss_auth_password);
+
+  return (
+    <SettingsCard title={t('settings.outputAuth')}>
+      <label class="flex cursor-pointer items-center gap-3 text-sm font-medium">
+        <input
+          type="checkbox"
+          role="switch"
+          class="toggle toggle-primary toggle-sm"
+          name="auth_required"
+          checked={required()}
+          aria-checked={required() ? 'true' : 'false'}
+          aria-describedby={showWarning() ? warningId : undefined}
+          onChange={(event) => setRequired(event.currentTarget.checked)}
+        />
+        {t('script.authRequired')}
+      </label>
+      <Show when={showWarning()}>
+        <div
+          id={warningId}
+          class="alert alert-warning alert-soft block"
+          role="status"
+        >
+          <p>{t('script.authWarning')}</p>
+          <a href="/settings" class="link">
+            {t('script.authSettings')}
+          </a>
+        </div>
+      </Show>
     </SettingsCard>
   );
 };

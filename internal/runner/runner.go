@@ -62,7 +62,7 @@ type Runner struct {
 	LLMCalls     LLMCalls
 	Cache        *cache.Store
 	Gate         *Gate
-	AppURL       string
+	RSSURL       string
 }
 
 // Run executes a claim whose gate slot is held by the caller. Only database errors are fatal.
@@ -124,9 +124,11 @@ func (r *Runner) workerStart(ctx context.Context, claim Claim, cfg settings.Sett
 	limits := sandbox.DefaultLimits
 	limits.Memory = claim.Limits.MemoryBytes
 	cfg.LLMAPIKey = ""
+	cfg.RSSAuthUsername = ""
+	cfg.RSSAuthPassword = ""
 	start := worker.Start{
 		Code: claim.Code, Limits: limits, Feeds: claim.Feeds, Settings: cfg, AllowPrivate: r.AllowPrivate,
-		SelfURL: r.AppURL + "/rss/" + claim.ScriptID + ".xml", WantFeed: wantFeed,
+		SelfURL: r.RSSURL + "/rss/" + claim.ScriptID + ".xml", WantFeed: wantFeed,
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		start.HasDeadline = true

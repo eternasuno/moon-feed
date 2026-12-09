@@ -21,7 +21,7 @@ func TestScriptCRUD(t *testing.T) {
 	if script.ID == "" || script.Name != "Script" || script.Code != "return {}" || script.Status != "active" || script.State != "idle" ||
 		script.StartedAt != nil || script.LastRun != nil || !reflect.DeepEqual(script.NextRunAt, new(clock.Now().UnixMilli())) ||
 		script.IntervalMin != nil || !reflect.DeepEqual(script.LastLogs, []string{}) ||
-		!reflect.DeepEqual(script.FeedIDs, []string{}) {
+		!reflect.DeepEqual(script.FeedIDs, []string{}) || script.AuthRequired {
 		t.Fatalf("created script = %+v", script)
 	}
 
@@ -48,6 +48,42 @@ func TestScriptCRUD(t *testing.T) {
 	}
 
 	assertScriptDeleted(t, svc, script.ID)
+}
+
+func TestScriptAuthRequired(t *testing.T) {
+	svc, clock := newService(t)
+	ctx := t.Context()
+	get := require[catalog.ScriptDetail](t)
+	list := require[[]catalog.ScriptSummary](t)
+	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Protected", AuthRequired: new(true)}))
+	if !script.AuthRequired {
+		t.Error("created script has auth_required false, want true")
+	}
+
+	if got := get(svc.GetScript(ctx, script.ID)); !got.AuthRequired {
+		t.Error("script detail has auth_required false, want true")
+	}
+
+	if got := list(svc.ListScripts(ctx)); len(got) != 1 || got[0].ID != script.ID || !got[0].AuthRequired {
+		t.Errorf("listed scripts = %+v, want script %s with auth_required true", got, script.ID)
+	}
+
+	updated := get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Name: new("Renamed")}))
+	if !updated.AuthRequired {
+		t.Error("patch omitting auth_required cleared it")
+	}
+
+	clock.Advance(time.Minute)
+	updated = get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{AuthRequired: new(false)}))
+	if updated.AuthRequired {
+		t.Error("patch setting auth_required false left it true")
+	}
+
+	if got := get(svc.GetScript(ctx, script.ID)); got.AuthRequired {
+		t.Error("script detail after clearing auth_required still has it true")
+	}
+
+	assertDue(t, svc, script.ID, script.NextRunAt)
 }
 
 func assertScriptDeleted(t *testing.T, svc *catalog.Service, id string) {

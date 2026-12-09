@@ -36,6 +36,7 @@ export type ScriptSummary = ScriptLimits & {
   last_success_at: number | null;
   last_run: RunSummary | null;
   output_url: string;
+  auth_required: boolean;
   feed_ids: Array<string>;
 };
 
@@ -48,6 +49,7 @@ export type ScriptInput = Partial<ScriptLimits> & {
   name: string;
   code: string;
   status?: ScriptStatus;
+  auth_required?: boolean;
   feed_ids: Array<string>;
 };
 
@@ -125,13 +127,17 @@ export type Settings = {
   llm_timeout_sec: number;
   /** Zero means unlimited. Values above Number.MAX_SAFE_INTEGER use bigint. */
   llm_daily_token_limit: number | bigint;
+  rss_auth_username: string;
+  /** Masked; empty when no password is set. */
+  rss_auth_password: string;
 };
 
 /** A null secret keeps the stored one; an empty string clears it. */
 export type SettingsUpdate = Omit<
   Settings,
-  'browserless_token' | 'llm_api_key'
+  'browserless_token' | 'llm_api_key' | 'rss_auth_password'
 > & {
   browserless_token?: string | null;
   llm_api_key?: string | null;
+  rss_auth_password?: string | null;
 };

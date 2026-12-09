@@ -14,7 +14,7 @@
 #   Time: integer UTC milliseconds everywhere in Lua
 #
 # Not covered here (see feed-moon.md and design.md): ctx.fetch / ctx.extract / ctx.html.select / ctx.llm,
-# settings, run history. Output authentication does not exist.
+# settings, run history.
 
 Feature: Moonfeed core business
 
@@ -236,19 +236,22 @@ Feature: Moonfeed core business
         | items that are not a dense array                         |
 
     Scenario: Rendering
+      Given P is public
       When the output RSS URL is requested
-      Then RSS 2.0 is returned without login
+      Then RSS 2.0 is returned
+      And the API's output URL and the feed's self link use the RSS origin
       And items keep the returned order, guid has isPermaLink="false", pubDate is RFC 822
       And text is escaped, and characters forbidden in XML are removed from fields other than guid
 
     Scenario: Output before any success
-      Given P has never completed a successful run
+      Given P is public and has never completed a successful run
       Then its output URL returns 404
 
     Scenario: A failed run keeps the previous output
       Given P published output O
       When a run of P fails for any reason
-      Then O is still served and P shows the latest failure reason
+      Then O is still served to authorized readers, or to anyone if P is public
+      And P shows the latest failure reason
 
     Scenario: Configuration changes during a run
       Given a run of P started
@@ -265,6 +268,75 @@ Feature: Moonfeed core business
     Scenario: Deleting a script
       When the user deletes P
       Then P's cache is deleted and its output URL returns 404
+
+  Rule: Output access
+
+    Scenario: Public output is readable without credentials
+      Given P published output O and output protection is off
+      When an anonymous reader requests P's output URL
+      Then O is served
+
+    Scenario Outline: Protected output challenges missing or wrong credentials
+      Given P published output O and output protection is on
+      And the RSS username and password are configured
+      When a reader requests P's output URL <credentials>
+      Then the response is 401 with WWW-Authenticate: Basic realm="Moonfeed", charset="UTF-8"
+
+      Examples:
+        | credentials                  |
+        | without Basic credentials    |
+        | with wrong Basic credentials |
+
+    Scenario: Protected output accepts configured Basic credentials
+      Given P published output O and output protection is on
+      And the RSS username and password are configured
+      When a reader requests P's output URL with the configured Basic credentials
+      Then O is served
+
+    Scenario: An admin session does not grant access to a protected output
+      Given P published output O and output protection is on
+      And the RSS username and password are configured
+      When a reader sends a valid admin session cookie to P's output URL without Basic credentials
+      Then the response is 401 with the Basic challenge
+
+    Scenario Outline: Protected output with unset credentials denies every reader
+      Given P published output O and output protection is on
+      And the RSS <field> is unset
+      When a reader requests P's output URL using Basic with the remaining credential and an empty <field>
+      Then the response is 401 with the Basic challenge
+
+      Examples:
+        | field    |
+        | username |
+        | password |
+
+    Scenario: Protected output before any success
+      Given P has output protection on and has never completed a successful run
+      And the RSS username and password are configured
+      When an anonymous reader requests P's output URL
+      Then the response is 401 with the Basic challenge
+      And a request with the configured Basic credentials returns 404
+
+    Scenario: Output protection changes take effect immediately
+      Given P published output O while output protection was off
+      And the RSS username and password are configured
+      When the user saves P with output protection on
+      Then the next anonymous request to the same URL returns 401
+      And a request with the configured Basic credentials still serves O
+      When the user saves P with output protection off
+      Then the next anonymous request serves O without a new run
+
+  Rule: Listener separation
+
+    Scenario: The admin listener does not serve output URLs
+      Given P published a public output
+      When its output path is requested on the admin listener
+      Then the response is 404
+
+    Scenario: The RSS listener serves only output feeds and health
+      Given P published a public output
+      Then its output URL serves the feed and /healthz returns 200 on the RSS listener
+      And requests for the API and the admin UI return 404 on the RSS listener
 
   Rule: Saving scripts
 

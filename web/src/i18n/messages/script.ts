@@ -21,6 +21,10 @@ export const zh = {
   'script.resume': '恢复脚本',
   'script.selection': '订阅源',
   'script.outputUrl': '输出网址',
+  'script.authRequired': '访问输出需验证身份',
+  'script.authWarning':
+    '必须同时设置 RSS 用户名和密码，才能访问受保护的订阅源。',
+  'script.authSettings': '前往设置',
   'script.code': '代码',
   'script.editor': 'Lua 脚本',
   'script.draft': '未保存的草稿',
@@ -75,6 +79,10 @@ export const en = {
   'script.resume': 'Resume script',
   'script.selection': 'Feeds',
   'script.outputUrl': 'Output URL',
+  'script.authRequired': 'Output requires authentication',
+  'script.authWarning':
+    'No one can read this protected feed until you set both an RSS username and password.',
+  'script.authSettings': 'Go to Settings',
   'script.code': 'Code',
   'script.editor': 'Lua script',
   'script.draft': 'Unsaved draft',
