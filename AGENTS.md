@@ -6,6 +6,7 @@ Moonfeed: a self-hosted, single-user RSS post-processing service. Go + SQLite ba
 
 - The toolchain comes from devenv (`devenv.nix`); run tools through it, e.g. `devenv shell -- go test ./...`. direnv loads it automatically via `.envrc`.
 - Local environment variables are declared in `secretspec.toml` and stored in `.env` (gitignored) by SecretSpec. Never commit `.env` or real secrets.
+- The admin listener binds `127.0.0.1` by default (`ADMIN_HOST`), so dev proxies and tests target `127.0.0.1`, not `localhost` (which may resolve to `::1`).
 - The frontend lives in `web/` and uses pnpm (`pnpm --dir web ...`). `web/dist/` is not committed but is embedded by Go: on a fresh clone run `pnpm --dir web install && pnpm --dir web build` before Go builds, lint or tests.
 
 ## Commands
