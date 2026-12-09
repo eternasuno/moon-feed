@@ -64,9 +64,42 @@ end
 
 A `nil` result is not cached, so a failed fetch is retried in the next run.
 
+## JSON
+
+- `ctx.json.decode(text)` parses one JSON value. Objects become string-keyed tables and arrays become arrays; integers stay integers (beyond 64-bit range they become floats). `null` becomes `nil`, so an object field set to `null` is absent. `null` elements are dropped from arrays, so `[1, null, 2]` decodes to `{1, 2}`; arrays never have holes, but positions after a `null` shift down. It returns `nil, "invalid JSON: ..."` for malformed input, trailing data or nesting deeper than 64, and `nil, "json too large"` for inputs over 5 MiB. Results count against VM memory.
+- `ctx.json.encode(value)` returns a JSON string. It accepts strings (valid UTF-8), booleans, finite numbers, `nil` (`null`) and tables that are dense arrays or string-keyed maps, without cycles and nested at most 64 deep. Object keys are sorted, an empty table encodes as `[]`, and floats keep a fractional part (`2.0`). Other values raise an error naming the offending path.
+
+```lua
+local res, err = ctx.fetch("https://api.example.com/posts", {
+  method = "POST",
+  headers = {["content-type"] = "application/json"},
+  body = ctx.json.encode({limit = 20}),
+})
+if not res then error(err) end
+local data = assert(ctx.json.decode(res.body))
+for _, post in ipairs(data.posts) do
+  ctx.log(post.id, post.title)
+end
+```
+
+## Time strings
+
+`ctx.time.parse(text, layout, opts?)` parses a time string and returns integer UTC milliseconds, ready for `pubDate`. `layout` uses Go's reference time `Mon Jan 2 15:04:05 MST 2006` rather than `%Y`-style directives: write how that exact moment would look in your format, for example `"2006-01-02 15:04:05"` for `2026-12-08 16:23:43`. Common parts are `2006` (year), `01` (month), `02` (day), `15` (24-hour), `04` (minute), `05` (second), `Jan` (month name), `Mon` (weekday name), and `.000` (fixed fractional seconds). `01` and `02` require two digits; use `1` and `2` for months and days written without a leading zero, as in `2026-1-8`. Fractional seconds after `05` are also accepted when the layout omits them.
+
+- `opts.tz` names the IANA time zone, such as `"Asia/Shanghai"`, used when the text has no offset. The default is UTC.
+- An offset in the text wins over `tz`: write `-07:00`, `-0700` or `-07` in the layout to read `+08:00`, `+0800` or `+08`, and `Z07:00` to also accept `Z` for UTC.
+- `tz` must be a canonical IANA name such as `"Asia/Shanghai"` or `"Etc/GMT-8"` (at most 64 bytes); `"Local"`, `"localtime"` and file paths are rejected.
+- Zone abbreviations (`MST` in the layout) are unreliable: only `UTC`, `GMT` and abbreviations defined in `tz` get their real offset. An abbreviation that parses but is not defined in `tz` is read as UTC without an error. For example `CST` means UTC+0 without `tz`, +8 with `"Asia/Shanghai"` and -6 with `"America/Chicago"`. Pass a matching `tz` whenever the text carries an abbreviation.
+- Text that does not match the layout, values Go's parser rejects such as February 30, and text over 256 bytes return `nil, "invalid time: ..."`. Wrong argument types, unknown options, invalid or unknown zone names, and layouts over 256 bytes raise an error.
+
+```lua
+local ms = assert(ctx.time.parse(post.created_at, "2006-01-02 15:04:05", {tz = "Asia/Shanghai"}))
+local iso = assert(ctx.time.parse("2026-12-08T08:23:43Z", "2006-01-02T15:04:05Z07:00"))
+```
+
 ## Language model
 
-`ctx.llm(prompt, opts?)` sends `prompt` as the user message to the configured OpenAI-compatible chat API using the model from settings and returns the reply text. The only options are `system` (string system message) and `json` (boolean). With `json = true` the API is asked for a JSON object and the reply is parsed into a Lua table (a surrounding Markdown code fence is removed first); JSON `null` becomes `nil`. Ordinary failures return `nil, err`: `"llm not configured"`, `"daily token limit exceeded"`, HTTP or network errors, timeouts, and replies that are not valid JSON when `json = true`. Wrong argument types or unknown options raise an error. If `prompt` and `system` together exceed 16 MiB, the function returns `nil, "llm request too large"` before dispatch. LLM replies are limited to 8 MiB.
+`ctx.llm(prompt, opts?)` sends `prompt` as the user message to the configured OpenAI-compatible chat API using the model from settings and returns the reply text. The only options are `system` (string system message) and `json` (boolean). With `json = true` the API is asked for a JSON object and the reply is parsed into a Lua table (a surrounding Markdown code fence is removed first) with the same rules as `ctx.json.decode`. Ordinary failures return `nil, err`: `"llm not configured"`, `"daily token limit exceeded"`, HTTP or network errors, timeouts, and replies that are not valid JSON when `json = true`. Wrong argument types or unknown options raise an error. If `prompt` and `system` together exceed 16 MiB, the function returns `nil, "llm request too large"` before dispatch. LLM replies are limited to 8 MiB.
 
 All scripts and trial runs share one daily token limit that resets at 00:00 UTC. A limit of zero disables the quota. Moonfeed logs every dispatched call, including failed calls and calls made during trials, and retains the records for 30 days. The daily total sums the prompt and completion tokens reported for those calls. Calls without usage data add zero tokens. Calls already in flight finish, so a day can slightly exceed the limit. Wrap calls in `ctx.cache` so each item is processed once:
 

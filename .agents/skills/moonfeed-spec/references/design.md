@@ -181,7 +181,7 @@ type Host interface {
 }
 ```
 
-`ctx.hash`, `ctx.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
+`ctx.hash`, `ctx.json`, `ctx.time.parse`, `ctx.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
 
 The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, the feed self URL, a flag requesting the validated channel for trials, the egress policy flag and a settings snapshot with the LLM API key removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution. On success, Done carries the XML byte length, item count, build time in Unix milliseconds and, for trials only, the validated channel. Exactly that many raw XML bytes follow Done. On failure, Done carries the error and has no trailer.
 
@@ -256,6 +256,9 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `ctx.hash(...)` | Arguments must be strings or nil |
 | `ctx.now()` | `Clock.Now()` in UTC milliseconds |
 | `ctx.log(...)` | `tostring` each argument, join with spaces |
+| `ctx.json.decode(text)` | `luavalue.Decode` (shared with the cache and `ctx.llm` JSON replies), then the metered `ToLua` path; CPU charged per 16 input bytes. Decodes one JSON value: objects become string-keyed tables, arrays become arrays, integers stay integers (out of int64 range they become floats), `null` becomes `nil`: an object field set to `null` is absent and `null` array elements are dropped, so later elements shift down. Returns `nil, "invalid JSON: ..."` for malformed input, trailing data or nesting deeper than 64, and `nil, "json too large"` for inputs over 5 MiB. Results count against VM memory |
+| `ctx.time.parse(text, layout, opts?)` | `time.ParseInLocation` with the `tz` location (`time.LoadLocation`, `time/tzdata` embedded in `sandbox`, loaded locations cached per run); CPU charged per 16 bytes before the zone lookup; returns `UnixMilli`. Parses `text` with a Go reference-time `layout` (`time.ParseInLocation`) and returns UTC milliseconds. The only option is `tz`, a canonical IANA zone name (default UTC) used when the text has no offset; each `/`-separated segment starts with an uppercase letter and uses only letters, digits, `_`, `+` and `-`, at most 64 bytes in total, so `""`, `"Local"`, `localtime` and paths are rejected. A numeric offset in the text (`-07:00`, `-0700`, `-07`, `Z07:00`) overrides `tz`. A zone abbreviation (`MST`) is reliable only for `UTC`, `GMT` and abbreviations defined in `tz`; an abbreviation Go accepts but cannot resolve is read as offset 0 without an error (`CST` is UTC+0 without a matching `tz`). Text that does not match, values Go's parser rejects (such as February 30), or text over 256 bytes return `nil, "invalid time: ..."`; a layout over 256 bytes raises an error. Zone data is embedded as a fallback; host zone data, when present, takes precedence, so offsets follow the host's tzdata version |
+| `ctx.json.encode(value)` | `luavalue.ToGo` with the VM memory limit as budget, then `luavalue.Encode` (the cache encoding). Encodes a string, boolean, finite number, `nil` (`null`) or a table that is a dense array or string-keyed map, without cycles and nested at most 64 deep. Object keys are sorted, an empty table encodes as `[]`, and floats keep a fractional part (`2.0`). Unsupported values raise an error naming the path, as do values whose encoding exceeds the VM memory limit |
 
 **Fetching and parsing in the worker** (`ctx.fetch`, `ctx.browserless.unblock`, `ctx.extract`, `ctx.html.select`):
 
@@ -361,7 +364,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | Output authentication | `rss_auth_username` | empty | Empty or a username with no colon or ASCII control characters |
 | | `rss_auth_password` (secret) | empty | Empty or at least 16 Unicode code points, with no ASCII control characters |
 
-**Fixed constants** (`internal/settings/limits.go`). Minimum interval 15 minutes, default fetch timeout 30 seconds, 5 MiB per response body for feed fetches, `ctx.fetch` and `ctx.browserless.unblock`, and LLM call retention 30 days. HTML inputs to `ctx.extract` and `ctx.html.select` are capped at 5 MiB, and LLM replies are capped at 8 MiB (section 12).
+**Fixed constants** (`internal/settings/limits.go`). Minimum interval 15 minutes, default fetch timeout 30 seconds, 5 MiB per response body for feed fetches, `ctx.fetch` and `ctx.browserless.unblock`, and LLM call retention 30 days. HTML inputs to `ctx.extract` and `ctx.html.select` and JSON inputs to `ctx.json.decode` are capped at 5 MiB, and LLM replies are capped at 8 MiB (section 12).
 
 ## 14. Frontend (web/)
 
