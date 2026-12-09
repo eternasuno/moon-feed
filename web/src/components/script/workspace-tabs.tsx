@@ -59,6 +59,7 @@ export const WorkspacePanel = (
     role="tabpanel"
     id={props.panelId(props.tab)}
     aria-labelledby={props.tabId(props.tab)}
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: tabpanel per WAI-ARIA tabs pattern
     tabindex={0}
     hidden={!props.active}
   >
