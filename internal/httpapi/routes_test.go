@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/catalog"
@@ -27,7 +28,12 @@ import (
 	"github.com/eternasuno/moon-feed/internal/worker/workertest"
 )
 
-const testOrigin = "https://" + authHost
+const (
+	testOrigin = "https://" + authHost
+	rssHost    = "rss." + authHost
+	rssOrigin  = "https://" + rssHost
+	indexHTML  = "<!doctype html><title>Moonfeed test index</title>"
+)
 
 type feedChecker struct{}
 
@@ -75,9 +81,11 @@ func trialEngine(now clock.Clock) *worker.Client {
 }
 
 type routeFixture struct {
-	api    http.Handler
-	cookie *http.Cookie
-	db     *store.DB
+	api      http.Handler
+	rss      http.Handler
+	cookie   *http.Cookie
+	db       *store.DB
+	settings *settings.Service
 }
 
 func newRouteFixture(t *testing.T, trial interface {
@@ -108,13 +116,23 @@ func newRouteFixture(t *testing.T, trial interface {
 	}
 
 	catalog := &catalog.Service{DB: db, Clock: now, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: feedChecker{}}
-	api := httpapi.New(httpapi.Deps{
-		Config: config.Config{AppURL: &url.URL{Scheme: "https", Host: authHost}, Password: authPassword, SessionSecret: []byte("test-secret")},
-		Clock:  now, Feeds: catalog, Scripts: catalog, Outputs: db.Read, Settings: prefs, Trial: trial,
-	})
+	deps := httpapi.Deps{
+		Config: config.Config{
+			AppURL:        &url.URL{Scheme: "https", Host: authHost},
+			RSSURL:        &url.URL{Scheme: "https", Host: rssHost},
+			Password:      authPassword,
+			SessionSecret: []byte("test-secret"),
+		},
+		Clock: now, Feeds: catalog, Scripts: catalog, Outputs: db.Read, Settings: prefs, Trial: trial,
+		Static: fstest.MapFS{"index.html": {Data: []byte(indexHTML)}},
+	}
+	api := httpapi.NewAdmin(deps)
 	login := authRequest(http.MethodPost, "/api/login", authLoginBody, testOrigin, authJSON, nil)
 
-	return routeFixture{api: api, db: db, cookie: authCookie(t, serveAuth(t, api, login, http.StatusNoContent), true)}
+	return routeFixture{
+		api: api, rss: httpapi.NewRSS(deps), db: db, settings: prefs,
+		cookie: authCookie(t, serveAuth(t, api, login, http.StatusNoContent), true),
+	}
 }
 
 func (f routeFixture) request(t *testing.T, method, path, body string, status int) *httptest.ResponseRecorder {
@@ -206,7 +224,7 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 	path := "/rss/" + id + ".xml"
 	summary := `{"id":"` + id + `","name":"Example","interval_min":30,"timeout_sec":90,"memory_mib":32,"cache_mib":8,` +
 		`"status":"active","state":"idle","started_at":null,"next_run_at":123456,"last_success_at":null,` +
-		`"last_run":null,"output_url":"` + testOrigin + path + `","feed_ids":["` + feedID + `"]`
+		`"last_run":null,"auth_required":false,"output_url":"` + rssOrigin + path + `","feed_ids":["` + feedID + `"]`
 	detailPath := "/api/scripts/" + id
 	assertJSON(t, saved, summary+`,"code":"return {}","last_logs":[]}`)
 	assertJSON(t, f.request(t, "GET", detailPath, "", http.StatusOK), summary+`,"code":"return {}","last_logs":[]}`)
@@ -237,20 +255,56 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 
 	assertRSS(t, f, id, path)
 	f.request(t, "DELETE", "/api/scripts/"+id, "", http.StatusNoContent)
-	serveAuth(t, f.api, httptest.NewRequest(http.MethodGet, path, nil), http.StatusNotFound)
+	serveAuth(t, f.rss, httptest.NewRequest(http.MethodGet, path, nil), http.StatusNotFound)
+}
+
+func TestListenerSeparation(t *testing.T) {
+	f := newRouteFixture(t, nil)
+	saved := f.request(t, http.MethodPost, "/api/scripts", `{"name":"Public","code":"return {}","feed_ids":[]}`, http.StatusCreated)
+	id := jsonBody[catalog.ScriptDetail](t, saved).ID
+	const xml = `<rss version="2.0"><channel><title>Public</title></channel></rss>`
+	publishRSS(t, f, id, xml)
+	path := "/rss/" + id
+
+	for _, test := range []struct {
+		name    string
+		handler http.Handler
+		path    string
+		cookie  *http.Cookie
+		status  int
+		body    string
+	}{
+		{name: "admin RSS", handler: f.api, path: path + ".xml", status: http.StatusNotFound},
+		{name: "admin root", handler: f.api, path: "/", status: http.StatusOK, body: indexHTML},
+		{name: "admin health", handler: f.api, path: "/healthz", status: http.StatusOK},
+		{name: "RSS session API", handler: f.rss, path: "/api/session", cookie: f.cookie, status: http.StatusNotFound},
+		{name: "RSS root", handler: f.rss, path: "/", status: http.StatusNotFound},
+		{name: "RSS index", handler: f.rss, path: "/index.html", status: http.StatusNotFound},
+		{name: "RSS without extension", handler: f.rss, path: path, status: http.StatusNotFound},
+		{name: "RSS health", handler: f.rss, path: "/healthz", status: http.StatusOK},
+		{name: "RSS public output", handler: f.rss, path: path + ".xml", status: http.StatusOK, body: xml},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := authRequest(http.MethodGet, test.path, "", "", "", test.cookie)
+			body := serveAuth(t, test.handler, req, test.status).Body.String()
+			if test.body != "" && body != test.body {
+				t.Fatalf("response body = %q, want %q", body, test.body)
+			}
+
+			if test.status == http.StatusNotFound && strings.Contains(body, indexHTML) {
+				t.Fatalf("404 included the SPA index: %q", body)
+			}
+		})
+	}
 }
 
 func assertRSS(t *testing.T, f routeFixture, id, path string) {
 	t.Helper()
-	serveAuth(t, f.api, httptest.NewRequest(http.MethodGet, path, nil), http.StatusNotFound)
+	serveAuth(t, f.rss, httptest.NewRequest(http.MethodGet, path, nil), http.StatusNotFound)
 	const xml = `<rss version="2.0"><channel><title>Published</title></channel></rss>`
-	etag := rss.ETag([]byte(xml))
-	_, err := f.db.Write.ExecContext(t.Context(), `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)`, ids.UUIDv7(), id, xml, etag, 123456)
-	if err != nil {
-		t.Fatal(err)
-	}
+	etag := publishRSS(t, f, id, xml)
 
-	rec := serveAuth(t, f.api, httptest.NewRequest(http.MethodGet, path, nil), http.StatusOK)
+	rec := serveAuth(t, f.rss, httptest.NewRequest(http.MethodGet, path, nil), http.StatusOK)
 	if rec.Body.String() != xml || rec.Header().Get("Content-Type") != "application/rss+xml; charset=utf-8" ||
 		rec.Header().Get("Cache-Control") != "max-age=300" || rec.Header().Get("ETag") != `"`+etag+`"` || rec.Header().Get("Content-Security-Policy") != "" {
 		t.Fatalf("unexpected RSS response: %v %s", rec.Header(), rec.Body)
@@ -258,10 +312,21 @@ func assertRSS(t *testing.T, f routeFixture, id, path string) {
 
 	conditional := httptest.NewRequest(http.MethodGet, path, nil)
 	conditional.Header.Set("If-None-Match", `W/"`+etag+`"`)
-	cached := serveAuth(t, f.api, conditional, http.StatusNotModified)
+	cached := serveAuth(t, f.rss, conditional, http.StatusNotModified)
 	if cached.Body.Len() != 0 || cached.Header().Get("ETag") != `"`+etag+`"` || cached.Header().Get("Cache-Control") != "max-age=300" {
 		t.Fatalf("unexpected 304 response: %v %s", cached.Header(), cached.Body)
 	}
+}
+
+func publishRSS(t *testing.T, f routeFixture, id, xml string) string {
+	t.Helper()
+	etag := rss.ETag([]byte(xml))
+	_, err := f.db.Write.ExecContext(t.Context(), `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)`, ids.UUIDv7(), id, xml, etag, 123456)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return etag
 }
 
 func TestTrialWireContract(t *testing.T) {
@@ -319,22 +384,27 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 const defaultSettingsJSON = `{"concurrency":2,"default_interval_min":60,"default_max_items":20,` +
 	`"default_timeout_sec":600,"default_memory_mib":128,"default_cache_mib":100,"user_agent":"Moonfeed/test",` +
 	`"browserless_endpoint":"","browserless_token":"","llm_base_url":"","llm_api_key":"","llm_model":"",` +
-	`"llm_timeout_sec":120,"llm_daily_token_limit":0}`
+	`"llm_timeout_sec":120,"llm_daily_token_limit":0,"rss_auth_username":"","rss_auth_password":""}`
 
 func TestSettingsMaskAndKeepSecrets(t *testing.T) {
-	for _, field := range []string{"browserless_token", "llm_api_key"} {
+	for _, field := range []string{"browserless_token", "llm_api_key", "rss_auth_password"} {
 		t.Run(field, func(t *testing.T) {
 			f := newRouteFixture(t, nil)
+			defaults := defaultSettingsJSON
+			if field == "rss_auth_password" {
+				defaults = strings.Replace(defaults, `"rss_auth_username":""`, `"rss_auth_username":"reader"`, 1)
+			}
+
 			empty := `"` + field + `":""`
 			withSecret := func(secret string) string {
-				return strings.Replace(defaultSettingsJSON, empty, `"`+field+`":`+secret, 1)
+				return strings.Replace(defaults, empty, `"`+field+`":`+secret, 1)
 			}
 			masked := withSecret(`"••••abcd"`)
 			steps := []struct{ body, want string }{
 				{withSecret(`"secret-token-abcd"`), masked},
 				{withSecret(`null`), masked},
-				{strings.Replace(defaultSettingsJSON, ","+empty, "", 1), masked},
-				{defaultSettingsJSON, defaultSettingsJSON},
+				{strings.Replace(defaults, ","+empty, "", 1), masked},
+				{defaults, defaults},
 			}
 			for _, step := range steps {
 				assertJSON(t, f.request(t, "PUT", "/api/settings", step.body, http.StatusOK), step.want)

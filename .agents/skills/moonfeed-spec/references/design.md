@@ -57,7 +57,7 @@ internal/llm/          ctx.llm: OpenAI-compatible client and per-call logging an
 internal/worker/       start and supervise one child per run, pipe protocol, worker host, validation, RSS rendering and memory watchdog
 internal/runner/       execution snapshot, parent host, worker client, scheduled publication and trial responses
 internal/scheduler/    due scripts, claim, global concurrency gate, restart recovery
-internal/httpapi/      REST API, login, static assets, RSS route
+internal/httpapi/      admin API, login and SPA handler; separate RSS handler
 internal/scenario/     in-process acceptance tests for core.feature (_test.go only; fast layer)
 internal/luaprobe/     golua regression tests
 web/                   SolidJS app; web/embed.go; web/test (Vitest); web/e2e (Playwright)
@@ -75,18 +75,23 @@ Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the la
 
 A consumer that needs a peer's behavior declares the narrow interface itself and `cmd/moonfeed` injects the implementation: for example `sandbox.Host` (implemented by the worker’s child host), `worker.ParentHost` (implemented by `runner`), `runner.Engine` (implemented by `worker.Client`), `catalog.Compiler` (syntax check, implemented by `sandbox`) and `catalog.FeedChecker` (one fetch on create or URL change, implemented by `upstream`). Types crossing layers live in `model` or `luavalue`. `sandbox` does not depend on `store`; it only knows the `Host` interface, so real runs and trial runs share one executor. In `web/src`, `api/` holds the request modules and wire types and imports no Solid or UI code.
 
+The composition root always builds two `http.Server` instances with `httpapi.NewAdmin(deps)` and `httpapi.NewRSS(deps)`. It opens both listeners before serving. A bind or serving failure on either listener stops the process. Graceful shutdown closes both servers.
+
 ## 4. Configuration (environment)
 
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `APP_PASSWORD` | yes | Admin password; the service refuses to start without it |
-| `APP_URL` | yes | Public origin: output URLs, `Origin` checks, cookie `Secure` |
-| `PORT` | no | Default 8080 |
+| `APP_URL` | yes | Public admin origin for `Origin` checks and cookie `Secure` |
+| `RSS_URL` | yes | Public feed origin for API `output_url` and RSS self links. Same validation as `APP_URL` |
+| `ADMIN_HOST` | no | Admin bind address as an IP literal. Defaults to `127.0.0.1` |
+| `PORT` | no | Admin port, 1–65535. Defaults to `8080` |
+| `RSS_PORT` | no | RSS port on all interfaces, 1–65535. Defaults to `8081` and must differ from `PORT` |
 | `DATA_DIR` | no | Default `.data`; created with mode 0700 |
 | `SESSION_SECRET` | yes | 32-byte hex, session signing |
 | `ALLOW_PRIVATE_NETWORK` | no | `true` disables private-range blocking (development and end-to-end tests) |
 
-Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 256MiB) as the service process’s Go soft memory limit. The worker starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
+Both origins must be absolute HTTP(S) origins with at most a trailing slash. Paths, queries, fragments and credentials are invalid. Deployment docs recommend `GOMEMLIMIT` (for example 256MiB) as the service process’s Go soft memory limit. The worker starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
 
 ## 5. Database schema
 
@@ -97,18 +102,18 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Data read and written as a whole and never queried is stored as JSON `TEXT`.
 - Every connection sets `foreign_keys(1)`, `busy_timeout(5000)`, `synchronous(NORMAL)` through the modernc DSN; `journal_mode=WAL` on open; verify `PRAGMA foreign_keys` returns 1 before migrating. The write pool has exactly one connection; reads use a separate pool.
 - Permissions: `umask(0077)` at startup; the database file is created with mode 0600 before opening. Native Windows support is for development only, without a single-instance lock or file-permission hardening.
-- During early development, edit the initial Goose Go schema in `internal/store/migrations/001_init.go` in place and recreate the database after a schema change.
+- Schema changes add a new numbered Goose Go migration in `internal/store/migrations/` (registered in `All()`); existing migrations are never edited and existing databases upgrade in place. `002_script_auth_required.go` adds `scripts.auth_required`.
 
 ### 5.2 Tables
 
 | Table | Columns (besides `id`) | Notes |
 | --- | --- | --- |
 | `feeds` | `name`, `url`, `max_items` (nullable), `created_at`, `updated_at` | Null `max_items` follows `default_max_items` |
-| `scripts` | `name`, `code`, `status`, `interval_min` (nullable), `timeout_sec` (nullable), `memory_mib` (nullable), `cache_mib` (nullable), `created_at`, `updated_at` | Status `active` or `paused`. Null interval and limit overrides follow the corresponding defaults |
+| `scripts` | `name`, `code`, `status`, `auth_required` (INTEGER NOT NULL DEFAULT 0), `interval_min` (nullable), `timeout_sec` (nullable), `memory_mib` (nullable), `cache_mib` (nullable), `created_at`, `updated_at` | Status `active` or `paused`. Null interval and limit overrides follow the corresponding defaults |
 | `script_feeds` | `script_id` → scripts ON DELETE CASCADE, `feed_id` → feeds ON DELETE CASCADE, `created_at` | UNIQUE(`script_id`, `feed_id`) |
 | `jobs` | `script_id` UNIQUE → scripts ON DELETE CASCADE, `state`, `run_id` (nullable), `started_at` (nullable), `next_run_at` (nullable), `last_success_at` (nullable) | One job per script, with state `idle` or `running` |
 | `runs` | `script_id` → scripts ON DELETE CASCADE, `started_at`, `finished_at`, `status`, `error`, `logs` (JSON), `item_count` (nullable) | Latest 50 scheduled runs per script. Status `succeeded` or `failed`. The row ID is the claimed run ID |
-| `outputs` | `script_id` UNIQUE → scripts ON DELETE CASCADE, `xml`, `etag`, `built_at` | Latest successful rendered RSS. Absent row returns 404 |
+| `outputs` | `script_id` UNIQUE → scripts ON DELETE CASCADE, `xml`, `etag`, `built_at` | Latest successful rendered RSS. Absent row returns 404 for public or authorized requests |
 | `cache_entries` | `script_id` → scripts ON DELETE CASCADE, `key`, `value` (JSON), `size_bytes`, `last_run_id`, `created_at` | UNIQUE(`script_id`, `key`) |
 | `settings` | `key` UNIQUE, `value` (JSON) | One row per setting key |
 | `llm_calls` | `script_id` (nullable) → scripts ON DELETE SET NULL, `model`, `status`, `error`, `input_tokens` (nullable), `output_tokens` (nullable), `called_at` | One row per dispatched call, with status `succeeded` or `failed` |
@@ -146,7 +151,7 @@ Matches `secretspec.toml`. Deployment docs recommend `GOMEMLIMIT` (for example 2
 - Saving a script only compiles it (no execution).
 - Resource limit errors are rewritten as "memory limit exceeded" or "run deadline exceeded".
 - A worker crash, protocol failure or panic in a parent-side cache or LLM call reports `internal script engine error: worker failed` with a cause or exit status. The service logs the redacted worker stderr tail (up to 8 KiB, when available on the error). Only unexpected database errors in background work are fatal to the service.
-- The runner redacts secrets in execution errors and logs via `Settings.Redact` (the Browserless token and LLM API key become `[redacted]`). Validation and rendering errors retain their original text through the worker protocol and bypass redaction. The runner caps reported errors at 4 KiB.
+- The runner redacts secrets in execution errors and logs via `Settings.Redact` (the Browserless token, LLM API key and `rss_auth_password` become `[redacted]`). Validation and rendering errors retain their original text through the worker protocol and bypass redaction. The runner caps reported errors at 4 KiB.
 
 ### 7.3 Limits
 
@@ -204,7 +209,7 @@ The worker and parent exchange length-prefixed gob frames on stdin/stdout. The p
 Scheduled runs and trials share the executor. Scheduled runs publish through the job’s Finish path.
 
 1. **Input**. Claim snapshots code, selected feeds (`created_at, id` order) and effective limits. The claim carries `ScriptID`, `RunID`, `Code`, `StartedAt`, `Feeds` and `Limits` (`Timeout`, `MemoryBytes`, `CacheBytes`). Null script overrides use the global defaults. A trial reads its requested feeds in one read transaction and uses its optional timeout and memory values or the global defaults. Trials can execute while the script is paused.
-2. **Execute**. Use the effective run deadline, VM memory limit and total cache byte budget. Start one worker with the run’s limits, the feed self URL, whether the run is a trial, and a snapshot of settings. User-Agent and Browserless settings changes apply from the next run. The service retains the LLM API key and reads live LLM settings per call.
+2. **Execute**. Use the effective run deadline, VM memory limit and total cache byte budget. Start one worker with the run’s limits, the feed self URL, whether the run is a trial, and a snapshot of settings. User-Agent and Browserless settings changes apply from the next run. The service retains the LLM API key and reads live LLM settings per call. It removes both RSS credentials from the worker settings and keeps the RSS password in the parent redaction snapshot.
 3. **Validate and render**. The worker converts the returned Lua table using the effective VM memory limit as a byte budget and validates it with `rss.Validate`. After validation it samples its clock and calls `rss.Render` with the self URL and build time (section 10). The parent receives the item count and build time in Done and reads the raw XML trailer into one buffer. Scheduled result transfer costs the parent about one copy of the XML. A trial also decodes the validated channel from gob. The calibration trial used about 300 MiB of additional parent memory for about 59 MiB of XML.
 4. **Finish**. In one write transaction independent of the run deadline, read the current script status and effective interval. Update only the job for this script with `state = 'running' AND run_id = ?`. Set it idle, clear `run_id` and `started_at`, set `next_run_at` to finish time plus interval for an active script or null for a paused script, and update `last_success_at` only on success. If the job update matches zero rows, finish without any other writes.
 5. **Commit the result** in the same transaction. On success, upsert `outputs` and run `cache.MarkAndSweep`. On failure, keep the previous output and all cache entries. If the guarded job update matches no row (script deleted or run no longer owned), write nothing else and log the discarded result at info level. In both cases insert a `runs` row with `id = run_id`, with `item_count` present on success, then prune the script’s history beyond the newest 50 rows by `started_at DESC, id DESC`. If SQLite rejects the rendered RSS as too large, finish the run as a failure with `rendered RSS is too large to store`, keep the previous output and continue scheduling. Other database errors during finalization are fatal.
@@ -229,7 +234,7 @@ Trial mode returns `{ok, error, logs, feed, xml, elapsed_ms}`. It leaves the dra
 - `guid isPermaLink="false"`; `pubDate` RFC 1123Z.
 - `etag` = hex SHA-256 of the XML.
 
-**Route** `GET /rss/{script_id}.xml`: no login; 404 when the script or its `outputs` row is missing; `ETag` with 304 support; `Cache-Control: max-age=300`; `Content-Type: application/rss+xml; charset=utf-8`.
+**Route** `GET/HEAD /rss/{script_id}.xml` serves the latest output with `Content-Type: application/rss+xml; charset=utf-8` and `ETag` with 304 support. Access checks and cache headers are defined in section 13.1.
 
 ## 11. Scheduler (internal/scheduler)
 
@@ -279,14 +284,21 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 
 ## 13. HTTP API (internal/httpapi)
 
+The admin listener serves `/api/*`, the SPA and `GET /healthz`. Paths under `/rss/` return 404 on admin, including `/rss/` itself. The RSS listener serves only `GET/HEAD /rss/{id}.xml` and `GET /healthz`. Other paths return 404, including `/api/*`, `/` and feed paths without `.xml`. Wrong methods on matched routes return 405.
+
 ### 13.1 Authentication and security
 
 - `POST /api/login {password}`: sha256 both sides, `subtle.ConstantTimeCompare`; signed cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30 days). Login failures are rate limited (10 per minute).
 - CSRF: mutating requests must be `Content-Type: application/json`; an `Origin` header must equal `APP_URL`.
-- `/api/*` except `/api/login` needs a session; `/rss/*`, `/healthz` and static assets do not.
+- On the admin listener, `/api/*` except `/api/login` needs a session. The SPA and both health endpoints are public.
+- For `GET/HEAD /rss/{id}.xml`, one query left joins `scripts` to `outputs` to read `auth_required`, XML and ETag in the same snapshot. A missing script returns 404. A protected script requires HTTP Basic, checked against one current settings snapshot. If either configured field is empty, all requests for the protected output are denied. Hash the supplied and configured username and password with SHA-256. Evaluate `subtle.ConstantTimeCompare` for both fields and combine the results with `&`.
+- Denied requests return 401 with `WWW-Authenticate: Basic realm="Moonfeed", charset="UTF-8"` and `Cache-Control: no-store`, with no ETag or XML. Authorization precedes the unpublished-output 404 and conditional requests. The 401 response can reveal that a protected script exists. Basic has no rate limit or delay and requires any configured password to be at least 16 Unicode code points.
+- Public output uses `Cache-Control: max-age=300`. Protected output uses `Cache-Control: private, no-cache`, including on 304. Previously public XML may remain in caches or feed readers.
 - Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; admin CSP `default-src 'self'; frame-src 'none'; img-src * data:`.
 
 ### 13.2 Routes
+
+Admin listener
 
 | Method and path | Purpose |
 | --- | --- |
@@ -298,17 +310,23 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `GET /api/scripts/{id}/runs`, `GET /api/scripts/{id}/runs/{run_id}` | Run history newest first (no logs; 404 for an unknown script); one run with `logs` |
 | `GET/PATCH/DELETE /api/scripts/{id}` | Read, edit or delete a script. Code changes are compiled first; syntax errors include the line. Pause or resume with `PATCH` and `{"status":"paused"}` or `{"status":"active"}` |
 | `POST /api/trial` | Run `{script_id?, code, feed_ids, timeout_sec?, memory_mib?}`. `script_id` selects a cache to read. Null or omitted limits use global defaults; overrides use the same timeout and memory ranges as scripts |
-| `GET/PUT /api/settings` | Settings (key and token masked) |
+| `GET/PUT /api/settings` | Settings (LLM key, Browserless token and RSS password masked) |
 | `GET /api/script-docs` | Embedded Markdown for LLMs: script shape, `ctx` functions, input and return value, sandbox rules, an example |
-| `GET /rss/{id}.xml` | Output |
 | `GET /healthz` | Health check |
-| `GET /*` | SPA assets; unknown paths return `index.html` |
+| `GET /*` | SPA assets and `index.html` fallback, excluding `/rss/` paths |
+
+RSS listener
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET/HEAD /rss/{id}.xml` | RSS output with per-script access control (section 13.1) |
+| `GET /healthz` | Health check |
 
 Feed objects contain `id`, `name`, `url`, `max_items`, `created_at` and `used_by` (an array of `{id, name}` script references). `max_items` is nullable, with overrides from 1 to 500.
 
-A script summary contains `id`, `name`, `status` (`active` or `paused`), nullable `interval_min`, `timeout_sec`, `memory_mib` and `cache_mib`, and `feed_ids`. It includes job `state` (`idle` or `running`) and nullable `started_at`, `next_run_at` and `last_success_at`. `started_at` is the current run’s start time and is null while idle. `last_run` is null before the first finish or contains `{id, started_at, finished_at, status, error, item_count?}` from the newest run. Script detail adds `code` and `last_logs` (empty before a run finishes).
+A script summary contains `id`, `name`, `status` (`active` or `paused`), boolean `auth_required`, nullable `interval_min`, `timeout_sec`, `memory_mib` and `cache_mib`, and `feed_ids`. Its `output_url` is built from `RSS_URL` and the script ID. It includes job `state` (`idle` or `running`) and nullable `started_at`, `next_run_at` and `last_success_at`. `started_at` is the current run’s start time and is null while idle. `last_run` is null before the first finish or contains `{id, started_at, finished_at, status, error, item_count?}` from the newest run. Script detail adds `code` and `last_logs` (empty before a run finishes).
 
-Create accepts `name`, `code`, `feed_ids`, optional `status` (default `active`) and the four optional interval and limit overrides. Patch accepts the same fields as optional. For an override, explicit null follows the corresponding global default and omission leaves the stored override in place. Overrides use the corresponding default’s validation range below.
+Create accepts `name`, `code`, `feed_ids`, optional `status` (default `active`), optional boolean `auth_required` (default `false`) and the four optional interval and limit overrides. Patch accepts the same fields as optional. Omitted `auth_required` preserves the stored value on patch. For an override, explicit null follows the corresponding global default and omission leaves the stored override in place. Overrides use the corresponding default’s validation range below.
 
 Stats returns `{scripts: {total, active, paused, succeeded, failed}, feeds, running, llm: {tokens_today, daily_limit}}`. The success and failure counts use each script’s newest run. Scripts that have never finished count in neither. `running` counts jobs in the running state.
 
@@ -322,7 +340,7 @@ Errors use `{ "error": { "code": "validation", "message": "...", "field": "url" 
 
 ### 13.3 Settings
 
-Masks show only the last 4 characters (`••••abcd`; secrets of 8 characters or fewer show only `••••`). In `PUT`, an omitted or `null` key/token means unchanged and an empty string means cleared. The settings service keeps an atomic snapshot.
+Masks show only the last 4 characters (`••••abcd`; secrets of 8 characters or fewer show only `••••`). In `PUT`, an omitted or `null` secret means unchanged and an empty string means cleared. The settings service keeps an atomic snapshot.
 
 | Group | Key | Default | Validation |
 | --- | --- | --- | --- |
@@ -340,6 +358,8 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | | `llm_model` | empty | No additional validation |
 | | `llm_timeout_sec` | 120 | 5–600 seconds |
 | | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
+| Output authentication | `rss_auth_username` | empty | Empty or a username with no colon or ASCII control characters |
+| | `rss_auth_password` (secret) | empty | Empty or at least 16 Unicode code points, with no ASCII control characters |
 
 **Fixed constants** (`internal/settings/limits.go`). Minimum interval 15 minutes, default fetch timeout 30 seconds, 5 MiB per response body for feed fetches, `ctx.fetch` and `ctx.browserless.unblock`, and LLM call retention 30 days. HTML inputs to `ctx.extract` and `ctx.html.select` are capped at 5 MiB, and LLM replies are capped at 8 MiB (section 12).
 
@@ -349,23 +369,23 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 
 - Vite + `@solidjs/vite-plugin` + TypeScript + `solid-js`/`@solidjs/web` 2 + `@solidjs/router` 2; Tailwind CSS 4 + daisyUI 5 with minimal custom CSS.
 - zh/en message catalogs as typed objects with identical keys; browser language by default, switchable and remembered in localStorage. Server errors stay English; the UI translates by `error.code`.
-- Vite on 5173 proxies `/api` and `/rss` to 8080. Builds to `web/dist`, embedded by `web/embed.go`.
+- Vite on 5173 proxies `/api` to 8080 and `/rss` to 8081. Builds to `web/dist`, embedded by `web/embed.go`.
 
 ### 14.2 Pages
 
 | Route | Content |
 | --- | --- |
 | `/login` | Password login |
-| `/` | Stat cards, then the script list. Cards: scripts (total, paused, last run succeeded, last run failed; the failed count filters the list), feeds, running now, today's LLM tokens / daily limit. List: name, run and pause badges, last run and last success time, last error, copy output URL; create |
+| `/` | Stat cards, then the script list. Cards: scripts (total, paused, last run succeeded, last run failed; the failed count filters the list), feeds, running now, today's LLM tokens / daily limit. List: name, run and pause badges, a lock badge for protected output, last run and last success time, last error, copy output URL; create |
 | `/scripts/new`, `/scripts/:id` | Script page (below) |
 | `/feeds` | Feed list with `used_by`; add and edit in a modal (URL, name, N with a "use the global setting" toggle showing the current default); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
-| `/settings` | The 14 settings in section 13.3, grouped as scheduling defaults, fetching, Browserless and LLM |
+| `/settings` | The 16 settings in section 13.3, grouped as scheduling defaults, fetching, Browserless, LLM and Output authentication |
 
 The shell has a sidebar (a modal menu on small screens) with language, light/dark/system theme and logout; success feedback uses toasts.
 
-**Script page**. The header shows the name, run badge, output URL and last error. A Pause or Resume button patches `status`. The run badge shows running while `state` is `running`. When idle, it shows the latest run result or indicates that the script has never run. Paused scripts have a separate badge here and on the home list.
+**Script page**. The header shows the name, run badge, a lock badge for protected output, output URL and last error. A Pause or Resume button patches `status`. The run badge shows running while `state` is `running`. When idle, it shows the latest run result or indicates that the script has never run. Paused scripts have a separate badge here and on the home list.
 
-The settings panel has name, feed selection and delete controls. Interval, timeout, memory and cache overrides each have a follow-global-default toggle. CodeMirror highlights Lua and error lines, autosaves the draft to localStorage and shows an unsaved draft notice. Ctrl/⌘+S saves the script. **Script documentation** fetches `GET /api/script-docs` when opening the modal, which includes a **Copy** button. The latest scheduled run logs appear under the editor.
+The settings panel has name, feed selection, an output protection toggle and delete controls. With protection on and either RSS credential unset, a warning links to Settings and says nobody can read the feed until both are set. Interval, timeout, memory and cache overrides each have a follow-global-default toggle. CodeMirror highlights Lua and error lines, autosaves the draft to localStorage and shows an unsaved draft notice. Ctrl/⌘+S saves the script. **Script documentation** fetches `GET /api/script-docs` when opening the modal, which includes a **Copy** button. The latest scheduled run logs appear under the editor.
 
 **Trial run** executes the draft with the current feed selection, timeout and memory, including while paused. The result shows item titles, links, publication dates, inline descriptions and the raw XML, with logs and errors as text. Only HTTP(S) item URLs become clickable. `/api/trial` sanitizes channel and item descriptions with the output’s bluemonday UGC policy with relative URLs disabled, adding `target="_blank"` and `rel="noreferrer"` to links.
 
@@ -393,9 +413,10 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Unit | fingerprint framing vectors, upstream mapping and first-N dedupe, value codec round trips and rejections, return value validation, sanitizing, XML character handling, netguard IP table, RSS golden files | table-driven |
 | Store | cascades, per-script cache byte quota, mark and sweep, run ownership on Finish, deletion during a run, restart recovery | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
-| Scenarios | every core.feature scenario, including scheduling, pause and resume, publication and per-script cache limits | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
+| Scenarios | every core.feature scenario, including scheduling, pause and resume, publication, listener separation, output access and per-script cache limits | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
 | Host functions | fetch, Browserless, encoding (`webfetch`); article extraction and CSS selection (`sandbox`); LLM, per-call recording, daily quota and pruning (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS |
-| Frontend | lint, `tsc`, login, script list, pause and resume, script limit fields and trial UI, feeds, settings, preferences | Vitest + happy-dom |
+| HTTP API | Listener separation, RSS access, challenge and cache headers for GET and HEAD, conditional requests, publication after enabling protection, settings secret masking | in-memory SQLite and handler requests |
+| Frontend | lint, `tsc`, login, script list, pause and resume, script limit fields and trial UI, feeds, settings, output protection toggle, warning and badge, preferences | Vitest + happy-dom |
 
 ### 15.2 End-to-end tests (`devenv --profile e2e shell -- e2e`)
 
@@ -403,7 +424,8 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - The `e2e` script creates a temporary directory, builds `web/dist` and the binary into it (or uses a prebuilt `E2E_MOONFEED_BIN`), and runs `pnpm --dir web exec playwright test` with `E2E_MOONFEED_BIN` and `E2E_DATA_DIR`. Extra arguments go to Playwright.
 - Playwright starts the binary (temporary disk database, `ALLOW_PRIVATE_NETWORK=true`) and `web/e2e/fixtures/server.ts`, a local site serving RSS and Atom feeds; tests never reach the internet. Ports, password and the stored session live in `web/e2e/env.ts`; a `setup` project signs in through the API.
 - Tests share one server and database and run serially, so each spec creates its own feeds and scripts and asserts only on them. Playwright sets `locale: 'zh-CN'`; select elements by role and accessible name with the `zh-CN` copy, and name each test after the core.feature scenario it covers.
-- Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; trial runs that fetch and extract a Shift_JIS page, use a CSS selector to collect link attributes, and recover after deadline and memory failures; configuring the LLM in settings, trial-running `ctx.llm` and seeing today's tokens on the home page. Scheduled runs and publication are covered by the scenario tests, not end to end.
+- Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; trial runs that fetch and extract a Shift_JIS page, use a CSS selector to collect link attributes, and recover after deadline and memory failures; configuring the LLM in settings, trial-running `ctx.llm` and seeing today's tokens on the home page. The output protection journey configures credentials in the signed-in UI, enables protection on a paused (never published) script, checks anonymous and wrong-password 401 in a cookie-free context, Basic reaching the unpublished 404, an admin session cookie denied with 401, and that rotating the password rejects the old credentials. Serving published protected XML is covered by the scenario and httpapi tests. Scheduling rules stay in the scenario tests.
+- The listener separation journey checks that `/rss/{id}.xml` returns 404 on the admin origin and `/api/session` and `/` return 404 on the RSS origin.
 - CI (not implemented yet): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
 ### 15.3 Native tests

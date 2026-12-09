@@ -12,6 +12,7 @@ const paths = {
   chevron: 'm6 9 6 6 6-6',
   arrowLeft: 'M19 12H5m7 7-7-7 7-7',
   copy: 'M9 9h10v10H9zM5 15V5h10',
+  lock: 'M7 11V7a5 5 0 0 1 10 0v4M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Zm6 4v2',
   code: 'm8 8-4 4 4 4m8-8 4 4-4 4m-2-12-4 16',
   check: 'm5 12 5 5 9-10',
   globe:

@@ -48,7 +48,7 @@ golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long st
 - The **scheduler** schedules runs for active scripts. A run executes the saved code once in the Lua sandbox; the script fetches its selected feeds live through `ctx.feeds()`. The returned feed is validated, rendered and committed as the output.
 - Each scheduled or trial run starts `moonfeed worker` from the same binary (`os.Executable()`). The worker exits when the run ends. It starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
 - The **worker** runs golua, fetches and parses feeds, and handles `ctx.fetch`, `ctx.browserless.unblock`, `ctx.extract`, `ctx.html.select`, `ctx.hash` and `ctx.now`. The **service** handles SQLite cache access and LLM calls, checks the daily token quota and records each dispatched call. Log lines stream to the service during the run and survive worker termination once received.
-- The **RSS endpoint** only reads the stored output of each script.
+- The **RSS listener** serves stored script outputs. The admin listener serves the web UI and API.
 - The **web UI** manages feeds, scripts and settings, and runs drafts (trial runs) through the same executor.
 
 ## 4. Processing flow
@@ -148,14 +148,14 @@ Ordinary failures of external functions return `nil, err`.
 
 ## 7. Output
 
-- Each script serves RSS 2.0 at a URL based on its immutable id, without login. Renaming or editing the script keeps the URL.
-- The output is the rendered result of the latest successful run, replaced as a whole. Before any success, and after the script is deleted, the URL returns 404.
+- The RSS listener serves each script’s RSS 2.0 output at a URL based on `RSS_URL` and its immutable id. Renaming, editing or enabling protection keeps the URL.
+- The output is the rendered result of the latest successful run, replaced as a whole. Before any success, a public or authorized request returns 404. After script deletion the URL returns 404.
 - The worker validates and renders the returned channel with the feed self URL. Its clock supplies `lastBuildDate` after validation and the service stores the same time as `built_at`. Validation and rendering errors bypass secret redaction.
 - The worker refuses to send rendered XML larger than 4 × the VM memory limit + 32 MiB. If the XML exceeds this cap or SQLite cannot store it because of its size, the run fails with `rendered RSS is too large to store`. The previous output stays and the scheduler continues.
 - Channel `title`, `link`, `description` come from the return value. Items keep the returned order.
 - `guid` is emitted with `isPermaLink="false"`; `pubDate` is RFC 822; `description` is sanitized HTML rendered as `<description>`. Text is escaped and characters forbidden in XML are removed from every field except `guid`.
 - Removing a feed from a script, or deleting it, leaves the published output unchanged until the next successful run.
-- No output authentication in this version. Deploy on a private network or behind a reverse proxy with access control.
+- Outputs are public by default. A protected output accepts only HTTP Basic with the globally configured RSS username and password. If either setting is empty, nobody can read the protected output. Saving the toggle applies immediately without a new run. A previously public copy may remain in caches or readers.
 
 ## 8. Settings
 
@@ -165,6 +165,7 @@ Ordinary failures of external functions return `nil, err`.
 | Fetching | `user_agent` |
 | Browserless | `browserless_endpoint`, `browserless_token` |
 | LLM | `llm_base_url`, `llm_api_key`, `llm_model`, `llm_timeout_sec`, `llm_daily_token_limit` |
+| Output authentication | `rss_auth_username`, `rss_auth_password` (secret) |
 
 Each script can override its interval, timeout, VM memory and total cache size. The initial global defaults are 60 minutes, 600 seconds, 128 MiB and 100 MiB, respectively. Each feed can override the global maximum item count (initially 20). Validation ranges are in section 13 of the [detailed design](design.md).
 
@@ -181,7 +182,8 @@ The LLM client targets the OpenAI-compatible API without per-vendor adapters. Se
 - A worker crash or protocol failure fails the run with a message starting with `internal script engine error: worker failed`. The service logs the redacted stderr tail (up to 8 KiB, when attached to the error). Panics in injected functions fail the run and preserve earlier logs. The sandbox reports `internal script engine error` for child-side panics, including panics from feed fetch goroutines. Parent-side cache or LLM panics use the worker failure form.
 - The worker is trusted code. The process boundary isolates script resource use. Scheduled runs and trials share the execution gate (default two slots), with at most one worker per slot. Budget for the service process plus concurrency times the worker peak. A scheduled result costs the service about one copy of the rendered XML on receipt. Trials also decode the validated channel, with about 300 MiB of service memory growth for about 59 MiB of XML in calibration. `GOMEMLIMIT` configures the service’s soft limit.
 - Fixed limits include a 15-minute minimum interval, a 30-second default fetch timeout, 5 MiB per HTTP response body for feed fetches, `ctx.fetch` and `ctx.browserless.unblock`, and 8 MiB per LLM reply. Inputs over 5 MiB to `ctx.extract` or `ctx.html.select` return `nil, "html too large"`. Wrong argument types and unknown options raise an error. LLM call records are retained for 30 days.
-- Web UI: single-user password login, password from an environment variable; the service refuses to start without it. Output URLs need no login.
+- The admin UI and API use `APP_URL` and bind to `ADMIN_HOST:PORT` (defaults `127.0.0.1` and `8080`). The admin password comes from the environment and is required at startup.
+- Outputs use the required `RSS_URL` origin and a separate listener on all interfaces at `RSS_PORT` (default `8081`, distinct from `PORT`). Keep credentials out of URLs and use HTTPS because Basic sends credentials in clear text over HTTP.
 - Upstream feed fetches and `ctx.fetch` share one egress policy: HTTP(S) only, private and loopback targets rejected, every redirect re-validated, connections made to the validated address. The admin-configured LLM base URL and Browserless endpoint are not checked against private ranges; target URLs sent to Browserless are.
 - Data directory mode 0700, database files 0600. Credentials are hidden in logs, previews and errors.
 - Fail fast on unrecoverable errors. Expected conditions (missing records, a script deleted during its run, values too large for SQLite to store) are handled as normal results and never surface as database errors; an oversized RSS output fails the run and keeps the previous output, an oversized cache value is not stored. An unexpected database error in an HTTP request fails only that request (500). In background work (disk, I/O, corruption, or a bug) it is logged and the process exits; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
@@ -194,7 +196,6 @@ These are deliberately absent; each row names the need that would justify it.
 | --- | --- |
 | Coalescing concurrent fetches of the same URL | Several scripts share a feed and upstreams rate-limit |
 | Conditional requests (ETag / Last-Modified) | Full fetches cost too much bandwidth |
-| Output authentication (token in URL or Basic auth) | Output URLs must be public |
 | Time-based statistics on the home page (runs in the last 24 h, success rate) | Trends across runs matter more than the per-script history |
 | `ctx.json`, `ctx.re`, `ctx.text`, `ctx.url`, `ctx.time`, `markdown(html)` | Specific scripts need them |
 | Upstream author, categories, enclosures in the input | Scripts need them; enclosures would allow podcast output |

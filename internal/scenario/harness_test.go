@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/cache"
@@ -31,10 +32,12 @@ import (
 )
 
 const (
-	origin       = "https://moonfeed.test"
-	scriptsPath  = "/api/scripts"
-	feedsPath    = "/api/feeds"
-	pollInterval = 5 * time.Minute
+	origin        = "https://moonfeed.test"
+	rssOrigin     = "https://feeds.moonfeed.test"
+	scriptsPath   = "/api/scripts"
+	feedsPath     = "/api/feeds"
+	adminPassword = "scenario-admin-password"
+	pollInterval  = 5 * time.Minute
 )
 
 type compiler struct{}
@@ -63,6 +66,7 @@ type fixture struct {
 	prefs     *settings.Service
 	scheduler *scheduler.Scheduler
 	api       http.Handler
+	rss       http.Handler
 	session   *http.Cookie
 }
 
@@ -101,19 +105,28 @@ func newFixture(t *testing.T) *fixture {
 	}}}
 	runs := &runner.Runner{
 		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Engine: engine,
-		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, AppURL: origin,
+		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, RSSURL: rssOrigin,
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}
 	if err := schedule.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	handler := httpapi.New(httpapi.Deps{
-		Config: config.Config{AppURL: &url.URL{Scheme: "https", Host: "moonfeed.test"}, Password: "fixture", SessionSecret: []byte("fixture session secret")},
-		Clock:  c.Fake, Feeds: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
-	})
-	f := &fixture{db: db, clock: c, transport: transport, cache: caches, prefs: prefs, scheduler: schedule, api: handler}
-	login := f.request(t, http.MethodPost, "/api/login", map[string]string{"password": "fixture"}, http.StatusNoContent)
+	deps := httpapi.Deps{
+		Config: config.Config{
+			AppURL:        &url.URL{Scheme: "https", Host: "moonfeed.test"},
+			RSSURL:        &url.URL{Scheme: "https", Host: "feeds.moonfeed.test"},
+			Password:      adminPassword,
+			SessionSecret: []byte("fixture session secret"),
+		},
+		Clock: c.Fake, Feeds: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
+		Static: fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Moonfeed</title>")}},
+	}
+	f := &fixture{
+		db: db, clock: c, transport: transport, cache: caches, prefs: prefs, scheduler: schedule,
+		api: httpapi.NewAdmin(deps), rss: httpapi.NewRSS(deps),
+	}
+	login := f.request(t, http.MethodPost, "/api/login", map[string]string{"password": adminPassword}, http.StatusNoContent)
 	cookies := (&http.Response{Header: login.Header()}).Cookies()
 	if len(cookies) != 1 {
 		t.Fatalf("login returned %d cookies", len(cookies))
@@ -194,9 +207,14 @@ func (f *fixture) createFeed(t *testing.T, name, address string, maxItems *int) 
 
 func (f *fixture) output(t *testing.T, id string, status int) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/rss/"+id+".xml", nil)
 
-	return serve(t, f.api, req, status)
+	return serve(t, f.rss, outputRequest(t, id), status)
+}
+
+func outputRequest(t *testing.T, id string) *http.Request {
+	t.Helper()
+
+	return httptest.NewRequestWithContext(t.Context(), http.MethodGet, rssOrigin+"/rss/"+id+".xml", nil)
 }
 
 func parseRSS(t *testing.T, xml string) *gofeed.Feed {

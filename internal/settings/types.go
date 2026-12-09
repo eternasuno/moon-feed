@@ -20,4 +20,7 @@ type Settings struct {
 	LLMModel           string `json:"llm_model"`
 	LLMTimeoutSec      int    `json:"llm_timeout_sec"`
 	LLMDailyTokenLimit int64  `json:"llm_daily_token_limit"`
+
+	RSSAuthUsername string `json:"rss_auth_username"`
+	RSSAuthPassword string `json:"rss_auth_password"`
 }

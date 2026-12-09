@@ -1,4 +1,4 @@
-// Package httpapi serves the admin REST API, the output RSS and the SPA.
+// Package httpapi serves the admin REST API and the SPA on one listener and the output RSS on another.
 package httpapi
 
 import (
@@ -69,18 +69,36 @@ type Server struct {
 	limiter *loginLimiter
 }
 
-// New returns the HTTP handler.
-func New(d Deps) http.Handler {
+// NewAdmin returns the handler for the admin API and the SPA.
+func NewAdmin(d Deps) http.Handler {
+	s := newServer(d)
+	s.limiter = newLoginLimiter(d.Clock)
+
+	return securityHeaders(s.adminRoutes())
+}
+
+// NewRSS returns the handler for the output feeds.
+func NewRSS(d Deps) http.Handler {
+	return securityHeaders(newServer(d).rssRoutes())
+}
+
+func newServer(d Deps) *Server {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
 
-	s := &Server{Deps: d, limiter: newLoginLimiter(d.Clock)}
-
-	return securityHeaders(s.routes())
+	return &Server{Deps: d}
 }
 
-func (s *Server) routes() *http.ServeMux {
+func (s *Server) rssRoutes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS)))
+	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(handleHealth)))
+
+	return mux
+}
+
+func (s *Server) adminRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/login", withTimeout(s.checkCSRF(http.HandlerFunc(s.handleLogin))))
 
@@ -109,7 +127,7 @@ func (s *Server) routes() *http.ServeMux {
 	api("/api", s.handleAPINotFound)
 	api("/api/", s.handleAPINotFound)
 
-	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS)))
+	mux.Handle("/rss/", http.NotFoundHandler())
 	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(handleHealth)))
 	spa := http.NewServeMux()
 	spa.Handle("GET /", withTimeout(http.HandlerFunc(s.handleStatic)))

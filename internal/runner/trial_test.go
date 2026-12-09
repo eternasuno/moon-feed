@@ -14,6 +14,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/runner"
 	"github.com/eternasuno/moon-feed/internal/settings"
+	"github.com/eternasuno/moon-feed/internal/worker"
 )
 
 func counts(t *testing.T, r *runner.Runner) [5]int {
@@ -96,6 +97,41 @@ func TestTrialFetchesPagesAndRedactsSecrets(t *testing.T) {
 	}
 
 	if res.OK || res.Error != "failed with [redacted]" || len(res.Logs) != 1 || res.Logs[0] != "page body [redacted]" {
+		t.Fatalf("trial result = %+v", res)
+	}
+}
+
+type engineFunc func(context.Context, worker.ParentHost, worker.Start) worker.Result
+
+func (f engineFunc) Run(ctx context.Context, host worker.ParentHost, start worker.Start) worker.Result {
+	return f(ctx, host, start)
+}
+
+func TestTrialKeepsRSSCredentialsInParent(t *testing.T) {
+	r, _, claim := fixture(t)
+	cfg := r.Settings.Get()
+	cfg.RSSAuthUsername = "reader"
+	cfg.RSSAuthPassword = "rss-test-password"
+	cfg.LLMAPIKey = "test-llm-key"
+	if err := r.Settings.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	r.Engine = engineFunc(func(_ context.Context, host worker.ParentHost, start worker.Start) worker.Result {
+		if start.Settings.RSSAuthUsername != "" || start.Settings.RSSAuthPassword != "" || start.Settings.LLMAPIKey != "" {
+			t.Error("worker Start contains parent credentials")
+		}
+
+		host.Log("logged " + cfg.RSSAuthPassword)
+
+		return worker.Result{Err: errors.New("failed with " + cfg.RSSAuthPassword)}
+	})
+	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: valid})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.OK || res.Error != "failed with [redacted]" || !reflect.DeepEqual(res.Logs, []string{"logged [redacted]"}) {
 		t.Fatalf("trial result = %+v", res)
 	}
 }

@@ -1,7 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { env } from 'node:process';
 import { defineConfig } from '@playwright/test';
-import { appPort, appURL, fixtureURL, password, storageState } from './e2e/env';
+import {
+  appPort,
+  appURL,
+  fixtureURL,
+  host,
+  password,
+  rssPort,
+  rssURL,
+  storageState,
+} from './e2e/env';
 
 const { E2E_MOONFEED_BIN, E2E_DATA_DIR } = env;
 
@@ -37,7 +46,10 @@ export default defineConfig({
         E2E_MOONFEED_BIN,
         APP_PASSWORD: password,
         APP_URL: appURL,
+        ADMIN_HOST: host,
         PORT: String(appPort),
+        RSS_URL: rssURL,
+        RSS_PORT: String(rssPort),
         DATA_DIR: E2E_DATA_DIR,
         SESSION_SECRET: randomBytes(32).toString('hex'),
         ALLOW_PRIVATE_NETWORK: 'true',

@@ -14,7 +14,7 @@
   # integration, so silence the "found .env but not enabled" hint.
   dotenv.disableHint = true;
 
-  # `devenv up` starts the Go server (:8080) and Vite HMR (:5173) together.
+  # `devenv up` starts the admin (:8080), RSS (:8081), and Vite HMR (:5173) listeners.
   # Open http://localhost:5173; dev variables live in secretspec.toml and .env.
   processes.backend.exec = "exec secretspec run --provider dotenv -- go run ./cmd/moonfeed";
   processes.frontend.exec = "exec pnpm --dir web dev";

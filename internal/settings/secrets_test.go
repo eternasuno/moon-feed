@@ -30,4 +30,9 @@ func TestRedact(t *testing.T) {
 	if got := v.Redact("a tok-1 b tok-1 c key-2"); got != "a [redacted] b [redacted] c [redacted]" {
 		t.Errorf("Redact() = %q, want every secret occurrence redacted", got)
 	}
+
+	v.RSSAuthUsername, v.RSSAuthPassword = "reader", "rss-test-password"
+	if got := v.Redact("reader rss-test-password rss-test-password"); got != "reader [redacted] [redacted]" {
+		t.Errorf("Redact() = %q, want reader and two redactions", got)
+	}
 }

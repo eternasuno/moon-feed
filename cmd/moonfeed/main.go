@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -41,7 +40,7 @@ const (
 type application struct {
 	db        *store.DB
 	scheduler *scheduler.Scheduler
-	server    *http.Server
+	servers   []*http.Server
 }
 
 type scriptCompiler struct{}
@@ -105,7 +104,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Cache: caches,
 		Engine: &worker.Client{Spawner: worker.ExecSpawner{}}, AllowPrivate: cfg.AllowPrivate,
 		LLM: &llm.Client{HTTP: plain, Settings: prefs}, LLMCalls: usage,
-		Gate: gate, AppURL: cfg.AppURL.String(),
+		Gate: gate, RSSURL: cfg.RSSURL.String(),
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}
 	if err := schedule.Recover(ctx); err != nil {
@@ -117,36 +116,43 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 		return nil, fmt.Errorf("open frontend assets: %w", err)
 	}
 
-	server := newServer(httpapi.Deps{
+	servers := newServers(httpapi.Deps{
 		Config: cfg, Feeds: catalog, Scripts: catalog, Settings: prefs, Trial: runs,
 		Outputs: db.Read, Clock: c, Static: static, Logger: logger,
 	})
 
-	return &application{db: db, scheduler: schedule, server: server}, nil
+	return &application{db: db, scheduler: schedule, servers: servers}, nil
 }
 
-func newServer(deps httpapi.Deps) *http.Server {
+// newServers returns the admin server and the RSS server, which listen on separate addresses.
+func newServers(deps httpapi.Deps) []*http.Server {
+	return []*http.Server{
+		newServer(deps.Config.AdminAddr, httpapi.NewAdmin(deps), deps.Logger),
+		newServer(deps.Config.RSSAddr, httpapi.NewRSS(deps), deps.Logger),
+	}
+}
+
+func newServer(addr string, handler http.Handler, logger *slog.Logger) *http.Server {
 	return &http.Server{
-		Addr:              ":" + strconv.Itoa(deps.Config.Port),
-		Handler:           httpapi.New(deps),
+		Addr:              addr,
+		Handler:           handler,
 		ReadHeaderTimeout: httpTimeout,
 		ReadTimeout:       httpTimeout,
 		IdleTimeout:       httpTimeout,
 		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(deps.Logger.Handler(), slog.LevelError),
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 }
 
 func (a *application) serve(ctx context.Context) error {
-	var listen net.ListenConfig
-	listener, err := listen.Listen(ctx, "tcp", a.server.Addr)
+	listeners, err := listen(ctx, a.servers)
 	if err != nil {
-		return errors.Join(fmt.Errorf("listen for HTTP: %w", err), a.db.Close())
+		return errors.Join(err, a.db.Close())
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	schedulerDone, httpDone := make(chan error, 1), make(chan error, 1)
+	schedulerDone, httpDone := make(chan error, 1), make(chan error, len(a.servers))
 	go func() {
 		err := a.scheduler.Run(runCtx)
 		if err != nil {
@@ -154,13 +160,9 @@ func (a *application) serve(ctx context.Context) error {
 		}
 		schedulerDone <- err
 	}()
-	go func() {
-		err := a.server.Serve(listener)
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
-		httpDone <- err
-	}()
+	for i, server := range a.servers {
+		go func() { httpDone <- serveHTTP(server, listeners[i]) }()
+	}
 
 	select {
 	case <-ctx.Done():
@@ -174,12 +176,41 @@ func (a *application) serve(ctx context.Context) error {
 	return errors.Join(err, a.shutdown(schedulerDone))
 }
 
+// listen opens every server address before any server starts, so a busy port stops startup.
+func listen(ctx context.Context, servers []*http.Server) ([]net.Listener, error) {
+	var listenConfig net.ListenConfig
+	listeners := make([]net.Listener, 0, len(servers))
+	for _, server := range servers {
+		listener, err := listenConfig.Listen(ctx, "tcp", server.Addr)
+		if err != nil {
+			err = fmt.Errorf("listen for HTTP on %s: %w", server.Addr, err)
+			for _, open := range listeners {
+				err = errors.Join(err, open.Close())
+			}
+
+			return nil, err
+		}
+
+		listeners = append(listeners, listener)
+	}
+
+	return listeners, nil
+}
+
+func serveHTTP(server *http.Server, listener net.Listener) error {
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve HTTP on %s: %w", server.Addr, err)
+	}
+
+	return nil
+}
+
 func (a *application) shutdown(schedulerDone <-chan error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
-	if err := a.server.Shutdown(ctx); err != nil {
-		return errors.Join(fmt.Errorf("shut down HTTP: %w", err), a.server.Close())
+	if err := a.shutdownHTTP(ctx); err != nil {
+		return err
 	}
 
 	var err error
@@ -192,4 +223,25 @@ func (a *application) shutdown(schedulerDone <-chan error) error {
 	}
 
 	return errors.Join(err, a.db.Close())
+}
+
+// shutdownHTTP drains all servers concurrently so a slow admin request cannot delay stopping RSS.
+func (a *application) shutdownHTTP(ctx context.Context) error {
+	errs := make(chan error, len(a.servers))
+	for _, server := range a.servers {
+		go func() {
+			var err error
+			if shutdownErr := server.Shutdown(ctx); shutdownErr != nil {
+				err = errors.Join(fmt.Errorf("shut down HTTP on %s: %w", server.Addr, shutdownErr), server.Close())
+			}
+			errs <- err
+		}()
+	}
+
+	var err error
+	for range a.servers {
+		err = errors.Join(err, <-errs)
+	}
+
+	return err
 }

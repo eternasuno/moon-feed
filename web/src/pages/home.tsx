@@ -4,7 +4,7 @@ import type { ScriptSummary, Stats } from '../api/types';
 import { AsyncBoundary, CopyButton, EmptyState } from '../components/feedback';
 import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
-import { ScriptStatus } from '../components/status-badge';
+import { OutputLock, ScriptStatus } from '../components/status-badge';
 import { RelativeTime } from '../components/time';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
@@ -253,11 +253,16 @@ const ScriptRow = (props: { script: ScriptSummary }) => {
           </a>
           <ScriptStatus script={props.script} />
         </div>
-        <CopyButton
-          class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
-          text={props.script.output_url}
-          label={t('scripts.copyUrl', { name: props.script.name })}
-        />
+        <div class="flex items-center gap-2">
+          <Show when={props.script.auth_required}>
+            <OutputLock />
+          </Show>
+          <CopyButton
+            class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
+            text={props.script.output_url}
+            label={t('scripts.copyUrl', { name: props.script.name })}
+          />
+        </div>
       </div>
       <RunDetails script={props.script} />
     </li>

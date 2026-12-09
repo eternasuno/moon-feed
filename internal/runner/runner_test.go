@@ -67,7 +67,7 @@ func fixture(t *testing.T) (*runner.Runner, *clock.Fake, runner.Claim) {
 		t.Fatal(err)
 	}
 
-	r := &runner.Runner{DB: db, Clock: fake, NewID: newID, Settings: prefs, Gate: runner.NewGate(2), AppURL: "https://moon.test"}
+	r := &runner.Runner{DB: db, Clock: fake, NewID: newID, Settings: prefs, Gate: runner.NewGate(2), RSSURL: "https://moon.test"}
 	useFetchers(r, nil, nil)
 	r.Cache = &cache.Store{DB: db, Clock: fake, NewID: newID}
 	now := fake.Now().UnixMilli()
@@ -157,7 +157,7 @@ func TestRunPublishesAndSweepsOnlyUntouchedCache(t *testing.T) {
 	run(t, r, claim)
 
 	xml := output(t, r, claim.ScriptID)
-	if !strings.Contains(xml, r.AppURL+"/rss/"+claim.ScriptID+".xml") || !strings.Contains(xml, "<title>result</title>") {
+	if !strings.Contains(xml, r.RSSURL+"/rss/"+claim.ScriptID+".xml") || !strings.Contains(xml, "<title>result</title>") {
 		t.Fatalf("unexpected RSS: %s", xml)
 	}
 

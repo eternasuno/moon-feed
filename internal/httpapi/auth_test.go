@@ -26,10 +26,11 @@ const (
 
 func newAuthAPI(scheme string) (http.Handler, *clock.Fake) {
 	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
-	api := httpapi.New(httpapi.Deps{
+	api := httpapi.NewAdmin(httpapi.Deps{
 		Clock: fake,
 		Config: config.Config{
 			AppURL:        &url.URL{Scheme: scheme, Host: authHost},
+			RSSURL:        &url.URL{Scheme: "https", Host: rssHost},
 			Password:      authPassword,
 			SessionSecret: []byte("synthetic-session-secret-for-tests"),
 		},

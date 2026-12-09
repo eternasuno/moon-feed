@@ -15,8 +15,10 @@ import (
 // Config holds the validated environment settings for Moonfeed.
 type Config struct {
 	Password      string
-	AppURL        *url.URL
-	Port          int
+	AppURL        *url.URL // Public origin of the admin UI and API.
+	RSSURL        *url.URL // Public origin of the output feeds.
+	AdminAddr     string   // Listen address of the admin UI and API.
+	RSSAddr       string   // Listen address of the output feeds.
 	DataDir       string
 	SessionSecret []byte
 	AllowPrivate  bool
@@ -30,11 +32,12 @@ func Load(getenv func(string) string) (Config, error) {
 		passwordErr = errors.New("APP_PASSWORD is required")
 	}
 
-	appURL, urlErr := parseAppURL(getenv("APP_URL"))
+	appURL, appURLErr := parseOrigin("APP_URL", getenv("APP_URL"))
+	rssURL, rssURLErr := parseOrigin("RSS_URL", getenv("RSS_URL"))
 	secret, secretErr := parseSessionSecret(getenv("SESSION_SECRET"))
-	port, portErr := parsePort(getenv("PORT"))
+	adminAddr, rssAddr, listenErr := parseListen(getenv)
 	allowPrivate, privateErr := parseAllowPrivate(getenv("ALLOW_PRIVATE_NETWORK"))
-	if err := errors.Join(passwordErr, urlErr, secretErr, portErr, privateErr); err != nil {
+	if err := errors.Join(passwordErr, appURLErr, rssURLErr, secretErr, listenErr, privateErr); err != nil {
 		return Config{}, err
 	}
 
@@ -46,7 +49,9 @@ func Load(getenv func(string) string) (Config, error) {
 	return Config{
 		Password:      password,
 		AppURL:        appURL,
-		Port:          port,
+		RSSURL:        rssURL,
+		AdminAddr:     adminAddr,
+		RSSAddr:       rssAddr,
 		DataDir:       dataDir,
 		SessionSecret: secret,
 		AllowPrivate:  allowPrivate,
@@ -60,8 +65,8 @@ var originDomain = idna.New(
 	idna.BidiRule(),
 )
 
-func parseAppURL(raw string) (*url.URL, error) {
-	invalidURL := errors.New("APP_URL must be an absolute HTTP or HTTPS origin with an optional trailing slash")
+func parseOrigin(name, raw string) (*url.URL, error) {
+	invalidURL := errors.New(name + " must be an absolute HTTP or HTTPS origin with an optional trailing slash")
 	parsed, err := url.Parse(raw)
 	if err != nil || !isHTTPOrigin(parsed) || strings.ContainsAny(raw, "?#") {
 		return nil, invalidURL
@@ -148,14 +153,44 @@ func parseSessionSecret(raw string) ([]byte, error) {
 	return secret, nil
 }
 
-func parsePort(raw string) (int, error) {
+// parseListen returns the admin address on ADMIN_HOST and the RSS address on all interfaces.
+func parseListen(getenv func(string) string) (adminAddr, rssAddr string, err error) {
+	host, hostErr := parseAdminHost(getenv("ADMIN_HOST"))
+	adminPort, adminErr := parsePort("PORT", getenv("PORT"), 8080)
+	rssPort, rssErr := parsePort("RSS_PORT", getenv("RSS_PORT"), 8081)
+	var sameErr error
+	if adminErr == nil && rssErr == nil && adminPort == rssPort {
+		sameErr = errors.New("RSS_PORT must differ from PORT")
+	}
+
+	if err := errors.Join(hostErr, adminErr, rssErr, sameErr); err != nil {
+		return "", "", err
+	}
+
+	return net.JoinHostPort(host, strconv.Itoa(adminPort)), ":" + strconv.Itoa(rssPort), nil
+}
+
+func parseAdminHost(raw string) (string, error) {
 	if raw == "" {
-		return 8080, nil
+		return "127.0.0.1", nil
+	}
+
+	ip, err := netip.ParseAddr(raw)
+	if err != nil {
+		return "", errors.New("ADMIN_HOST must be an IP address")
+	}
+
+	return ip.String(), nil
+}
+
+func parsePort(name, raw string, fallback int) (int, error) {
+	if raw == "" {
+		return fallback, nil
 	}
 
 	port, err := strconv.Atoi(raw)
 	if err != nil || port < 1 || port > 65535 {
-		return 0, errors.New("PORT must be an integer from 1 to 65535")
+		return 0, errors.New(name + " must be an integer from 1 to 65535")
 	}
 
 	return port, nil

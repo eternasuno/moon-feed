@@ -20,6 +20,8 @@ const readSettings = (
   llm_model: String(data.get('llm_model')).trim(),
   llm_timeout_sec: Number(data.get('llm_timeout_sec')),
   llm_daily_token_limit: dailyTokenLimit,
+  rss_auth_username: String(data.get('rss_auth_username')),
+  rss_auth_password: readSecret(data, 'rss_auth_password'),
 });
 
 export const rejectedInput = (form: HTMLFormElement, error: unknown) => {

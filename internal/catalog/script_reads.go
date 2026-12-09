@@ -19,6 +19,7 @@ type ScriptSummary struct {
 	MemoryMiB     *int        `json:"memory_mib"`
 	CacheMiB      *int        `json:"cache_mib"`
 	FeedIDs       []string    `json:"feed_ids"`
+	AuthRequired  bool        `json:"auth_required"`
 	State         string      `json:"state"`
 	StartedAt     *int64      `json:"started_at"`
 	NextRunAt     *int64      `json:"next_run_at"`
@@ -37,7 +38,7 @@ const joinLatestRun = ` LEFT JOIN runs AS latest ON latest.id = (
 )`
 
 const selectScript = `SELECT scripts.id, scripts.name, scripts.status, scripts.interval_min,
-	scripts.timeout_sec, scripts.memory_mib, scripts.cache_mib,
+	scripts.timeout_sec, scripts.memory_mib, scripts.cache_mib, scripts.auth_required,
 	(SELECT json_group_array(feed_id ORDER BY created_at, id) FROM script_feeds WHERE script_id = scripts.id),
 	jobs.state, jobs.started_at, jobs.next_run_at, jobs.last_success_at,
 	latest.id, coalesce(latest.started_at, 0), coalesce(latest.finished_at, 0),
@@ -52,7 +53,7 @@ func scanScript(row rowScanner, summary *ScriptSummary, extra ...any) error {
 	var runID *string
 	var run RunSummary
 	fields := []any{&summary.ID, &summary.Name, &summary.Status, &summary.IntervalMin,
-		&summary.TimeoutSec, &summary.MemoryMiB, &summary.CacheMiB, &feeds,
+		&summary.TimeoutSec, &summary.MemoryMiB, &summary.CacheMiB, &summary.AuthRequired, &feeds,
 		&summary.State, &summary.StartedAt, &summary.NextRunAt, &summary.LastSuccessAt,
 		&runID, &run.StartedAt, &run.FinishedAt, &run.Status, &run.Error, &run.ItemCount}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
