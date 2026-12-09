@@ -38,6 +38,7 @@ export const SettingsSection = (props: SectionProps) => (
     role="tabpanel"
     id={props.id}
     aria-labelledby={props.labelledBy}
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: tabpanel per WAI-ARIA tabs pattern
     tabindex={0}
     hidden={!props.active}
   >

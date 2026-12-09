@@ -19,6 +19,9 @@ updates:
     directory: /web
     patterns: ["*"]
     multi-ecosystem-group: all
+    ignore:
+      # Must equal the nixpkgs playwright-driver version; bump manually.
+      - dependency-name: "@playwright/test"
 
   - package-ecosystem: gomod
     directory: /
