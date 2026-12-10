@@ -148,7 +148,7 @@ Ordinary failures of external functions return `nil, err`.
 
 **Handled by the worker**: response size limits, timeouts and egress checks for `ctx.fetch` and `ctx.browserless.unblock`. Direct fetches convert encodings such as Shift\_JIS, EUC-JP and GBK to UTF-8. `ctx.browserless.unblock` without an endpoint returns `nil, "browserless not configured"`.
 
-**Never provided**: file access, system commands, environment variables, `sleep`.
+**Never provided**: file access, system commands, environment variables, and blocking waits other than `ctx.sleep` (such as `os` or `io` sleep).
 
 ## 7. Output
 
