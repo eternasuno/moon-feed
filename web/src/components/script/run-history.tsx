@@ -6,7 +6,7 @@ import { withAbort } from '../../resources';
 import { AsyncBoundary } from '../feedback';
 import { RunStatus } from '../status-badge';
 import { RelativeTime } from '../time';
-import { ScriptLogs } from './script-trial';
+import { ScriptLogs } from './script-logs';
 
 export const RunHistory = (props: { scriptId: string }) => (
   <AsyncBoundary>

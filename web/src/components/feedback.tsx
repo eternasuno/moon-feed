@@ -1,4 +1,11 @@
-import { Errored, Loading, type ParentProps, Show } from 'solid-js';
+import {
+  createSignal,
+  Errored,
+  Loading,
+  onCleanup,
+  type ParentProps,
+  Show,
+} from 'solid-js';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
 import { Icon, type IconName } from './icons';
@@ -56,19 +63,18 @@ export const EmptyState = (props: { title: string }) => (
   </div>
 );
 
-export const CopyButton = (props: {
-  text: string;
-  label: string;
-  class?: string;
-  icon?: IconName;
-  showLabel?: boolean;
-}) => {
+const copiedResetMs = 2000;
+
+const useCopy = () => {
   const { t } = useI18n();
   const { show } = useToast();
   const signal = usePageSignal();
-  const copy = async () => {
+  const [copied, setCopied] = createSignal(false, { name: 'copied' });
+  let reset: number | undefined;
+  onCleanup(() => window.clearTimeout(reset));
+  const copy = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(props.text);
+      await navigator.clipboard.writeText(text);
     } catch {
       if (!signal.aborted) {
         show(() => t('copy.failed'), 'error');
@@ -77,10 +83,26 @@ export const CopyButton = (props: {
       return;
     }
 
-    if (!signal.aborted) {
-      show(() => t('copy.done'));
-    }
+    if (signal.aborted) return;
+
+    show(() => t('copy.done'));
+    setCopied(true);
+    window.clearTimeout(reset);
+    reset = window.setTimeout(() => setCopied(false), copiedResetMs);
   };
+
+  return { copied, copy };
+};
+
+export const CopyButton = (props: {
+  text: string;
+  label: string;
+  class?: string;
+  icon?: IconName;
+  showLabel?: boolean;
+}) => {
+  const { copied, copy } = useCopy();
+  const icon = (): IconName => (copied() ? 'check' : (props.icon ?? 'copy'));
 
   return (
     <button
@@ -88,9 +110,9 @@ export const CopyButton = (props: {
       class={props.class ?? 'btn btn-ghost btn-sm'}
       aria-label={props.label}
       title={props.showLabel ? undefined : props.label}
-      onClick={() => void copy()}
+      onClick={() => void copy(props.text)}
     >
-      <Icon name={props.icon ?? 'copy'} class="size-4" />
+      <Icon name={icon()} class={copied() ? 'size-4 text-success' : 'size-4'} />
       <Show when={props.showLabel}>{props.label}</Show>
     </button>
   );

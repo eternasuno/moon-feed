@@ -94,8 +94,8 @@ export const trialSuccess: TrialResult = {
   logs: ['trial log'],
   feed: {
     title: 'Trial feed',
-    link: '',
-    description: '',
+    link: 'https://example.com/',
+    description: 'Trial description',
     items: [
       {
         guid: '1',
