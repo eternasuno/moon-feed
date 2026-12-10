@@ -44,7 +44,11 @@ export const zh = {
   'script.elapsed': '用时 {ms} 毫秒',
   'script.items': '条目',
   'script.noItems': '没有条目',
-  'script.xml': '原始 XML',
+  'script.untitled': '（无标题）',
+  'script.noContent': '无内容',
+  'script.latestItem': '最新条目',
+  'script.expandAll': '全部展开',
+  'script.collapseAll': '全部收起',
   'script.trialLogs': '试运行日志',
   'script.lastLogs': '最近一次正式运行日志',
   'script.history': '运行历史',
@@ -53,6 +57,7 @@ export const zh = {
   'script.runItems': '{count} 个条目',
   'script.runLogs': '本次运行日志',
   'script.noLogs': '没有日志',
+  'script.copyLogs': '复制{name}',
 };
 
 export const en = {
@@ -99,10 +104,14 @@ export const en = {
   'script.trial': 'Trial run',
   'script.trialPending': 'Running trial…',
   'script.trialResult': 'Trial result',
-  'script.elapsed': 'Elapsed: {ms} ms',
+  'script.elapsed': 'took {ms} ms',
   'script.items': 'Items',
   'script.noItems': 'No items',
-  'script.xml': 'Raw XML',
+  'script.untitled': '(Untitled)',
+  'script.noContent': 'No content',
+  'script.latestItem': 'Latest item',
+  'script.expandAll': 'Expand all',
+  'script.collapseAll': 'Collapse all',
   'script.trialLogs': 'Trial logs',
   'script.lastLogs': 'Latest real-run logs',
   'script.history': 'Run history',
@@ -111,4 +120,5 @@ export const en = {
   'script.runItems': '{count} items',
   'script.runLogs': 'Run logs',
   'script.noLogs': 'No logs',
+  'script.copyLogs': 'Copy {name}',
 } satisfies Record<keyof typeof zh, string>;

@@ -1,11 +1,14 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import { trial } from '../../api/scripts';
 import type { TrialRequest, TrialResult } from '../../api/types';
-import { safeHttpUrl } from '../../format';
-import { type MessageKey, useI18n } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { usePageSignal } from '../../resources';
 import { ErrorAlert } from '../feedback';
+import { Icon } from '../icons';
+import { RunStatus } from '../status-badge';
 import { RelativeTime } from '../time';
+import { ScriptLogs } from './script-logs';
+import { TrialItems, TrialResultLink } from './trial-items';
 
 export const useScriptTrial = (
   reportError: (input: TrialRequest, error: unknown) => boolean
@@ -62,119 +65,83 @@ export const TrialOutput = (props: {
   );
 };
 
-const TrialResultDetails = (props: { result: TrialResult }) => {
-  const { t } = useI18n();
-
-  return (
-    <>
-      <p class="text-sm text-base-content/70" role="status">
-        {t('script.elapsed', {
-          ms: props.result.elapsed_ms,
-        })}
-      </p>
-      <Show when={props.result.error}>
-        {(error) => (
-          <p
-            role="alert"
-            class="alert alert-error alert-soft whitespace-pre-wrap wrap-anywhere"
-          >
-            {error()}
-          </p>
-        )}
-      </Show>
-      <Show when={props.result.feed}>
-        {(feed) => <TrialItems items={feed().items} />}
-      </Show>
-      <Show when={props.result.xml}>
-        {(xml) => (
-          <details class="rounded-box border border-base-300 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">
-              {t('script.xml')}
-            </summary>
-            <pre class="mt-3 max-h-80 overflow-auto rounded-field bg-base-200 p-3 text-xs">
-              {xml()}
-            </pre>
-          </details>
-        )}
-      </Show>
-      <ScriptLogs label="script.trialLogs" logs={props.result.logs} />
-    </>
-  );
-};
-
-type TrialItem = NonNullable<TrialResult['feed']>['items'][number];
-
-const TrialItems = (props: { items: Array<TrialItem> }) => {
-  const { t } = useI18n();
-
-  return (
-    <section class="grid gap-2">
-      <h3 class="flex items-center gap-2 text-sm font-semibold">
-        {t('script.items')}
-        <span class="badge badge-ghost badge-sm tabular-nums">
-          {props.items.length}
-        </span>
-      </h3>
-      <Show
-        when={props.items.length}
-        fallback={
-          <p class="text-sm text-base-content/70">{t('script.noItems')}</p>
-        }
-      >
-        <ul class="divide-y divide-base-300">
-          <For each={props.items}>{(item) => <TrialItemRow item={item} />}</For>
-        </ul>
-      </Show>
-    </section>
-  );
-};
-
-const TrialItemRow = (props: { item: TrialItem }) => (
-  <li class="grid min-w-0 gap-2 py-3 text-sm wrap-anywhere">
-    <h4 class="font-semibold">
-      <Show when={safeHttpUrl(props.item.link)} fallback={props.item.title}>
-        {(url) => (
-          <a
-            class="link link-primary"
-            href={url()}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {props.item.title}
-          </a>
-        )}
-      </Show>
-    </h4>
-    <div class="text-xs text-base-content/70">
-      <RelativeTime value={props.item.pub_date} />
-    </div>
-    <Show when={props.item.description}>
-      {(description) => (
-        // Trial descriptions are sanitized by the server using its RSS output policy.
-        <div class="prose prose-sm max-w-none" innerHTML={description()} />
+const TrialResultDetails = (props: { result: TrialResult }) => (
+  <>
+    <TrialStatusLine result={props.result} />
+    <Show when={props.result.error}>
+      {(error) => (
+        <p
+          role="alert"
+          class="alert alert-error alert-soft whitespace-pre-wrap wrap-anywhere"
+        >
+          {error()}
+        </p>
       )}
     </Show>
-  </li>
+    <Show when={props.result.feed}>
+      {(feed) => (
+        <>
+          <TrialFeedMeta feed={feed()} />
+          <TrialItems items={feed().items} />
+        </>
+      )}
+    </Show>
+    <ScriptLogs label="script.trialLogs" logs={props.result.logs} />
+  </>
 );
 
-export const ScriptLogs = (props: {
-  label: MessageKey;
-  logs: Array<string>;
-}) => {
+const TrialStatusLine = (props: { result: TrialResult }) => {
   const { t } = useI18n();
 
   return (
-    <section class="grid min-w-0 gap-2">
-      <h3 class="text-sm font-semibold">{t(props.label)}</h3>
-      <Show
-        when={props.logs.length}
-        fallback={
-          <p class="text-sm text-base-content/70">{t('script.noLogs')}</p>
-        }
-      >
-        <pre class="max-h-80 overflow-auto rounded-box bg-base-200 p-3 text-xs whitespace-pre-wrap wrap-anywhere">
-          {props.logs.join('\n')}
-        </pre>
+    <p
+      role="status"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-base-content/70"
+    >
+      <RunStatus status={props.result.ok ? 'succeeded' : 'failed'} />
+      <Show when={props.result.feed}>
+        {(feed) => (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{t('script.runItems', { count: feed().items.length })}</span>
+          </>
+        )}
+      </Show>
+      <span aria-hidden="true">·</span>
+      <span>{t('script.elapsed', { ms: props.result.elapsed_ms })}</span>
+    </p>
+  );
+};
+
+type TrialFeed = NonNullable<TrialResult['feed']>;
+
+const TrialFeedMeta = (props: { feed: TrialFeed }) => {
+  const { t } = useI18n();
+  const latestItemDate = () =>
+    props.feed.items.reduce(
+      (latest, item) => Math.max(latest, item.pub_date),
+      -Infinity
+    );
+
+  return (
+    <section class="grid min-w-0 gap-1.5 rounded-box bg-base-200/60 p-4 text-sm wrap-anywhere">
+      <h3 class="flex items-center gap-2 text-base font-semibold">
+        <Icon name="rss" class="size-4 shrink-0 text-primary" />
+        {props.feed.title || t('script.untitled')}
+      </h3>
+      <Show when={props.feed.link}>
+        <TrialResultLink link={props.feed.link} class="w-fit" />
+      </Show>
+      <Show when={props.feed.description}>
+        <p class="leading-relaxed whitespace-pre-wrap text-base-content/70">
+          {props.feed.description}
+        </p>
+      </Show>
+      <Show when={props.feed.items.length}>
+        <p class="mt-1 text-xs text-base-content/60">
+          <span>{t('script.latestItem')}</span>{' '}
+          <RelativeTime value={latestItemDate()} />
+        </p>
       </Show>
     </section>
   );

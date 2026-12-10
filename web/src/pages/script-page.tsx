@@ -10,8 +10,9 @@ import { DeleteScript } from '../components/script/delete-script';
 import { RunHistory } from '../components/script/run-history';
 import { ScriptDocs } from '../components/script/script-docs';
 import { ScriptHeader } from '../components/script/script-header';
+import { ScriptLogs } from '../components/script/script-logs';
 import { ScriptSettings } from '../components/script/script-settings';
-import { ScriptLogs, TrialOutput } from '../components/script/script-trial';
+import { TrialOutput } from '../components/script/script-trial';
 import {
   useWorkspace,
   type Workspace,

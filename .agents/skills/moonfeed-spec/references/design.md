@@ -392,7 +392,7 @@ The shell has a sidebar (a modal menu on small screens) with language, light/dar
 
 The settings panel has name, feed selection, an output protection toggle and delete controls. With protection on and either RSS credential unset, a warning links to Settings and says nobody can read the feed until both are set. Interval, timeout, memory and cache overrides each have a follow-global-default toggle. CodeMirror highlights Lua and error lines, autosaves the draft to localStorage and shows an unsaved draft notice. Ctrl/⌘+S saves the script. **Script documentation** fetches `GET /api/script-docs` when opening the modal, which includes a **Copy** button. The latest scheduled run logs appear under the editor.
 
-**Trial run** executes the draft with the current feed selection, timeout and memory, including while paused. The result shows item titles, links, publication dates, inline descriptions and the raw XML, with logs and errors as text. Only HTTP(S) item URLs become clickable. `/api/trial` sanitizes channel and item descriptions with the output’s bluemonday UGC policy with relative URLs disabled, adding `target="_blank"` and `rel="noreferrer"` to links.
+**Trial run** executes the draft with the current feed selection, timeout and memory, including while paused. The result shows the channel metadata and items (titles, links, publication dates, inline descriptions), with logs and errors as text; the response still carries `xml`, but the panel does not display it. Only HTTP(S) item URLs become clickable. `/api/trial` sanitizes channel and item descriptions with the output’s bluemonday UGC policy with relative URLs disabled, adding `target="_blank"` and `rel="noreferrer"` to links.
 
 ### 14.3 Requests
 

@@ -54,7 +54,8 @@ test('lists the run history and loads logs when a run is expanded', async () => 
 
   await user.click(within(failed).getByText('upstream timeout'));
 
-  expect(await within(failed).findByText(/fetching\s+gave up/)).toBeVisible();
+  const logs = await within(failed).findByRole('region', { name: 'Run logs' });
+  expect(logs).toHaveTextContent('fetching gave up');
   expect(scripts.getRun).toHaveBeenCalledExactlyOnceWith(
     detail.id,
     'run-2',
