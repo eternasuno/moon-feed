@@ -1,7 +1,7 @@
 import { Errored, Loading, type ParentProps, Show } from 'solid-js';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { useToast } from './toast';
 
 const LoadingStatus = () => {
@@ -60,6 +60,7 @@ export const CopyButton = (props: {
   text: string;
   label: string;
   class?: string;
+  icon?: IconName;
   showLabel?: boolean;
 }) => {
   const { t } = useI18n();
@@ -89,7 +90,7 @@ export const CopyButton = (props: {
       title={props.showLabel ? undefined : props.label}
       onClick={() => void copy()}
     >
-      <Icon name="copy" class="size-4" />
+      <Icon name={props.icon ?? 'copy'} class="size-4" />
       <Show when={props.showLabel}>{props.label}</Show>
     </button>
   );

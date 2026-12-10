@@ -21,13 +21,62 @@ const replaceSavedCode = (
   });
 };
 
-const mountEditor = (options: EditorOptions, id: string) => {
-  let saved = normalizeCode(options.code);
-  let draft = createDraft(id);
-  let draftId = id;
+const readPendingCode = (
+  draft: ReturnType<typeof createDraft>,
+  saved: string,
+  copiedCode: string | undefined
+) => {
+  if (copiedCode !== undefined) {
+    const pending = normalizeCode(copiedCode);
+    draft.write(pending === saved ? null : pending);
+    return pending;
+  }
+
   const stored = draft.read();
   const pending = normalizeCode(stored ?? saved);
   if (stored !== null && pending === saved) draft.write(null);
+  return pending;
+};
+
+const reconcileSavedCode = (
+  view: ReturnType<typeof createLuaEditor>['view'],
+  draft: ReturnType<typeof createDraft>,
+  saved: string,
+  code: string
+) => {
+  const next = normalizeCode(code);
+  if (next === saved) return saved;
+
+  const current = view.state.doc.toString();
+  if (current === saved) {
+    replaceSavedCode(view, next);
+  } else {
+    draft.write(current === next ? null : current);
+  }
+  return next;
+};
+
+const attachDraftCleanup = (
+  view: ReturnType<typeof createLuaEditor>['view'],
+  flushDraft: () => void
+) => {
+  window.addEventListener('pagehide', flushDraft);
+  return () => {
+    window.removeEventListener('pagehide', flushDraft);
+    flushDraft();
+    view.destroy();
+  };
+};
+
+const mountEditor = (
+  options: EditorOptions,
+  id: string,
+  copiedCode: string | undefined
+) => {
+  let saved = normalizeCode(options.code);
+  let draft = createDraft(id);
+  let draftId = id;
+  const pending = readPendingCode(draft, saved, copiedCode);
 
   const editor = createLuaEditor({
     ...options,
@@ -39,8 +88,7 @@ const mountEditor = (options: EditorOptions, id: string) => {
     },
   });
   const text = () => editor.view.state.doc.toString();
-  const flushDraft = () => draft.flush();
-  window.addEventListener('pagehide', flushDraft);
+  const destroy = attachDraftCleanup(editor.view, () => draft.flush());
 
   return {
     ...editor,
@@ -58,23 +106,9 @@ const mountEditor = (options: EditorOptions, id: string) => {
       draft.write(unsaved);
     },
     reconcileSavedCode: (code: string) => {
-      const next = normalizeCode(code);
-      if (next === saved) return;
-
-      const current = text();
-      const wasClean = current === saved;
-      saved = next;
-      if (wasClean) {
-        replaceSavedCode(editor.view, next);
-      } else {
-        draft.write(current === saved ? null : current);
-      }
+      saved = reconcileSavedCode(editor.view, draft, saved, code);
     },
-    destroy: () => {
-      window.removeEventListener('pagehide', flushDraft);
-      draft.flush();
-      editor.view.destroy();
-    },
+    destroy,
   };
 };
 
@@ -84,6 +118,7 @@ export const useScriptEditor = (options: {
   parent: () => HTMLElement | undefined;
   id: () => string;
   initial: () => string;
+  copied: () => string | undefined;
   onEdit: () => void;
 }) => {
   const { t, locale } = useI18n();
@@ -109,7 +144,8 @@ export const useScriptEditor = (options: {
           if (!fromSavedCode) options.onEdit();
         },
       },
-      options.id()
+      options.id(),
+      options.copied()
     );
     setEditor(session);
     setCode(session.text());

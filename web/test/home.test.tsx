@@ -71,11 +71,12 @@ test('shows run counts and filters failed and paused scripts', async () => {
   const all = filters.getByRole('button', { name: 'All 3' });
   const failedFilter = filters.getByRole('button', { name: 'Failed 1' });
   expect(all).toHaveAttribute('aria-pressed', 'true');
+  const names = [makeScript().name, failed.name, running.name];
   expect(
-    scripts
-      .getAllByRole('listitem')
-      .map((row) => within(row).getByRole('link').textContent)
-  ).toEqual([makeScript().name, failed.name, running.name]);
+    scripts.getAllByRole('listitem').map((row, index) => {
+      return within(row).getByRole('link', { name: names[index] }).textContent;
+    })
+  ).toEqual(names);
 
   await user.click(failedFilter);
   flush();
@@ -85,7 +86,9 @@ test('shows run counts and filters failed and paused scripts', async () => {
   await user.click(filters.getByRole('button', { name: 'Paused 1' }));
   flush();
   expect(
-    within(scripts.getByRole('listitem')).getByRole('link')
+    within(scripts.getByRole('listitem')).getByRole('link', {
+      name: running.name,
+    })
   ).toHaveTextContent(running.name);
 
   await user.click(all);
@@ -111,6 +114,20 @@ test('copies a script output URL and provides a new script link', async () => {
   expect(
     await screen.findByRole('heading', { name: 'New script' })
   ).toBeVisible();
+});
+
+test('links to a new script with an encoded duplicate source ID', async () => {
+  const script = makeScript({ id: 'source/id + copy?' });
+  vi.mocked(list).mockResolvedValue([script]);
+  renderApp('/');
+
+  const duplicate = await screen.findByRole('link', {
+    name: `Duplicate ${script.name}`,
+  });
+  expect(duplicate).toHaveAttribute(
+    'href',
+    `/scripts/new?from=${encodeURIComponent(script.id)}`
+  );
 });
 
 test.each([

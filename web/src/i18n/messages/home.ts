@@ -28,6 +28,7 @@ export const zh = {
   'scripts.lastSuccess': '上次成功',
   'scripts.lastError': '上次错误',
   'scripts.copyUrl': '复制 {name} 的输出网址',
+  'scripts.duplicate': '复制脚本 {name}',
 };
 
 export const en = {
@@ -60,4 +61,5 @@ export const en = {
   'scripts.lastSuccess': 'Last success',
   'scripts.lastError': 'Last error',
   'scripts.copyUrl': 'Copy output URL for {name}',
+  'scripts.duplicate': 'Duplicate {name}',
 } satisfies Record<keyof typeof zh, string>;

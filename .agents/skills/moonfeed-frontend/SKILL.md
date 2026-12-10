@@ -40,7 +40,7 @@ Data: `GET /api/stats`, `GET /api/scripts`.
 
 - **Overview numbers**: total scripts, scripts whose last run succeeded, scripts whose last run failed, feeds, paused scripts, running now, and today's LLM tokens as "used / limit" (limit 0 → "unlimited"; numbers locale-formatted).
 - **Failed filter**: the user can toggle a filter that shows only scripts whose last run failed; the toggle state is exposed; an empty filtered result says there are no failed scripts.
-- **Script list** (server order), per script: name (opens the script), run status (running while `state=running`; otherwise succeeded/failed from `last_run`; otherwise "never run"), paused status when `status=paused`, a lock badge when `auth_required` is true, last run time (`started_at` while running, else `last_run.started_at`), last success time, last error if any, and an action to copy its output URL (`output_url`).
+- **Script list** (server order), per script: name (opens the script), run status (running while `state=running`; otherwise succeeded/failed from `last_run`; otherwise "never run"), paused status when `status=paused`, a lock badge when `auth_required` is true, last run time (`started_at` while running, else `last_run.started_at`), last success time, last error if any, an action to copy its output URL (`output_url`), and an action to duplicate it (opens `/scripts/new?from={id}`).
 - No scripts → an empty-state message. Action: create a new script (`/scripts/new`).
 
 ## Feeds (`/feeds`)
@@ -69,6 +69,7 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 
 Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feeds`) and global defaults (`GET /api/settings`). The four areas below — code, settings, trial, history — belong to one editing session: unsaved edits in any area survive moving between areas.
 
+- **Duplicate** (`/scripts/new?from={id}`): additionally loads the source script (`GET /api/scripts/{id}`; failure → page load error with retry) and starts a new script whose code, feeds, four overrides and output protection equal the source's, with the name empty. Nothing is created until the user saves (create, as for any new script). The copied code replaces any stored `new` draft and counts as an unsaved draft.
 - **Summary**: name (or "New script"), run status, paused status and lock badge (as on Home), output URL with copy (existing only), last error from `last_run.error` labelled as the last error.
 - **Pause / resume** (existing only): `PATCH {status: "paused" | "active"}`; blocked while saving; updates the status without discarding unsaved edits; failure → error.
 - **Settings**: name (required, trimmed); feeds to read (multi-select of all feeds, saved as `feed_ids`; no feeds → message); run interval (15–525600 min), run timeout (30–3600 s), memory limit (16–1024 MiB), cache limit (1–1024 MiB), each either following its global default (a "Use global default" switch named after the field, whose description gives the current global value) → `null`, or a required override prefilled with the global value when switched; a typed override survives switching back and forth.

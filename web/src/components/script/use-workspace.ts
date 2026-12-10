@@ -18,6 +18,7 @@ import type { WorkspaceTab } from './workspace-tabs';
 export type WorkspaceProps = {
   id: string;
   initial: ScriptDetail | null;
+  template: ScriptDetail | null;
   feeds: Array<Feed>;
   defaults: Settings;
 };
@@ -86,6 +87,7 @@ export const useWorkspace = (props: WorkspaceProps) => {
     parent: () => refs.editorHost,
     id: () => props.id,
     initial: () => saved()?.code ?? '',
+    copied: () => props.template?.code,
     onEdit: errors.clear,
   });
   const reportError = createErrorReporter(errors, editor, form);
