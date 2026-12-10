@@ -48,6 +48,7 @@ func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
 		r.SetEnvGoFunc(ctx, "cache", run.luaCache, 2, false),
 		r.SetEnvGoFunc(ctx, "hash", luaHash, 0, true),
 		r.SetEnvGoFunc(ctx, "now", run.luaNow, 0, false),
+		r.SetEnvGoFunc(ctx, "sleep", run.luaSleep, 1, false),
 		r.SetEnvGoFunc(ctx, "log", run.luaLog, 0, true),
 		r.SetEnvGoFunc(ctx, "fetch", run.luaFetch, 2, false),
 		r.SetEnvGoFunc(ctx, "extract", luaExtract, 2, false),

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/eternasuno/moon-feed/internal/fingerprint"
@@ -25,6 +26,8 @@ type fakeHost struct {
 	logs      []string
 	now       int64
 	panicNow  bool
+	sleeps    []time.Duration
+	sleep     func() error
 	fetch     func(context.Context, model.FetchRequest) (model.FetchResponse, error)
 	unblock   func(context.Context, model.UnblockRequest) (string, error)
 	llm       func(context.Context, model.LLMRequest) (string, error)
@@ -77,6 +80,15 @@ func (h *fakeHost) Now() int64 {
 	}
 
 	return h.now
+}
+
+func (h *fakeHost) Sleep(_ context.Context, d time.Duration) error {
+	h.sleeps = append(h.sleeps, d)
+	if h.sleep != nil {
+		return h.sleep()
+	}
+
+	return nil
 }
 
 func TestRunReturn(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/eternasuno/moon-feed/internal/model"
 )
 
-// Host supplies the feed, fetch, browser, LLM, cache, log and clock capabilities for one run.
+// Host supplies the feed, fetch, browser, LLM, cache, log, clock and sleep capabilities for one run.
 type Host interface {
 	Feeds(ctx context.Context) ([]model.FeedData, error)
 	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
@@ -24,6 +24,7 @@ type Host interface {
 	CachePut(ctx context.Context, key string, data []byte) (stored bool, err error)
 	Log(line string)
 	Now() int64
+	Sleep(ctx context.Context, d time.Duration) error
 }
 
 // Limits bounds VM memory and logs for one run.
