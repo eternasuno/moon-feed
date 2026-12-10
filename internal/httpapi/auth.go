@@ -60,7 +60,7 @@ func (l *loginLimiter) check(password, configured string) error {
 	return &apperr.Error{Code: apperr.CodeUnauthorized, Message: "invalid password"}
 }
 
-func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	password, err := readLoginPassword(w, r)
 	if err != nil {
 		s.writeError(w, r, err)
@@ -100,7 +100,7 @@ func readLoginPassword(w http.ResponseWriter, r *http.Request) (string, error) {
 	return *body.Password, nil
 }
 
-func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request) {
+func (s *server) handleLogout(w http.ResponseWriter, _ *http.Request) {
 	cookie := s.sessionCookie()
 	cookie.Expires = time.Unix(0, 0).UTC()
 	cookie.MaxAge = -1
@@ -108,13 +108,13 @@ func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request) {
+func (s *server) handleSession(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Authenticated bool `json:"authenticated"`
 	}{Authenticated: true})
 }
 
-func (s *Server) sessionCookie() *http.Cookie {
+func (s *server) sessionCookie() *http.Cookie {
 	return &http.Cookie{
 		Name:     sessionCookieName,
 		Path:     "/",
@@ -124,14 +124,14 @@ func (s *Server) sessionCookie() *http.Cookie {
 	}
 }
 
-func (s *Server) signSession(payload string) []byte {
+func (s *server) signSession(payload string) []byte {
 	mac := hmac.New(sha256.New, s.Config.SessionSecret)
 	_, _ = mac.Write([]byte(payload))
 
 	return mac.Sum(nil)
 }
 
-func (s *Server) hasSession(r *http.Request) bool {
+func (s *server) hasSession(r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
 		return false
@@ -152,7 +152,7 @@ func (s *Server) hasSession(r *http.Request) bool {
 	return err == nil && s.Clock.Now().UnixMilli() < expires
 }
 
-func (s *Server) requireSession(h http.Handler) http.Handler {
+func (s *server) requireSession(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hasSession(r) {
 			s.writeError(w, r, &apperr.Error{Code: apperr.CodeUnauthorized, Message: "authentication required"})
@@ -164,7 +164,7 @@ func (s *Server) requireSession(h http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) checkCSRF(h http.Handler) http.Handler {
+func (s *server) checkCSRF(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := s.validateCSRF(r); err != nil {
 			s.writeError(w, r, err)
@@ -176,7 +176,7 @@ func (s *Server) checkCSRF(h http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) validateCSRF(r *http.Request) error {
+func (s *server) validateCSRF(r *http.Request) error {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return nil

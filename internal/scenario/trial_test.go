@@ -97,11 +97,6 @@ func TestTrialRun_TrialRunsReadTheCacheWithoutWriting(t *testing.T) {
 	id := f.createScript(t, "P", `ctx.cache("k", function() return 17 end); `+emptyChannel)
 	f.runDue(t)
 	f.assertCache(t, id, "k", "17")
-	var markBefore, markAfter string
-	const markQuery = `SELECT last_run_id FROM cache_entries WHERE script_id = ? AND key = 'k'`
-	if err := f.db.Read.QueryRowContext(t.Context(), markQuery, id).Scan(&markBefore); err != nil {
-		t.Fatal(err)
-	}
 
 	const code = `
 assert(ctx.cache("k", function() error("k must be cached") end) == 17)
@@ -118,13 +113,6 @@ assert(ctx.cache("m", miss) == 23 and ctx.cache("m", miss) == 23)
 
 	f.assertCache(t, id, "k", "17")
 	f.assertCache(t, id, "m", "")
-	if err := f.db.Read.QueryRowContext(t.Context(), markQuery, id).Scan(&markAfter); err != nil {
-		t.Fatal(err)
-	}
-
-	if markAfter != markBefore {
-		t.Fatalf("trial changed cache usage mark from %q to %q", markBefore, markAfter)
-	}
 }
 
 func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {

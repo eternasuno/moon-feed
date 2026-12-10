@@ -31,7 +31,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // writeError writes err as the API error body. Errors that are not
 // *apperr.Error are logged and reported as internal.
-func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
+func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var appErr *apperr.Error
 	if !errors.As(err, &appErr) {
 		s.Logger.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)

@@ -5,6 +5,7 @@ import {
   type ParentProps,
   useContext,
 } from 'solid-js';
+import { readPreference, writePreference } from './storage';
 
 export const themes = ['system', 'light', 'dark'] as const;
 
@@ -20,13 +21,9 @@ const ThemeContext = createContext<Theme>();
 const themeKey = 'moonfeed.theme';
 
 const initialTheme = (): ThemePreference => {
-  try {
-    const saved = localStorage.getItem(themeKey);
+  const saved = readPreference(themeKey);
 
-    return saved === 'light' || saved === 'dark' ? saved : 'system';
-  } catch {
-    return 'system';
-  }
+  return saved === 'light' || saved === 'dark' ? saved : 'system';
 };
 
 const daisyThemes = { light: 'winter', dark: 'night' } as const;
@@ -39,11 +36,7 @@ const applyTheme = (theme: ThemePreference) => {
     root.dataset.theme = daisyThemes[theme];
   }
 
-  try {
-    localStorage.setItem(themeKey, theme);
-  } catch {
-    return;
-  }
+  writePreference(themeKey, theme);
 };
 
 export const ThemeProvider = (props: ParentProps) => {

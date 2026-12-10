@@ -46,7 +46,7 @@ func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 
 	f.clock.Advance(55 * time.Minute)
 	<-f.clock.ready
-	if next := f.nextRun(t, id); next != nil {
+	if next := f.script(t, id).NextRunAt; next != nil {
 		t.Fatalf("running script still has a scheduled run at %d", *next)
 	}
 

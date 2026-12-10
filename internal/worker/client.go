@@ -53,7 +53,7 @@ func superviseWorker(ctx context.Context, p Process, abort, stop <-chan struct{}
 	}
 
 	cancelled := ctx.Err() != nil
-	_ = p.Kill()
+	p.Kill()
 	supervised <- cancelled
 }
 

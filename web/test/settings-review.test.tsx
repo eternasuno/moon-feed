@@ -25,28 +25,24 @@ test.each([9007199254740993n, maxInt64])(
         new Response(json, { headers: { 'Content-Type': 'application/json' } })
     );
 
-    try {
-      const loaded = await settingsClient.getSettings();
-      expect(loaded).toEqual({ ...settings, llm_daily_token_limit: limit });
-      const update = { ...loaded, browserless_token: null, llm_api_key: null };
-      expect(await settingsClient.updateSettings(update)).toEqual(loaded);
-      expect(fetchMock).toHaveBeenLastCalledWith(
-        '/api/settings',
-        expect.objectContaining({
-          method: 'PUT',
-          body: JSON.stringify({
-            ...settings,
-            browserless_token: null,
-            llm_api_key: null,
-          }).replace(
-            '"llm_daily_token_limit":0',
-            `"llm_daily_token_limit":${limit}`
-          ),
-        })
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const loaded = await settingsClient.getSettings();
+    expect(loaded).toEqual({ ...settings, llm_daily_token_limit: limit });
+    const update = { ...loaded, browserless_token: null, llm_api_key: null };
+    expect(await settingsClient.updateSettings(update)).toEqual(loaded);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/settings',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          ...settings,
+          browserless_token: null,
+          llm_api_key: null,
+        }).replace(
+          '"llm_daily_token_limit":0',
+          `"llm_daily_token_limit":${limit}`
+        ),
+      })
+    );
   }
 );
 
@@ -59,13 +55,9 @@ test('rejects a quoted token limit in the response', async () => {
     async () =>
       new Response(json, { headers: { 'Content-Type': 'application/json' } })
   );
-  try {
-    await expect(settingsClient.getSettings()).rejects.toMatchObject({
-      code: 'internal',
-    });
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  await expect(settingsClient.getSettings()).rejects.toMatchObject({
+    code: 'internal',
+  });
 });
 
 test('rejects an int64 overflow and preserves the exact maximum on save', async () => {

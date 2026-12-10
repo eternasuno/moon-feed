@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"syscall"
 	"time"
 )
@@ -22,15 +23,13 @@ var forbiddenPrefixes = [...]netip.Prefix{
 	netip.MustParsePrefix("fc00::/7"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("255.255.255.255/32"),
 	netip.MustParsePrefix("192.0.2.0/24"),
 	netip.MustParsePrefix("198.51.100.0/24"),
 	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("2001:db8::/32"),
 }
 
-// IsForbidden reports whether ip is blocked by the egress policy.
-func IsForbidden(ip netip.Addr) bool {
+func isForbidden(ip netip.Addr) bool {
 	ip = ip.Unmap().WithZone("")
 	if !ip.IsGlobalUnicast() {
 		return true
@@ -67,11 +66,21 @@ func CheckHost(ctx context.Context, host string) error {
 }
 
 func checkAddr(ip netip.Addr) error {
-	if IsForbidden(ip) {
+	if isForbidden(ip) {
 		return fmt.Errorf("%w: %s", ErrForbiddenAddress, ip)
 	}
 
 	return nil
+}
+
+// StripURL unwraps the first *url.Error because its request URL can carry credentials.
+func StripURL(err error) error {
+	var requestErr *url.Error
+	if errors.As(err, &requestErr) {
+		return requestErr.Err
+	}
+
+	return err
 }
 
 // NewClient constructs a direct HTTP client with the egress and redirect policies.

@@ -1,7 +1,6 @@
 package scenario
 
 import (
-	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -29,20 +28,8 @@ assert(ctx.cache("second", function() return second end) == second)
 
 	first := `"` + strings.Repeat("x", 768*1024-2) + `"`
 	second := `"` + strings.Repeat("y", 768*1024-2) + `"`
-	for _, entry := range []struct{ name, id, key, want string }{
-		{"P", p, "first", first},
-		{"P", p, "second", ""},
-		{"Q", q, "first", first},
-		{"Q", q, "second", second},
-	} {
-		data, found, err := f.cache.LookupWithinLimit(t.Context(), entry.id, entry.key, math.MaxInt64)
-		if err != nil {
-			t.Fatalf("script %s cache key %q: %v", entry.name, entry.key, err)
-		}
-
-		if found != (entry.want != "") || string(data) != entry.want {
-			t.Errorf("script %s cache key %q: present %t, %d bytes, want %d bytes with matching content",
-				entry.name, entry.key, found, len(data), len(entry.want))
-		}
-	}
+	f.assertCache(t, p, "first", first)
+	f.assertCache(t, p, "second", "")
+	f.assertCache(t, q, "first", first)
+	f.assertCache(t, q, "second", second)
 }

@@ -6,6 +6,7 @@ import {
   useContext,
 } from 'solid-js';
 import { ApiError } from '../api/client';
+import { readPreference, writePreference } from '../storage';
 import * as common from './messages/common';
 import * as feeds from './messages/feeds';
 import * as home from './messages/home';
@@ -49,16 +50,8 @@ type I18n = {
 
 const I18nContext = createContext<I18n>();
 
-const readSavedLocale = () => {
-  try {
-    return localStorage.getItem(localeKey);
-  } catch {
-    return null;
-  }
-};
-
 const initialLocale = (): Locale => {
-  const saved = readSavedLocale();
+  const saved = readPreference(localeKey);
   if (saved === 'zh' || saved === 'en') {
     return saved;
   }
@@ -68,12 +61,7 @@ const initialLocale = (): Locale => {
 
 const syncLocale = (locale: Locale) => {
   document.documentElement.lang = locale;
-  try {
-    localStorage.setItem(localeKey, locale);
-  } catch {
-    // Storage may be disabled even when the page can change language.
-    return;
-  }
+  writePreference(localeKey, locale);
 };
 
 const isMessageKey = (key: string): key is MessageKey =>

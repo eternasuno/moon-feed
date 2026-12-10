@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleRSS(w http.ResponseWriter, r *http.Request) {
 	id, isRSS := strings.CutSuffix(r.PathValue("file"), ".xml")
 	if !isRSS || id == "" || strings.ContainsAny(id, ".\\/") {
 		http.NotFound(w, r)
@@ -42,22 +42,20 @@ func (s *Server) handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serveRSS(w, r, id, body.String, etag.String, authRequired)
-}
-
-func serveRSS(w http.ResponseWriter, r *http.Request, id, body, etag string, authRequired bool) {
-	cacheControl := "max-age=300"
-	if authRequired {
-		cacheControl = "private, no-cache"
+	if !authRequired {
+		w.Header().Set("Cache-Control", "max-age=300")
 	}
 
+	serveRSS(w, r, id, body.String, etag.String)
+}
+
+func serveRSS(w http.ResponseWriter, r *http.Request, id, body, etag string) {
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("ETag", `"`+etag+`"`)
 	http.ServeContent(w, r, id+".xml", time.Time{}, strings.NewReader(body))
 }
 
-func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	if s.Static == nil {
 		http.NotFound(w, r)
 

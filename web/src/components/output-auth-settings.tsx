@@ -1,7 +1,7 @@
 import { useI18n } from '../i18n';
-import { fieldError, TextField } from './form-fields';
 import { SecretField } from './secret-field';
 import type { SectionProps } from './setting-number';
+import { SettingText } from './setting-text';
 import { SettingsRow } from './settings-section';
 
 export const OutputAuthSection = (props: SectionProps) => {
@@ -16,12 +16,10 @@ export const OutputAuthSection = (props: SectionProps) => {
   return (
     <>
       <SettingsRow>
-        <TextField
+        <SettingText
+          {...props}
           name="rss_auth_username"
-          label={t('settings.rss_auth_username')}
-          value={props.settings.rss_auth_username}
           hint={t('settings.rss_auth_usernameHint')}
-          error={fieldError(props.error, 'rss_auth_username')}
         />
       </SettingsRow>
       <SettingsRow>

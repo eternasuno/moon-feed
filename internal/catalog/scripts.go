@@ -28,7 +28,7 @@ type ScriptInput struct {
 	CacheMiB    *int     `json:"cache_mib,omitempty"`
 	FeedIDs     []string `json:"feed_ids"`
 	// AuthRequired protects the output with HTTP Basic auth; omitted means false.
-	AuthRequired *bool `json:"auth_required,omitempty"`
+	AuthRequired bool `json:"auth_required,omitzero"`
 }
 
 type ScriptPatch struct {
@@ -62,7 +62,7 @@ func (s *Service) CreateScript(ctx context.Context, input ScriptInput) (ScriptDe
 	script := ScriptDetail{ScriptSummary: ScriptSummary{ID: s.NewID(), Name: name,
 		Status: scriptActive, State: jobIdle, IntervalMin: input.IntervalMin,
 		TimeoutSec: input.TimeoutSec, MemoryMiB: input.MemoryMiB, CacheMiB: input.CacheMiB,
-		AuthRequired: input.AuthRequired != nil && *input.AuthRequired},
+		AuthRequired: input.AuthRequired},
 		Code: input.Code, LastLogs: []string{}}
 	if input.Status != nil {
 		script.Status = *input.Status

@@ -50,13 +50,11 @@ func (p *pipeProcess) serve(ctx context.Context, deps worker.ServeDeps) {
 func (p *pipeProcess) Stdin() io.Writer  { return p.stdin }
 func (p *pipeProcess) Stdout() io.Reader { return p.stdout }
 
-func (p *pipeProcess) Kill() error {
+func (p *pipeProcess) Kill() {
 	p.killed.Store(true)
 	p.cancel()
 	_ = p.input.Close()
 	_ = p.output.Close()
-
-	return nil
 }
 
 func (p *pipeProcess) Wait() (int, error) {

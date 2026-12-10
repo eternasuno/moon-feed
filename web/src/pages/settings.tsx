@@ -10,11 +10,12 @@ import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { BrowserlessSection } from '../components/browserless-settings';
 import { AsyncBoundary } from '../components/feedback';
-import { fieldError, formError, TextField } from '../components/form-fields';
+import { formError } from '../components/form-fields';
 import { LLMSection } from '../components/llm-settings';
 import { OutputAuthSection } from '../components/output-auth-settings';
 import { PageHeader } from '../components/page-header';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
+import { SettingText } from '../components/setting-text';
 import { SaveFooter, tabSecrets } from '../components/settings-footer';
 import { SettingsRow, SettingsSection } from '../components/settings-section';
 import { TabList } from '../components/tab-list';
@@ -211,7 +212,15 @@ const SettingsPanels = (props: PanelsProps) => (
       <SchedulingSettings settings={props.settings} error={props.error} />
     </Panel>
     <Panel {...props} tab="fetch">
-      <UserAgent settings={props.settings} error={props.error} />
+      <SettingsRow>
+        <SettingText
+          name="user_agent"
+          settings={props.settings}
+          error={props.error}
+          required
+          pattern={'.*\\S.*'}
+        />
+      </SettingsRow>
       <BrowserlessSection settings={props.settings} error={props.error} />
     </Panel>
     <Panel {...props} tab="llm">
@@ -271,20 +280,3 @@ const SchedulingSettings = (props: SectionProps) => (
     </div>
   </SettingsRow>
 );
-
-const UserAgent = (props: SectionProps) => {
-  const { t } = useI18n();
-
-  return (
-    <SettingsRow>
-      <TextField
-        name="user_agent"
-        label={t('settings.user_agent')}
-        value={props.settings.user_agent}
-        required
-        pattern={'.*\\S.*'}
-        error={fieldError(props.error, 'user_agent')}
-      />
-    </SettingsRow>
-  );
-};

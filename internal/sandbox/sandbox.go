@@ -132,13 +132,18 @@ func runChunk(t *lua.Thread, chunk lua.Callable, memory uint64) (any, error) {
 
 	// The returned table already lives within metered VM memory. This budget
 	// is a safety net for expansion during conversion.
-	budget := int(min(memory, uint64(math.MaxInt))) // #nosec G115 -- clamped to the int range.
-	value, err := luavalue.ToGo(ret, budget)
+	value, err := convertWithMemoryBudget(ret, memory)
 	if errors.Is(err, luavalue.ErrTooLarge) {
 		return nil, fmt.Errorf("convert script return within VM memory limit: %w", err)
 	}
 
 	return value, err
+}
+
+func convertWithMemoryBudget(value lua.Value, memory uint64) (any, error) {
+	budget := int(min(memory, uint64(math.MaxInt))) // #nosec G115 -- clamped to the int range.
+
+	return luavalue.ToGo(value, budget)
 }
 
 func deadlineMillis(ctx context.Context) uint64 {

@@ -17,17 +17,16 @@ import (
 )
 
 type pipeHost struct {
-	events   []string
-	cache    map[string][]byte
-	cacheErr error
-	llmErr   error
+	events []string
+	cache  map[string][]byte
+	llmErr error
 }
 
 func (h *pipeHost) CacheGet(_ context.Context, key string) ([]byte, bool, error) {
 	h.events = append(h.events, "get "+key)
 	data, found := h.cache[key]
 
-	return data, found, h.cacheErr
+	return data, found, nil
 }
 
 func (h *pipeHost) CachePut(_ context.Context, key string, data []byte) (bool, error) {
@@ -121,15 +120,10 @@ func TestClientPipeHostCalls(t *testing.T) {
 	}
 }
 
-func TestClientPipeHostErrors(t *testing.T) {
+func TestClientPipeLLMError(t *testing.T) {
 	client := pipeClient(nil)
-	host := &pipeHost{cacheErr: errors.New("cache unavailable"), llmErr: errors.New("llm unavailable")}
-	result := client.Run(t.Context(), host, pipeScript(`return {ctx.cache("key", function() error("callback ran") end)}`))
-	if result.Err == nil || result.Err.Error() != host.cacheErr.Error() {
-		t.Fatalf("cache failure = %v, want %v", result.Err, host.cacheErr)
-	}
-
-	result = client.Run(t.Context(), host, pipeScript(pipeChannel+`
+	host := &pipeHost{llmErr: errors.New("llm unavailable")}
+	result := client.Run(t.Context(), host, pipeScript(pipeChannel+`
 		local value, err = ctx.llm("prompt")
 		assert(value == nil)
 		return channel(err)

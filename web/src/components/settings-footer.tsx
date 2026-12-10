@@ -2,6 +2,7 @@ import { Show } from 'solid-js';
 import type { Settings } from '../api/types';
 import { useI18n } from '../i18n';
 import { ErrorAlert } from './feedback';
+import { SaveButtonContent } from './save-button-content';
 import { clearField, type SecretName } from './secret-field';
 
 /** The secret each section can delete from its footer. */
@@ -25,14 +26,14 @@ export const SaveFooter = (props: {
           props.secret && props.settings[props.secret] ? props.secret : null
         }
       >
-        {(secret) => <DeleteSecret name={secret()} pending={props.pending} />}
+        {(secret) => <DeleteSecret name={secret()} />}
       </Show>
       <SaveButton pending={props.pending} />
     </div>
   </>
 );
 
-const DeleteSecret = (props: { name: SecretName; pending: boolean }) => {
+const DeleteSecret = (props: { name: SecretName }) => {
   const { t } = useI18n();
 
   return (
@@ -41,7 +42,6 @@ const DeleteSecret = (props: { name: SecretName; pending: boolean }) => {
       type="submit"
       name={clearField(props.name)}
       value="1"
-      disabled={props.pending}
     >
       {t(`settings.${props.name}Clear`)}
     </button>
@@ -53,28 +53,12 @@ const SaveButton = (props: { pending: boolean }) => {
 
   return (
     <div class="ms-auto">
-      <button class="btn btn-primary" type="submit" disabled={props.pending}>
-        <span class="grid">
-          <span
-            class={['col-start-1 row-start-1', { invisible: props.pending }]}
-            aria-hidden={props.pending ? 'true' : undefined}
-          >
-            {t('settings.save')}
-          </span>
-          <span
-            class={[
-              'col-start-1 row-start-1 flex items-center gap-2',
-              { invisible: !props.pending },
-            ]}
-            aria-hidden={props.pending ? undefined : 'true'}
-          >
-            <span
-              class="loading loading-spinner loading-xs"
-              aria-hidden="true"
-            />
-            {t('settings.saving')}
-          </span>
-        </span>
+      <button class="btn btn-primary" type="submit">
+        <SaveButtonContent
+          idleLabel={t('settings.save')}
+          pendingLabel={t('settings.saving')}
+          pending={props.pending}
+        />
       </button>
     </div>
   );

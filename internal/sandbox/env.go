@@ -136,18 +136,13 @@ func (run *execution) luaLog(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		line.WriteString(text)
 	}
 
-	run.logBytes += line.Len()
-	run.emitLog(line.String())
+	run.logBytes, run.logLines = run.logBytes+line.Len(), run.logLines+1
+	run.host.Log(line.String())
 
 	return c.Next(), nil
 }
 
 func (run *execution) truncateLog() {
 	run.truncated = true
-	run.emitLog("log truncated")
-}
-
-func (run *execution) emitLog(line string) {
-	run.logLines++
-	run.host.Log(line)
+	run.host.Log("log truncated")
 }

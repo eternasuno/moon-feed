@@ -127,7 +127,7 @@ func (c *conversion) object(table *rt.Table, key, value rt.Value, path string, d
 
 func (c *conversion) array(table *rt.Table, key, value rt.Value, path string, depth int) (any, error) {
 	entries := make(map[int64]any)
-	var last int64
+
 	for ; !key.IsNil(); key, value, _ = table.Next(key) {
 		if err := checkKey(key, rt.IntType, path); err != nil {
 			return nil, err
@@ -149,24 +149,21 @@ func (c *conversion) array(table *rt.Table, key, value rt.Value, path string, de
 		}
 
 		entries[index] = converted
-		last = max(last, index)
 	}
 
-	return orderArray(entries, last, path)
+	return orderArray(entries, path)
 }
 
-func orderArray(entries map[int64]any, last int64, path string) ([]any, error) {
-	if last > int64(len(entries)) {
-		for index := int64(1); ; index++ {
-			if _, exists := entries[index]; !exists {
-				return nil, pathError(indexPath(path, index), "sparse array")
-			}
-		}
-	}
-
+func orderArray(entries map[int64]any, path string) ([]any, error) {
 	result := make([]any, len(entries))
-	for index, value := range entries {
-		result[index-1] = value
+	for offset := range result {
+		index := int64(offset) + 1
+		value, exists := entries[index]
+		if !exists {
+			return nil, pathError(indexPath(path, index), "sparse array")
+		}
+
+		result[offset] = value
 	}
 
 	return result, nil

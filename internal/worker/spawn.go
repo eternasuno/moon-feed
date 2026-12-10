@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"sync"
 	"time"
 )
 
@@ -66,13 +65,8 @@ type execProcess struct {
 func (p *execProcess) Stdin() io.Writer  { return p.stdin }
 func (p *execProcess) Stdout() io.Reader { return p.stdout }
 
-func (p *execProcess) Kill() error {
-	err := p.cmd.Process.Kill()
-	if errors.Is(err, os.ErrProcessDone) {
-		return nil
-	}
-
-	return err
+func (p *execProcess) Kill() {
+	_ = p.cmd.Process.Kill()
 }
 
 func (p *execProcess) Wait() (int, error) {
@@ -86,24 +80,18 @@ func (p *execProcess) Wait() (int, error) {
 }
 
 func (p *execProcess) Diagnostics() string {
-	p.stderr.mu.Lock()
-	defer p.stderr.mu.Unlock()
-
 	return string(p.stderr.buf[:p.stderr.size])
 }
 
 const diagnosticLimit = 8 << 10
 
+// Cmd.Wait joins the stderr copier before Diagnostics reads the tail.
 type diagnosticTail struct {
-	mu   sync.Mutex
 	buf  [diagnosticLimit]byte
 	size int
 }
 
 func (d *diagnosticTail) Write(data []byte) (int, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	if len(data) >= len(d.buf) {
 		d.size = copy(d.buf[:], data[len(data)-len(d.buf):])
 	} else {

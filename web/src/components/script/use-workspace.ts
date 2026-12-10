@@ -1,5 +1,4 @@
 import { createEffect, createSignal, flush, onSettled } from 'solid-js';
-import { ApiError } from '../../api/client';
 import type {
   Feed,
   ScriptDetail,
@@ -7,7 +6,7 @@ import type {
   Settings,
   TrialRequest,
 } from '../../api/types';
-import { readOptionalNumber } from '../form-fields';
+import { fieldError, readOptionalNumber } from '../form-fields';
 import { highlightScriptError, scriptErrorLine } from './code-mirror';
 import { useScriptTrial } from './script-trial';
 import { settingsField } from './settings-fields';
@@ -35,13 +34,11 @@ const readScriptInput = (data: FormData, code: string): ScriptInput => ({
 });
 
 const focusField = (form: HTMLFormElement, name: string) => {
-  const input = form.querySelector<HTMLElement>(
-    `[name="${name}"]:enabled, [data-field="${name}"]:not(input)`
-  );
-  const fallback = form.querySelector<HTMLElement>(
-    `[data-field="${name}"]:enabled`
-  );
-  (input ?? fallback)?.focus();
+  form
+    .querySelector<HTMLElement>(
+      `[name="${name}"]:enabled, [data-field="${name}"]`
+    )
+    ?.focus();
 };
 
 const useEditorErrors = () => {
@@ -163,7 +160,7 @@ const useSaveShortcut = (save: () => void) => {
 type WorkspaceErrors = ReturnType<typeof useEditorErrors>;
 
 const isEditorError = (error: unknown, line: number, lines: number) => {
-  if (error instanceof ApiError && error.field === 'code') return true;
+  if (fieldError(error, 'code')) return true;
 
   return line > 0 && line <= lines;
 };
@@ -206,7 +203,7 @@ const createTrialErrorReporter =
     form: () => HTMLFormElement | undefined
   ) =>
   (input: TrialRequest, error: unknown) => {
-    if (settingsField(error) === 'feed_ids') {
+    if (fieldError(error, 'feed_ids')) {
       const selected = form()?.querySelectorAll<HTMLInputElement>(
         'input[name="feed_ids"]:checked'
       );

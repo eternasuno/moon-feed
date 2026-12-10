@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-func (s *Server) authorizeRSS(w http.ResponseWriter, r *http.Request) bool {
+func (s *server) authorizeRSS(w http.ResponseWriter, r *http.Request) bool {
 	if s.matchesRSSBasicAuth(r) {
 		w.Header().Set("Cache-Control", "private, no-cache")
 
@@ -20,7 +20,7 @@ func (s *Server) authorizeRSS(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (s *Server) matchesRSSBasicAuth(r *http.Request) bool {
+func (s *server) matchesRSSBasicAuth(r *http.Request) bool {
 	cfg := s.Settings.Get()
 	if cfg.RSSAuthUsername == "" || cfg.RSSAuthPassword == "" {
 		return false

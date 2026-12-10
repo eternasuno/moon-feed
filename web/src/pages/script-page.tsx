@@ -1,10 +1,11 @@
 import { useParams, useSearchParams } from '@solidjs/router';
 import { createEffect, createMemo, createUniqueId, Show } from 'solid-js';
-import { ApiError, getSettings } from '../api/client';
+import { getSettings } from '../api/client';
 import { list } from '../api/feeds';
 import { get } from '../api/scripts';
 import type { ScriptDetail } from '../api/types';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
+import { fieldError } from '../components/form-fields';
 import { Icon } from '../components/icons';
 import { DeleteScript } from '../components/script/delete-script';
 import { RunHistory } from '../components/script/run-history';
@@ -65,7 +66,7 @@ const LoadedScript = (props: { id: string; from?: string }) => {
           id === 'new' ? null : get(id, signal),
           list(signal),
           getSettings(signal),
-          id === 'new' && from ? get(from, signal) : null,
+          from ? get(from, signal) : null,
         ]);
         const template: ScriptDetail | null = source
           ? { ...source, name: '' }
@@ -91,7 +92,7 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
   const workspace = useWorkspace(props);
   const tabs = useWorkspaceTabs();
   const { errors } = workspace;
-  const hasCodeError = () => isCodeFieldError(errors.saveError());
+  const hasCodeError = () => fieldError(errors.saveError(), 'code');
 
   return (
     <form
@@ -177,16 +178,10 @@ const SettingsPanel = (
   </fieldset>
 );
 
-const isCodeFieldError = (error: unknown) =>
-  error instanceof ApiError && error.field === 'code';
-
 const CodePanel = (props: { workspace: Workspace }) => {
   const errorId = createUniqueId();
-  const codeError = () => {
-    const error = props.workspace.errors.saveError();
-
-    return isCodeFieldError(error) ? error : null;
-  };
+  const codeError = () =>
+    fieldError(props.workspace.errors.saveError(), 'code');
   useCodeErrorDescription(
     () => props.workspace.editor.editor()?.view.contentDOM,
     codeError,

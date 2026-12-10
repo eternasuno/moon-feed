@@ -3,7 +3,6 @@ package sandbox
 import (
 	"errors"
 	"fmt"
-	"math"
 
 	lua "github.com/arnodel/golua/runtime"
 	"github.com/eternasuno/moon-feed/internal/luavalue"
@@ -40,8 +39,7 @@ func (run *execution) luaJSONEncode(t *lua.Thread, c *lua.GoCont) (lua.Cont, err
 		return nil, err
 	}
 
-	budget := int(min(run.limits.Memory, uint64(math.MaxInt))) // #nosec G115 -- clamped to the int range.
-	converted, err := luavalue.ToGo(c.Arg(0), budget)
+	converted, err := convertWithMemoryBudget(c.Arg(0), run.limits.Memory)
 	if errors.Is(err, luavalue.ErrTooLarge) {
 		return nil, errors.New("ctx.json.encode: value exceeds the memory limit")
 	}

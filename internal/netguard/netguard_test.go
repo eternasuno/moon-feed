@@ -42,8 +42,8 @@ func TestIsForbidden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.ip, func(t *testing.T) {
-			if got := IsForbidden(netip.MustParseAddr(tc.ip)); got != tc.forbidden {
-				t.Errorf("IsForbidden(%s) = %t, want %t", tc.ip, got, tc.forbidden)
+			if got := isForbidden(netip.MustParseAddr(tc.ip)); got != tc.forbidden {
+				t.Errorf("isForbidden(%s) = %t, want %t", tc.ip, got, tc.forbidden)
 			}
 		})
 	}

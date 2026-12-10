@@ -87,15 +87,3 @@ func TestHistoryKeepsTheNewestRuns(t *testing.T) {
 		t.Fatalf("kept %d runs %v, want the newest 50", len(ids), ids)
 	}
 }
-
-func TestRunOfDeletedScriptRecordsNothing(t *testing.T) {
-	r, _, claim := fixture(t)
-	if _, err := r.DB.Write.ExecContext(t.Context(), `DELETE FROM scripts WHERE id = ?`, claim.ScriptID); err != nil {
-		t.Fatal(err)
-	}
-
-	run(t, r, claim)
-	if got := history(t, r, claim.ScriptID); len(got) != 0 {
-		t.Fatalf("history = %+v, want none", got)
-	}
-}

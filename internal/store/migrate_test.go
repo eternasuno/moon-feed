@@ -31,7 +31,11 @@ func TestMigrateAddsAuthRequiredToExistingScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upTo(t, conn, migrations.All())
+	db := DB{Write: conn}
+	if err := db.migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
 	var authRequired int
 	err = conn.QueryRowContext(t.Context(), `SELECT auth_required FROM scripts WHERE id = 'script'`).Scan(&authRequired)
 	if err != nil {

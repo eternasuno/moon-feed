@@ -8,25 +8,24 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/mmcdole/gofeed"
 	"github.com/mmcdole/gofeed/rss"
 
 	"github.com/eternasuno/moon-feed/internal/fingerprint"
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
-// SettingsSource supplies the settings to use for each request.
-type SettingsSource interface {
+type settingsSource interface {
 	Get() settings.Settings
 }
 
 // Fetcher reads upstream feeds. Client must enforce the netguard egress policy.
 type Fetcher struct {
 	Client   *http.Client
-	Settings SettingsSource
+	Settings settingsSource
 }
 
 // Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each item ID.
@@ -114,13 +113,7 @@ func (f *Fetcher) get(ctx context.Context, feedURL string, cfg settings.Settings
 	req.Header.Set("User-Agent", cfg.UserAgent)
 	res, err := f.Client.Do(req)
 	if err != nil {
-		// The client error includes the request URL, which can carry credentials.
-		var requestErr *url.Error
-		if errors.As(err, &requestErr) {
-			err = requestErr.Err
-		}
-
-		return nil, fmt.Errorf("fetch feed: %w", err)
+		return nil, fmt.Errorf("fetch feed: %w", netguard.StripURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 

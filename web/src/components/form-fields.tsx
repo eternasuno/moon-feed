@@ -8,8 +8,6 @@ type FieldProps = {
   label: string;
   hint?: string;
   error?: unknown;
-  /** A small control shown at the end of the label row. */
-  action?: JSX.Element;
 };
 
 type FieldWithRange = FieldProps & { range?: string };
@@ -30,7 +28,6 @@ const Field = (
           {props.range}
         </span>
       </Show>
-      {props.action}
     </div>
     {props.children}
     <Show when={props.hint}>
@@ -102,10 +99,11 @@ export const TextField = (
 
 export const NumberField = (
   props: FieldWithRange & {
-    value: number;
+    value: number | bigint;
     unit: string;
     min?: number;
     max?: number;
+    onInput?: JSX.InputHTMLAttributes<HTMLInputElement>['onInput'];
   }
 ) => {
   const id = createUniqueId();
@@ -127,6 +125,7 @@ export const NumberField = (
           defaultValue={String(props.value)}
           min={props.min}
           max={props.max}
+          onInput={props.onInput}
           required
           aria-invalid={props.error ? 'true' : undefined}
           aria-describedby={describedBy(props, id, unitId)}
