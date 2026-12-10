@@ -99,6 +99,7 @@ const OutputDetails = (props: { script: ScriptDetail }) => {
         <CopyButton
           class="btn btn-ghost btn-sm btn-square"
           text={props.script.output_url}
+          icon="link"
           label={t('scripts.copyUrl', { name: props.script.name })}
         />
       </div>

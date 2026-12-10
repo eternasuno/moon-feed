@@ -257,9 +257,18 @@ const ScriptRow = (props: { script: ScriptSummary }) => {
           <Show when={props.script.auth_required}>
             <OutputLock />
           </Show>
+          <a
+            class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
+            href={`/scripts/new?from=${encodeURIComponent(props.script.id)}`}
+            aria-label={t('scripts.duplicate', { name: props.script.name })}
+            title={t('scripts.duplicate', { name: props.script.name })}
+          >
+            <Icon name="duplicate" />
+          </a>
           <CopyButton
             class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
             text={props.script.output_url}
+            icon="link"
             label={t('scripts.copyUrl', { name: props.script.name })}
           />
         </div>

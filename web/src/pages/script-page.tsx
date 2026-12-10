@@ -1,8 +1,9 @@
-import { useParams } from '@solidjs/router';
+import { useParams, useSearchParams } from '@solidjs/router';
 import { createEffect, createMemo, createUniqueId, Show } from 'solid-js';
 import { ApiError, getSettings } from '../api/client';
 import { list } from '../api/feeds';
 import { get } from '../api/scripts';
+import type { ScriptDetail } from '../api/types';
 import { AsyncBoundary, ErrorAlert } from '../components/feedback';
 import { Icon } from '../components/icons';
 import { DeleteScript } from '../components/script/delete-script';
@@ -26,30 +27,51 @@ import { withAbort } from '../resources';
 
 export const ScriptPage = () => {
   const params = useParams<{ id?: string }>();
+  const [search] = useSearchParams();
+  const route = createMemo(
+    () => {
+      const id = params.id;
+      const from = id === undefined ? search.from : undefined;
+      return {
+        id: id ?? 'new',
+        from: typeof from === 'string' && from.length > 0 ? from : undefined,
+      };
+    },
+    {
+      name: 'script workspace route',
+      equals: (a, b) => a.id === b.id && a.from === b.from,
+    }
+  );
 
   return (
-    <Show keyed when={params.id ?? 'new'}>
-      {(id) => (
+    <Show keyed when={route()}>
+      {({ id, from }) => (
         <AsyncBoundary>
-          <LoadedScript id={id} />
+          <LoadedScript id={id} from={from} />
         </AsyncBoundary>
       )}
     </Show>
   );
 };
 
-const LoadedScript = (props: { id: string }) => {
+const LoadedScript = (props: { id: string; from?: string }) => {
   const data = createMemo(
     () => {
       const id = props.id;
+      const from = props.from;
 
-      return withAbort((signal) =>
-        Promise.all([
+      return withAbort(async (signal) => {
+        const [initial, feeds, defaults, source] = await Promise.all([
           id === 'new' ? null : get(id, signal),
           list(signal),
           getSettings(signal),
-        ])
-      );
+          id === 'new' && from ? get(from, signal) : null,
+        ]);
+        const template: ScriptDetail | null = source
+          ? { ...source, name: '' }
+          : null;
+        return { initial, feeds, defaults, template };
+      });
     },
     { name: 'script workspace data' }
   );
@@ -57,9 +79,10 @@ const LoadedScript = (props: { id: string }) => {
   return (
     <ScriptWorkspace
       id={props.id}
-      initial={data()[0]}
-      feeds={data()[1]}
-      defaults={data()[2]}
+      initial={data().initial}
+      template={data().template}
+      feeds={data().feeds}
+      defaults={data().defaults}
     />
   );
 };
@@ -109,6 +132,7 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
       >
         <SettingsPanel
           initial={props.initial}
+          template={props.template}
           feeds={props.feeds}
           defaults={props.defaults}
           workspace={workspace}
@@ -136,7 +160,7 @@ const SettingsPanel = (
 ) => (
   <fieldset class="grid w-full gap-5" disabled={props.workspace.blocked()}>
     <ScriptSettings
-      initial={props.initial}
+      initial={props.initial ?? props.template}
       feeds={props.feeds}
       defaults={props.defaults}
       error={props.workspace.errors.fieldError()}
