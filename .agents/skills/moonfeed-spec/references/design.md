@@ -165,7 +165,7 @@ Both origins must be absolute HTTP(S) origins with at most a trailing slash. Pat
 
 The default 128 MiB VM limit gives a 320 MiB soft limit and a 384 MiB kill threshold. Calibration (issue #1) budgets up to one VM limit for the Lua heap, about another for result encoding and rendering, and about 100 MiB of fixed host overhead for 5 MiB inputs. On one aarch64 vCPU, the 128 MiB large-result workload reached the soft limit, about 83% of the kill threshold, without a watchdog kill. The Go memory measurement includes garbage pending collection, and GC paced the workload. A single large allocation can exceed the kill threshold between samples.
 
-Worker HTTP calls use the remaining run time. The result waits for any in-flight parent cache or LLM call to finish.
+Worker HTTP calls use the remaining run time. `ctx.sleep` also counts toward the run timeout and holds the execution-gate slot while waiting. The result waits for any in-flight parent cache or LLM call to finish.
 
 ### 7.4 Host interface
 
@@ -176,12 +176,13 @@ type Host interface {
     CachePut(ctx context.Context, key string, data []byte) (stored bool, err error)
     Log(line string)
     Now() int64
+    Sleep(ctx context.Context, d time.Duration) error
     Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) // implemented by webfetch
     LLM(ctx context.Context, req model.LLMRequest) (string, error) // quota and call log via llm.Usage, call via llm.Client
 }
 ```
 
-`ctx.hash`, `ctx.json`, `ctx.time.parse`, `ctx.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
+`ctx.hash`, `ctx.json`, `ctx.time.parse`, `ctx.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. For `Sleep` it waits on the injected `clock.After(d)` or returns the run context error on cancellation, including at the deadline. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
 
 The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, the feed self URL, a flag requesting the validated channel for trials, the egress policy flag and a settings snapshot with the LLM API key removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution. On success, Done carries the XML byte length, item count, build time in Unix milliseconds and, for trials only, the validated channel. Exactly that many raw XML bytes follow Done. On failure, Done carries the error and has no trailer.
 
@@ -255,6 +256,7 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 | `ctx.cache(key, fn)` | `key` non-empty string ≤ 1 KiB; section 8 |
 | `ctx.hash(...)` | Arguments must be strings or nil |
 | `ctx.now()` | `Clock.Now()` in UTC milliseconds |
+| `ctx.sleep(seconds)` | The sandbox accepts integer or fractional Lua numbers from 0 to 60. It raises `ctx.sleep: seconds must be a number` for other types (including numeric strings) and `ctx.sleep: seconds must be between 0 and 60` for NaN or out-of-range values. If the wait would pass the run deadline, it raises `ctx.sleep: exceeds the run deadline` before calling `Host.Sleep`. Returns nothing on success |
 | `ctx.log(...)` | `tostring` each argument, join with spaces |
 | `ctx.json.decode(text)` | `luavalue.Decode` (shared with the cache and `ctx.llm` JSON replies), then the metered `ToLua` path; CPU charged per 16 input bytes. Decodes one JSON value: objects become string-keyed tables, arrays become arrays, integers stay integers (out of int64 range they become floats), `null` becomes `nil`: an object field set to `null` is absent and `null` array elements are dropped, so later elements shift down. Returns `nil, "invalid JSON: ..."` for malformed input, trailing data or nesting deeper than 64, and `nil, "json too large"` for inputs over 5 MiB. Results count against VM memory |
 | `ctx.time.parse(text, layout, opts?)` | `time.ParseInLocation` with the `tz` location (`time.LoadLocation`, `time/tzdata` embedded in `sandbox`, loaded locations cached per run); CPU charged per 16 bytes before the zone lookup; returns `UnixMilli`. Parses `text` with a Go reference-time `layout` (`time.ParseInLocation`) and returns UTC milliseconds. The only option is `tz`, a canonical IANA zone name (default UTC) used when the text has no offset; each `/`-separated segment starts with an uppercase letter and uses only letters, digits, `_`, `+` and `-`, at most 64 bytes in total, so `""`, `"Local"`, `localtime` and paths are rejected. A numeric offset in the text (`-07:00`, `-0700`, `-07`, `Z07:00`) overrides `tz`. A zone abbreviation (`MST`) is reliable only for `UTC`, `GMT` and abbreviations defined in `tz`; an abbreviation Go accepts but cannot resolve is read as offset 0 without an error (`CST` is UTC+0 without a matching `tz`). Text that does not match, values Go's parser rejects (such as February 30), or text over 256 bytes return `nil, "invalid time: ..."`; a layout over 256 bytes raises an error. Zone data is embedded as a fallback; host zone data, when present, takes precedence, so offsets follow the host's tzdata version |
@@ -417,7 +419,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Store | cascades, per-script cache byte quota, mark and sweep, run ownership on Finish, deletion during a run, restart recovery | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
 | Scenarios | every core.feature scenario, including scheduling, pause and resume, publication, listener separation, output access and per-script cache limits | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
-| Host functions | fetch, Browserless, encoding (`webfetch`); article extraction and CSS selection (`sandbox`); LLM, per-call recording, daily quota and pruning (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS |
+| Host functions | fetch, Browserless, encoding (`webfetch`); article extraction and CSS selection (`sandbox`); `ctx.sleep` validation, deadline check and cancellation (`sandbox`, worker); LLM, per-call recording, daily quota and pruning (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS; fake host for `ctx.sleep` sandbox tests and fake `Clock` for worker waits |
 | HTTP API | Listener separation, RSS access, challenge and cache headers for GET and HEAD, conditional requests, publication after enabling protection, settings secret masking | in-memory SQLite and handler requests |
 | Frontend | lint, `tsc`, login, script list, pause and resume, script limit fields and trial UI, feeds, settings, output protection toggle, warning and badge, preferences | Vitest + happy-dom |
 

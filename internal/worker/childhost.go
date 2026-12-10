@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/model"
@@ -24,6 +25,15 @@ type childHost struct {
 
 func (h *childHost) Now() int64 {
 	return h.clock.Now().UnixMilli()
+}
+
+func (h *childHost) Sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-h.clock.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (h *childHost) CacheGet(_ context.Context, key string) ([]byte, bool, error) {
