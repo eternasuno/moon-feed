@@ -81,7 +81,7 @@ const ToastList = (props: {
             </span>
             <button
               type="button"
-              class="btn btn-ghost btn-sm"
+              class="btn btn-ghost btn-sm text-current hover:border-transparent hover:bg-current/10 active:bg-current/20"
               onClick={() => props.dismiss(toast.id)}
             >
               {t('app.dismiss')}

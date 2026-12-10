@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/dom';
+import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, getSettings } from '../src/api/client';
 import * as scripts from '../src/api/scripts';
@@ -8,7 +8,7 @@ import {
   makeSettings,
   mockScriptDetail,
 } from './fixtures';
-import { renderApp } from './render';
+import { cleanupApp, renderApp } from './render';
 
 const detail = makeScriptDetail();
 const route = `/scripts/${detail.id}`;
@@ -75,6 +75,39 @@ test('opens script documentation in a dialog and copies the raw Markdown', async
   expect(await navigator.clipboard.readText()).toBe(markdown);
   await user.click(dialog.getAllByRole('button', { name: 'Close' })[0]);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('copies the shown logs and offers no copy without logs', async () => {
+  renderApp(route);
+  const copy = await screen.findByRole('button', {
+    name: 'Copy Latest real-run logs',
+  });
+  const glyph = () => copy.querySelector('path')?.getAttribute('d');
+  const copyGlyph = glyph();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    fireEvent.click(copy);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText('Copied to the clipboard.')).toBeVisible();
+    expect(glyph()).not.toBe(copyGlyph);
+    expect(copy.querySelector('svg')).toHaveClass('text-success');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(glyph()).toBe(copyGlyph);
+    expect(copy.querySelector('svg')).not.toHaveClass('text-success');
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await navigator.clipboard.readText()).toBe(
+    detail.last_logs.join('\n')
+  );
+  cleanupApp();
+
+  mockScriptDetail({ ...detail, last_logs: [] });
+  renderApp(route);
+  expect(await screen.findByText('No logs')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Copy Latest real-run logs' })
+  ).not.toBeInTheDocument();
 });
 
 test('requires confirmation before deleting a script', async () => {

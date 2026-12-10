@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import { fireEvent, screen, within } from '@testing-library/dom';
+import { fireEvent, screen } from '@testing-library/dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../src/api/client';
 import { list } from '../src/api/feeds';
@@ -186,41 +186,52 @@ test('restores an autosaved draft with an unsaved notice', async () => {
   expect(scripts.update).not.toHaveBeenCalled();
 });
 
-const expectTrialItems = () => {
-  const headline = screen.getByRole('heading', { name: 'Headline' });
-  const mail = screen.getByRole('heading', { name: 'Mail item' });
+const expectTrialItems = async (user: ReturnType<typeof renderApp>['user']) => {
+  const headline = screen.getByRole('heading', { name: 'Headline', level: 4 });
+  const mail = screen.getByRole('heading', { name: 'Mail item', level: 4 });
   expect(headline).toBeVisible();
   expect(mail).toBeVisible();
-  expect(within(headline).getByRole('link')).toHaveAttribute(
-    'href',
-    'https://example.com/news'
-  );
-  expect(within(mail).queryByRole('link')).not.toBeInTheDocument();
-  const row = screen
-    .getAllByRole('listitem')
-    .find((item) => item.contains(headline));
-  expect(row?.querySelector('time')).toHaveAttribute(
-    'datetime',
-    new Date(now).toISOString()
-  );
-  expect(row?.querySelector('time')).toHaveAttribute(
-    'title',
-    expect.stringContaining('Dec 1, 2026')
-  );
-  expect(screen.getByText('Preview', { selector: 'strong' })).toBeVisible();
+  const time = headline.closest('li')?.querySelector('time');
+  expect(time).toHaveAttribute('datetime', new Date(now).toISOString());
+  expect(time).toHaveAttribute('title', expect.stringContaining('Dec 1, 2026'));
+  const preview = screen.getByText('Preview', { selector: 'strong' });
+  expect(preview).not.toBeVisible();
+
+  await user.click(headline);
+  expect(preview).toBeVisible();
+  const news = screen.getByRole('link', { name: 'https://example.com/news' });
+  expect(news).toBeVisible();
+  expect(news).toHaveAttribute('href', 'https://example.com/news');
+  expect(screen.getByText('GUID: 1')).toBeVisible();
+
+  await user.click(mail);
+  const mailto = 'mailto:news@example.com';
+  expect(screen.getByText(mailto)).toBeVisible();
+  expect(screen.queryByRole('link', { name: mailto })).not.toBeInTheDocument();
+  expect(screen.getByText('No content')).toBeVisible();
 };
 
 const expectTrialResult = async (
   user: ReturnType<typeof renderApp>['user']
 ) => {
-  expect(
-    await screen.findByRole('heading', { name: 'Trial result' })
-  ).toBeVisible();
-  expectTrialItems();
-  await user.click(screen.getByText('Raw XML', { selector: 'summary' }));
-  expect(screen.getByText('trial log', { selector: 'pre' })).toBeVisible();
-  expect(screen.getByText(trialSuccess.xml, { selector: 'pre' })).toBeVisible();
-  expect(screen.getByText('Elapsed: 19 ms')).toBeVisible();
+  const heading = await screen.findByText('Trial result', { selector: 'h2' });
+  expect(heading).toBeVisible();
+  const status = heading.closest('section')?.querySelector('p[role="status"]');
+  expect(status).toHaveTextContent(/Succeeded\s*·\s*2 items\s*·\s*took 19 ms/);
+  expect(screen.getByRole('heading', { name: 'Trial feed' })).toBeVisible();
+  const link = { name: 'https://example.com/' };
+  expect(screen.getByRole('link', link)).toBeVisible();
+  expect(screen.getByText('Trial description')).toBeVisible();
+  const latest = screen.getByText('Latest item').parentElement;
+  const mailDate = new Date(trialSuccess.feed?.items[1].pub_date ?? 0);
+  expect(latest?.querySelector('time')).toHaveAttribute(
+    'datetime',
+    mailDate.toISOString()
+  );
+  await expectTrialItems(user);
+  expect(screen.queryByText('Raw XML')).not.toBeInTheDocument();
+  const logs = screen.getByRole('region', { name: 'Trial logs' });
+  expect(logs).toHaveTextContent('trial log');
 };
 
 const overrideDraftLimits = async (
@@ -286,7 +297,8 @@ test('shows the invalid-return error from a new script trial', async () => {
   replaceCode(editor, code);
   await user.click(screen.getByRole('button', { name: 'Trial run' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(message);
   expect(scripts.trial).toHaveBeenCalledExactlyOnceWith(
     { code, feed_ids: [] },
     expect.any(AbortSignal)
@@ -295,8 +307,9 @@ test('shows the invalid-return error from a new script trial', async () => {
   expect(request).not.toHaveProperty('timeout_sec');
   expect(request).not.toHaveProperty('memory_mib');
   expectLineTwoMarked(editor);
-  expect(
-    screen.queryByRole('heading', { name: 'Items' })
-  ).not.toBeInTheDocument();
+  const status = alert.closest('section')?.querySelector('p[role="status"]');
+  expect(status).toHaveTextContent('Failed');
+  const items = { name: /^Items\b/, level: 3 };
+  expect(screen.queryByRole('heading', items)).not.toBeInTheDocument();
   expect(scripts.create).not.toHaveBeenCalled();
 });
