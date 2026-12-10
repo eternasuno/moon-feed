@@ -39,13 +39,8 @@ export const Icon = (props: { name: IconName; class?: string }) => (
   </svg>
 );
 
-export const Logo = (props: { class?: string }) => (
-  <span
-    class={[
-      'grid shrink-0 place-items-center rounded-xl bg-primary text-primary-content',
-      props.class ?? 'size-9',
-    ]}
-  >
+export const Logo = () => (
+  <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-content">
     <svg
       viewBox="0 0 24 24"
       class="size-3/5"

@@ -88,7 +88,7 @@ func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest, cfg 
 
 	res, err := c.Browserless.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("browserless request failed: %w", unwrapURLError(err))
+		return nil, fmt.Errorf("browserless request failed: %w", netguard.StripURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 

@@ -16,11 +16,11 @@ import (
 	"golang.org/x/net/html/charset"
 
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
-// SettingsSource supplies the settings to use for each request.
-type SettingsSource interface {
+type settingsSource interface {
 	Get() settings.Settings
 }
 
@@ -28,7 +28,7 @@ type SettingsSource interface {
 // Browserless is a plain client for the admin-configured endpoint.
 type Client struct {
 	Direct, Browserless *http.Client
-	Settings            SettingsSource
+	Settings            settingsSource
 	AllowPrivate        bool
 }
 
@@ -80,7 +80,7 @@ func (c *Client) direct(ctx context.Context, req model.FetchRequest, cfg setting
 
 	res, err := c.Direct.Do(httpReq)
 	if err != nil {
-		return model.FetchResponse{}, fmt.Errorf("request failed: %w", unwrapURLError(err))
+		return model.FetchResponse{}, fmt.Errorf("request failed: %w", netguard.StripURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 
@@ -111,16 +111,6 @@ func readBody(body io.Reader) ([]byte, error) {
 	}
 
 	return data, nil
-}
-
-// The client error includes the request URL, which can carry credentials.
-func unwrapURLError(err error) error {
-	var requestErr *url.Error
-	if errors.As(err, &requestErr) {
-		return requestErr.Err
-	}
-
-	return err
 }
 
 // decodeText converts textual bodies to UTF-8 from the declared, sniffed or default encoding.

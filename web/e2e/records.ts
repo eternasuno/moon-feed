@@ -1,11 +1,12 @@
 import { type APIRequestContext, expect, type Page } from '@playwright/test';
+import type { ScriptInput } from '../src/api/types';
 import { appURL, fixtureURL } from './env';
 
-const hasFeedID = (feed: unknown): feed is { id: string } =>
-  typeof feed === 'object' &&
-  feed !== null &&
-  'id' in feed &&
-  typeof feed.id === 'string';
+const hasCreatedID = (record: unknown): record is { id: string } =>
+  typeof record === 'object' &&
+  record !== null &&
+  'id' in record &&
+  typeof record.id === 'string';
 
 export const createFeed = async (
   request: APIRequestContext,
@@ -19,11 +20,29 @@ export const createFeed = async (
   await expect(response).toBeOK();
   const feed: unknown = await response.json();
 
-  if (!hasFeedID(feed)) {
+  if (!hasCreatedID(feed)) {
     throw new Error(`Feed ${name} was created without an ID`);
   }
 
   return feed.id;
+};
+
+export const createScript = async (
+  request: APIRequestContext,
+  data: Pick<ScriptInput, 'name' | 'code' | 'status' | 'auth_required'>
+) => {
+  const response = await request.post('/api/scripts', {
+    headers: { Origin: appURL },
+    data,
+  });
+  await expect(response).toBeOK();
+  const script: unknown = await response.json();
+
+  if (!hasCreatedID(script)) {
+    throw new Error(`Script ${data.name} was created without an ID`);
+  }
+
+  return script.id;
 };
 
 export const openNewScript = async (page: Page, name: string) => {

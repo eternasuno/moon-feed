@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/model"
+	"github.com/eternasuno/moon-feed/internal/netguard"
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
@@ -121,12 +121,7 @@ func newChatRequest(ctx context.Context, req model.LLMRequest, cfg settings.Sett
 func (c *Client) post(httpReq *http.Request) (chatResponse, error) {
 	res, err := c.HTTP.Do(httpReq)
 	if err != nil {
-		var requestErr *url.Error
-		if errors.As(err, &requestErr) {
-			err = requestErr.Err
-		}
-
-		return chatResponse{}, fmt.Errorf("llm request failed: %w", err)
+		return chatResponse{}, fmt.Errorf("llm request failed: %w", netguard.StripURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 

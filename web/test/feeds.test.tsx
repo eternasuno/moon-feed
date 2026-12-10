@@ -172,7 +172,7 @@ test('adds a feed using the global item limit after editing a custom draft', asy
   );
 });
 
-test('edits an inherited feed and saves the global item limit after editing a custom draft', async () => {
+test('edits an inherited feed and saves the global item limit', async () => {
   const feed = makeFeed({ max_items: null });
   vi.mocked(getSettings).mockResolvedValue({
     ...makeSettings(),
@@ -186,7 +186,13 @@ test('edits an inherited feed and saves the global item limit after editing a cu
     await screen.findByRole('button', { name: 'Edit Example News' })
   );
   const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
-  await exerciseInheritedLimit(editor, user);
+  const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
+
+  expect(maxItems).toBeVisible();
+  expect(maxItems).toBeDisabled();
+  expect(maxItems).toHaveValue(globalMaxItems);
+  expect(useGlobal(editor)).toBeChecked();
+
   await user.click(editor.getByRole('button', { name: /^Save feed/ }));
 
   expect(await screen.findByText('Feed saved.')).toBeVisible();

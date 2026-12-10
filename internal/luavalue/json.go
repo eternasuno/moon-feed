@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -127,10 +126,6 @@ func Decode(data []byte) (any, error) {
 func decodeNumbers(v any, depth int) (any, error) {
 	switch value := v.(type) {
 	case json.Number:
-		if strings.ContainsAny(value.String(), ".eE") {
-			return value.Float64()
-		}
-
 		if integer, err := value.Int64(); err == nil {
 			return integer, nil
 		}

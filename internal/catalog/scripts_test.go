@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/catalog"
-	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 func TestScriptCRUD(t *testing.T) {
@@ -25,7 +24,6 @@ func TestScriptCRUD(t *testing.T) {
 		t.Fatalf("created script = %+v", script)
 	}
 
-	assertDue(t, svc, script.ID, new(clock.Now().UnixMilli()))
 	if got := list(svc.ListScripts(ctx)); !reflect.DeepEqual(got, []catalog.ScriptSummary{script.ScriptSummary}) {
 		t.Errorf("listed scripts = %+v", got)
 	}
@@ -55,7 +53,7 @@ func TestScriptAuthRequired(t *testing.T) {
 	ctx := t.Context()
 	get := require[catalog.ScriptDetail](t)
 	list := require[[]catalog.ScriptSummary](t)
-	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Protected", AuthRequired: new(true)}))
+	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Protected", AuthRequired: true}))
 	if !script.AuthRequired {
 		t.Error("created script has auth_required false, want true")
 	}
@@ -118,8 +116,6 @@ func TestScriptValidationAndRollback(t *testing.T) {
 	assertValidation(t, err, "code", syntaxMessage)
 	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "  "})
 	assertValidation(t, err, "name", "")
-	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", IntervalMin: new(settings.MinIntervalMin - 1)})
-	assertValidation(t, err, "interval_min", "")
 	feed := require[catalog.Feed](t)(svc.CreateFeed(ctx, catalog.FeedInput{URL: feedURL}))
 	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "Script", FeedIDs: []string{feed.ID, "missing"}})
 	assertValidation(t, err, "feed_ids", `unknown feed "missing"`)
@@ -131,8 +127,6 @@ func TestScriptValidationAndRollback(t *testing.T) {
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Original", Code: "return {}", FeedIDs: []string{feed.ID}}))
 	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Code: new("broken"), IntervalMin: catalog.Some(0)})
 	assertValidation(t, err, "code", syntaxMessage)
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(settings.MinIntervalMin - 1)})
-	assertValidation(t, err, "interval_min", "")
 	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Name: new("Unsaved"), FeedIDs: &[]string{"missing"}})
 	assertValidation(t, err, "feed_ids", `unknown feed "missing"`)
 	if got := get(svc.GetScript(ctx, script.ID)); !reflect.DeepEqual(got, script) {

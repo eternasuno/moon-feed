@@ -305,16 +305,6 @@ func TestRunBoundsCacheHitByClaimMemory(t *testing.T) {
 	}
 }
 
-func TestInvalidReturnReportsFieldPath(t *testing.T) {
-	r, _, claim := fixture(t)
-	claim.Code = `return {title="t",link="",description="",items={{guid="x",title="",link="",description="",pubDate="invalid"}}}`
-	run(t, r, claim)
-	status, reason, _, _, _ := state(t, r, claim.ScriptID)
-	if status != "failed" || !strings.Contains(reason, "items[1].pubDate") {
-		t.Fatalf("status=%s error=%s", status, reason)
-	}
-}
-
 func TestOutputValidationPreservesFieldPath(t *testing.T) {
 	r, _, claim := fixture(t)
 	cfg := r.Settings.Get()

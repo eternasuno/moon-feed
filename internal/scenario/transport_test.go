@@ -31,9 +31,9 @@ type upstreamResponse struct {
 }
 
 type fixtureTransport struct {
-	mu        sync.Mutex
-	responses map[string]upstreamResponse
-	requests  []string
+	mu            sync.Mutex
+	responses     map[string]upstreamResponse
+	requestCounts map[string]int
 }
 
 func (f *fixtureTransport) set(address string, response upstreamResponse) {
@@ -45,21 +45,15 @@ func (f *fixtureTransport) set(address string, response upstreamResponse) {
 func (f *fixtureTransport) count(address string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	count := 0
-	for _, request := range f.requests {
-		if request == address {
-			count++
-		}
-	}
 
-	return count
+	return f.requestCounts[address]
 }
 
 func (f *fixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	address := req.URL.String()
 	f.mu.Lock()
 	response, found := f.responses[address]
-	f.requests = append(f.requests, address)
+	f.requestCounts[address]++
 	f.mu.Unlock()
 	if !found || req.Method != http.MethodGet {
 		return nil, fmt.Errorf("unexpected upstream request %s %s", req.Method, address)

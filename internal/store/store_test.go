@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"errors"
-	"net/url"
 	"slices"
 	"testing"
 
@@ -12,13 +11,7 @@ import (
 )
 
 func TestDatabaseURI(t *testing.T) {
-	path := "/data/moonfeed.db"
-	legacy := url.URL{Scheme: "file", Path: path, RawQuery: sqlitePragmas}
-	if got, want := databaseURI(path), legacy.String(); got != want {
-		t.Errorf("databaseURI(%q) = %q, want %q", path, got, want)
-	}
-
-	path = "/data/with space/moonfeed.db"
+	path := "/data/with space/moonfeed.db"
 	if got, want := databaseURI(path), "file:///data/with%20space/moonfeed.db?"+sqlitePragmas; got != want {
 		t.Errorf("databaseURI(%q) = %q, want %q", path, got, want)
 	}

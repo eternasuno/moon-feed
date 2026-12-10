@@ -9,14 +9,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
-// settingsView shows secrets only as masks.
-type settingsView struct {
-	settings.Settings
-	BrowserlessToken string `json:"browserless_token"`
-	LLMAPIKey        string `json:"llm_api_key"`
-	RSSAuthPassword  string `json:"rss_auth_password"`
-}
-
 // settingsInput keeps a secret when it is omitted or null; an empty string clears it.
 type settingsInput struct {
 	settings.Settings
@@ -25,13 +17,12 @@ type settingsInput struct {
 	RSSAuthPassword  *string `json:"rss_auth_password"`
 }
 
-func maskSettings(v settings.Settings) settingsView {
-	return settingsView{
-		Settings:         v,
-		BrowserlessToken: settings.Mask(v.BrowserlessToken),
-		LLMAPIKey:        settings.Mask(v.LLMAPIKey),
-		RSSAuthPassword:  settings.Mask(v.RSSAuthPassword),
-	}
+func maskSettings(v settings.Settings) settings.Settings {
+	v.BrowserlessToken = settings.Mask(v.BrowserlessToken)
+	v.LLMAPIKey = settings.Mask(v.LLMAPIKey)
+	v.RSSAuthPassword = settings.Mask(v.RSSAuthPassword)
+
+	return v
 }
 
 func keepSecret(input *string, current string) string {
@@ -42,11 +33,11 @@ func keepSecret(input *string, current string) string {
 	return *input
 }
 
-func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
+func (s *server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, maskSettings(s.Settings.Get()))
 }
 
-func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	var input settingsInput
 	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeError(w, r, err)
@@ -78,7 +69,7 @@ func handleScriptDocs(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(scriptdocs.Markdown())
 }
 
-func (s *Server) handleAPINotFound(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleAPINotFound(w http.ResponseWriter, r *http.Request) {
 	s.writeError(w, r, apperr.ErrNotFound)
 }
 

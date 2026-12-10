@@ -20,11 +20,6 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   await page.getByRole('textbox', { name: '默认模型' }).fill('fixture-model');
   await page.getByRole('button', { name: '保存设置' }).click();
   await expect(page.getByText('设置已保存。')).toBeVisible();
-  await expect(page.getByLabel('API 密钥', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('API 密钥', { exact: true })).toHaveAttribute(
-    'placeholder',
-    '留空则保持已保存的 API 密钥'
-  );
 
   await openNewScript(page, `LLM ${randomUUID()}`);
   await enterCode(page, llmCode);

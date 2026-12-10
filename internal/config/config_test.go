@@ -19,6 +19,21 @@ func validEnv() map[string]string {
 	}
 }
 
+func loadValidConfig(t *testing.T, overrides map[string]string) config.Config {
+	t.Helper()
+	env := validEnv()
+	for name, value := range overrides {
+		env[name] = value
+	}
+
+	got, err := config.Load(func(name string) string { return env[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return got
+}
+
 func TestLoadValid(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -54,15 +69,7 @@ func TestLoadValid(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			env := validEnv()
-			for name, value := range tt.env {
-				env[name] = value
-			}
-
-			got, err := config.Load(func(name string) string { return env[name] })
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := loadValidConfig(t, tt.env)
 
 			if got.AppURL == nil || got.AppURL.String() != tt.origin {
 				t.Errorf("AppURL = %v, want %q", got.AppURL, tt.origin)
@@ -99,15 +106,7 @@ func TestLoadListenAndRSSURL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			env := validEnv()
-			for name, value := range tt.env {
-				env[name] = value
-			}
-
-			got, err := config.Load(func(name string) string { return env[name] })
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := loadValidConfig(t, tt.env)
 
 			if got.AdminAddr != tt.adminAddr || got.RSSAddr != tt.rssAddr || got.RSSURL == nil || got.RSSURL.String() != tt.rssURL {
 				t.Errorf("AdminAddr, RSSAddr, RSSURL = %q, %q, %v; want %q, %q, %q",

@@ -41,7 +41,7 @@ type trialItem struct {
 	PubDate     int64  `json:"pub_date"`
 }
 
-func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleTrial(w http.ResponseWriter, r *http.Request) {
 	var input trialRequest
 	if err := decodeJSON(w, r, &input); err != nil {
 		s.writeTrialError(w, r, err)
@@ -62,7 +62,7 @@ func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) writeTrialError(w http.ResponseWriter, r *http.Request, err error) {
+func (s *server) writeTrialError(w http.ResponseWriter, r *http.Request, err error) {
 	var appErr *apperr.Error
 	if errors.As(err, &appErr) && appErr.Code == apperr.CodeValidation {
 		writeAPIError(w, http.StatusBadRequest, appErr)

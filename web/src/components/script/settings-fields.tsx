@@ -2,15 +2,7 @@ import { Show } from 'solid-js';
 import { ApiError } from '../../api/client';
 import { useI18n } from '../../i18n';
 
-type SettingsField =
-  | 'name'
-  | 'feed_ids'
-  | 'interval_min'
-  | 'timeout_sec'
-  | 'memory_mib'
-  | 'cache_mib';
-
-export const settingsField = (error: unknown): SettingsField | undefined => {
+export const settingsField = (error: unknown) => {
   const field = error instanceof ApiError ? error.field : undefined;
   switch (field) {
     case 'name':

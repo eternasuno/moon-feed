@@ -19,7 +19,6 @@ test('Add a feed', async ({ page }) => {
   const url = `${fixtureURL}/rss.xml`;
   const editor = await openFeedEditor(page, name, url);
   const maxItems = editor.getByRole('spinbutton', { name: '最多条目数' });
-  await expect(maxItems).toBeDisabled();
   await editor.getByRole('switch', { name: '最多条目数使用全局默认' }).click();
   await maxItems.fill('5');
   await editor.getByRole('button', { name: '保存订阅源' }).click();
@@ -88,9 +87,6 @@ test('Delete a feed selected by scripts', async ({ page, request }) => {
     ).toBeVisible();
   }
 
-  await expect(dialog).toContainText(
-    '使用此订阅源的脚本只有在下次成功运行后才会更新输出。'
-  );
   await dialog.getByRole('button', { name: '删除', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);

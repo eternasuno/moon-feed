@@ -15,8 +15,8 @@ import (
 	"github.com/eternasuno/moon-feed/internal/webfetch"
 )
 
-// ReadStart reads the Start frame that begins a run.
-func ReadStart(r io.Reader) (Start, error) {
+// readStart reads the Start frame that begins a run.
+func readStart(r io.Reader) (Start, error) {
 	f, err := readFrame(r, startFrameLimit)
 	if err != nil {
 		return Start{}, err
@@ -29,8 +29,8 @@ func ReadStart(r io.Reader) (Start, error) {
 	return f.Start, nil
 }
 
-// Execute runs start.Code and writes the Done frame and XML trailer. It sets no process-wide state.
-func Execute(ctx context.Context, deps ServeDeps, start Start, r io.Reader, w io.Writer) error {
+// execute runs start.Code and writes the Done frame and XML trailer. It sets no process-wide state.
+func execute(ctx context.Context, deps ServeDeps, start Start, r io.Reader, w io.Writer) error {
 	if start.HasDeadline {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, time.UnixMilli(start.DeadlineUnixMilli))
@@ -98,14 +98,14 @@ func writeDone(conn childConn, result done, xml []byte, limit uint64) error {
 	return nil
 }
 
-// Serve is ReadStart followed by Execute.
+// Serve reads a Start frame, runs the script, and writes the result.
 func Serve(ctx context.Context, deps ServeDeps, r io.Reader, w io.Writer) error {
-	start, err := ReadStart(r)
+	start, err := readStart(r)
 	if err != nil {
 		return err
 	}
 
-	return Execute(ctx, deps, start, r, w)
+	return execute(ctx, deps, start, r, w)
 }
 
 // HTTPFetchers returns ServeDeps.Fetchers backed by upstream and webfetch. direct builds the

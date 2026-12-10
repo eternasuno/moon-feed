@@ -7,9 +7,7 @@ const fullTextCode = `local page = assert(ctx.fetch('${fixtureURL}/article.html'
 local article = assert(ctx.extract(page.body, page.url))
 local html = page.body
 local heading = ctx.html.select(html, "h1", "textContent")[1]
-local _, browser_err = ctx.browserless.unblock(page.url)
 ctx.log(page.status, heading)
-ctx.log(browser_err)
 return {
   title = '全文', link = page.url, description = '',
   items = {{guid = 'article', title = article.title, link = page.url,
@@ -39,9 +37,7 @@ test('Trial-run a script that fetches and extracts a page', async ({
   await expect(page.getByRole('listitem').filter({ has: title })).toContainText(
     'fishermen return'
   );
-  await expect(
-    page.getByText('200 月の記事\nbrowserless not configured', { exact: true })
-  ).toBeVisible();
+  await expect(page.getByText('200 月の記事', { exact: true })).toBeVisible();
 });
 
 test('Trial-run a script that selects links from a page', async ({ page }) => {

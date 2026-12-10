@@ -63,8 +63,8 @@ type Deps struct {
 	Logger   *slog.Logger
 }
 
-// Server holds the dependencies of the handlers.
-type Server struct {
+// server holds the dependencies of the handlers.
+type server struct {
 	Deps
 	limiter *loginLimiter
 }
@@ -82,15 +82,15 @@ func NewRSS(d Deps) http.Handler {
 	return securityHeaders(newServer(d).rssRoutes())
 }
 
-func newServer(d Deps) *Server {
+func newServer(d Deps) *server {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
 
-	return &Server{Deps: d}
+	return &server{Deps: d}
 }
 
-func (s *Server) rssRoutes() *http.ServeMux {
+func (s *server) rssRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS)))
 	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(handleHealth)))
@@ -98,7 +98,7 @@ func (s *Server) rssRoutes() *http.ServeMux {
 	return mux
 }
 
-func (s *Server) adminRoutes() *http.ServeMux {
+func (s *server) adminRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/login", withTimeout(s.checkCSRF(http.HandlerFunc(s.handleLogin))))
 
@@ -136,7 +136,7 @@ func (s *Server) adminRoutes() *http.ServeMux {
 	return mux
 }
 
-func (s *Server) feedWrite(h http.HandlerFunc) http.Handler {
+func (s *server) feedWrite(h http.HandlerFunc) http.Handler {
 	return s.requireSession(s.checkCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), settings.FetchTimeout)
 		defer cancel()

@@ -74,8 +74,8 @@ type ServeDeps struct {
 type Process interface {
 	Stdin() io.Writer
 	Stdout() io.Reader
-	// Kill terminates the worker; killing an exited worker is not an error.
-	Kill() error
+	// Kill requests worker termination.
+	Kill()
 	// Wait waits for the worker to exit exactly once and returns its exit status and any error
 	// other than a non-zero status.
 	Wait() (exitCode int, err error)

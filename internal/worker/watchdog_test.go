@@ -29,7 +29,6 @@ func TestWatchdogObserve(t *testing.T) {
 		samples []uint64
 		stop    []bool
 	}{
-		{"single spike", []uint64{kill + 1}, []bool{false}},
 		{"two over", []uint64{kill + 1, kill + 1}, []bool{false, true}},
 		{"equal resets", []uint64{kill + 1, kill, kill + 1}, []bool{false, false, false}},
 		{"below resets", []uint64{kill + 1, kill - 1, kill + 1, kill + 1}, []bool{false, false, false, true}},

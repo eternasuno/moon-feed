@@ -19,7 +19,8 @@ func (f *fixture) assertCache(t *testing.T, id, key, want string) {
 	}
 
 	if found != (want != "") || string(data) != want {
-		t.Fatalf("cache %q = %q (present %t), want %q", key, data, found, want)
+		t.Fatalf("script %s cache key %q: present %t, %d bytes starting with %q; want present %t, %d bytes starting with %q",
+			id, key, found, len(data), data[:min(len(data), 32)], want != "", len(want), want[:min(len(want), 32)])
 	}
 }
 

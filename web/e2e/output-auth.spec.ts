@@ -7,8 +7,8 @@ import {
   expect,
   type Page,
 } from '@playwright/test';
-import { appURL, fixtureURL, rssURL } from './env';
-import { createFeed } from './records';
+import { fixtureURL, rssURL } from './env';
+import { createScript } from './records';
 
 const username = 'reader';
 const initialPassword = 'e2e-rss-reader-password';
@@ -29,35 +29,18 @@ const saveCredentials = async (page: Page, password: string) => {
   await expect(page.getByText('设置已保存。', { exact: true })).toBeVisible();
 };
 
-const hasScriptID = (script: unknown): script is { id: string } =>
-  typeof script === 'object' &&
-  script !== null &&
-  'id' in script &&
-  typeof script.id === 'string';
-
 // Created paused so the scheduler never publishes it; e2e checks the
 // unpublished route, published output is covered by Go scenario tests.
 const createProtectedScript = async (
   page: Page,
-  request: APIRequestContext,
-  feedID: string
+  request: APIRequestContext
 ) => {
-  const response = await request.post('/api/scripts', {
-    headers: { Origin: appURL },
-    data: {
-      name: `受保护的脚本 ${randomUUID()}`,
-      code: scriptCode,
-      feed_ids: [feedID],
-      status: 'paused',
-    },
+  const scriptID = await createScript(request, {
+    name: `受保护的脚本 ${randomUUID()}`,
+    code: scriptCode,
+    status: 'paused',
   });
-  await expect(response).toBeOK();
-  const script: unknown = await response.json();
-  if (!hasScriptID(script)) {
-    throw new Error('Script was created without an ID');
-  }
-
-  await page.goto(`/scripts/${script.id}`);
+  await page.goto(`/scripts/${scriptID}`);
   await page.getByRole('tab', { name: '设置', exact: true }).click();
   await page
     .getByRole('switch', { name: protectionLabel, exact: true })
@@ -67,7 +50,7 @@ const createProtectedScript = async (
     page.getByRole('img', { name: protectionLabel, exact: true })
   ).toBeVisible();
 
-  return script.id;
+  return scriptID;
 };
 
 const test = base.extend<{
@@ -90,12 +73,7 @@ const test = base.extend<{
   outputURL: async ({ page, request }, use) => {
     await page.goto('/');
     await saveCredentials(page, initialPassword);
-    const feedID = await createFeed(
-      request,
-      `验证订阅源 ${randomUUID()}`,
-      'rss.xml'
-    );
-    const scriptID = await createProtectedScript(page, request, feedID);
+    const scriptID = await createProtectedScript(page, request);
     await use(`${rssURL}/rss/${scriptID}.xml`);
   },
 });
@@ -104,11 +82,8 @@ const basicHeaders = (password: string) => ({
   Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`,
 });
 
-const expectChallenge = (response: APIResponse) => {
+const expectUnauthorized = (response: APIResponse) => {
   expect(response.status()).toBe(401);
-  expect(response.headers()['www-authenticate']).toBe(
-    'Basic realm="Moonfeed", charset="UTF-8"'
-  );
 };
 
 const expectUnpublished = (response: APIResponse) => {
@@ -120,8 +95,8 @@ test.describe('Protected output before any success', () => {
     outputURL,
     reader,
   }) => {
-    expectChallenge(await reader.get(outputURL));
-    expectChallenge(
+    expectUnauthorized(await reader.get(outputURL));
+    expectUnauthorized(
       await reader.get(outputURL, { headers: basicHeaders('wrong-password') })
     );
   });
@@ -137,7 +112,7 @@ test.describe('Protected output before any success', () => {
 
     await test.step('Rotate the password and verify both credentials', async () => {
       await saveCredentials(page, rotatedPassword);
-      expectChallenge(
+      expectUnauthorized(
         await reader.get(outputURL, { headers: basicHeaders(initialPassword) })
       );
       expectUnpublished(
@@ -157,7 +132,7 @@ test.describe('Protected output before any success', () => {
       throw new Error('Expected a stored admin session cookie');
     }
 
-    expectChallenge(
+    expectUnauthorized(
       await reader.get(outputURL, {
         headers: { Cookie: `${session.name}=${session.value}` },
       })

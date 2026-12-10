@@ -15,7 +15,7 @@ import (
 
 // Main runs one script in the current process as a worker and returns the exit status.
 func Main() int {
-	start, err := ReadStart(os.Stdin)
+	start, err := readStart(os.Stdin)
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 
@@ -27,7 +27,7 @@ func Main() int {
 	go watchWorkerMemory(kill)
 
 	deps := ServeDeps{Clock: clock.Real{}, Fetchers: HTTPFetchers(netguard.NewClient, &http.Client{})}
-	if err := Execute(context.Background(), deps, start, os.Stdin, os.Stdout); err != nil {
+	if err := execute(context.Background(), deps, start, os.Stdin, os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 
 		return 1

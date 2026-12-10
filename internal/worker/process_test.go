@@ -69,7 +69,6 @@ type readyProcessHost struct {
 }
 
 func (h *readyProcessHost) Log(line string) {
-	h.pipeHost.Log(line)
 	if line == "ready" {
 		close(h.ready)
 	}

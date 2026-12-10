@@ -39,7 +39,7 @@ func newScriptedClient(t *testing.T, exit int, child func(*io.PipeReader, *io.Pi
 		defer close(p.exited)
 		defer output.Close()
 		defer input.Close()
-		if _, err := ReadStart(input); err != nil {
+		if _, err := readStart(input); err != nil {
 			return
 		}
 
@@ -52,12 +52,10 @@ func newScriptedClient(t *testing.T, exit int, child func(*io.PipeReader, *io.Pi
 func (p *scriptedProcess) Stdin() io.Writer  { return p.stdin }
 func (p *scriptedProcess) Stdout() io.Reader { return p.stdout }
 
-func (p *scriptedProcess) Kill() error {
+func (p *scriptedProcess) Kill() {
 	close(p.killed)
 	_ = p.stdin.Close()
 	_ = p.stdout.Close()
-
-	return nil
 }
 
 func (p *scriptedProcess) Wait() (int, error) {
@@ -127,9 +125,7 @@ func TestClientDone(t *testing.T) {
 					_, _ = output.Write(tc.want.XML)
 				}
 			})
-			start := workerScript(workerChannel + `return channel("News")`)
-			start.WantFeed = tc.done.HasFeed
-			result := client.Run(t.Context(), nil, start)
+			result := client.Run(t.Context(), nil, Start{WantFeed: tc.done.HasFeed})
 			if errorText(result.Err) != tc.err {
 				t.Fatalf("Run error = %v, want %q", result.Err, tc.err)
 			}

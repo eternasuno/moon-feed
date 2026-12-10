@@ -137,13 +137,9 @@ func TestScriptAuthRequiredJSON(t *testing.T) {
 
 func createProtectedRSS(t *testing.T, f routeFixture) string {
 	t.Helper()
-	saved := f.request(t, http.MethodPost, "/api/scripts", `{"name":"Protected","code":"return {}","feed_ids":[]}`, http.StatusCreated)
-	id := jsonBody[struct{ ID string }](t, saved).ID
-	if _, err := f.db.Write.ExecContext(t.Context(), `UPDATE scripts SET auth_required = 1 WHERE id = ?`, id); err != nil {
-		t.Fatal(err)
-	}
+	saved := f.request(t, http.MethodPost, "/api/scripts", `{"name":"Protected","code":"return {}","feed_ids":[],"auth_required":true}`, http.StatusCreated)
 
-	return id
+	return jsonBody[struct{ ID string }](t, saved).ID
 }
 
 func setRSSCredentials(t *testing.T, f routeFixture, username, password string) {

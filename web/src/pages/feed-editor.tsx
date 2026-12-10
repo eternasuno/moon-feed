@@ -11,6 +11,7 @@ import {
   TextField,
 } from '../components/form-fields';
 import { InheritableNumberField } from '../components/inheritable-number-field';
+import { SaveButtonContent } from '../components/save-button-content';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
@@ -155,25 +156,12 @@ const EditorActions = (props: { pending: boolean; onClose: () => void }) => {
         {t('confirm.cancel')}
       </button>
       <button type="submit" class="btn btn-primary" disabled={props.pending}>
-        <span class="grid items-center">
-          <span
-            class={['col-start-1 row-start-1', { invisible: props.pending }]}
-          >
-            {t('feeds.save')}
-          </span>
-          <span
-            class={[
-              'col-start-1 row-start-1 flex items-center justify-center gap-2',
-              { invisible: !props.pending },
-            ]}
-          >
-            <span
-              aria-hidden="true"
-              class="loading loading-spinner loading-xs"
-            />
-            {t('feeds.saving')}
-          </span>
-        </span>
+        <SaveButtonContent
+          idleLabel={t('feeds.save')}
+          pendingLabel={t('feeds.saving')}
+          pending={props.pending}
+          pendingClass="justify-center"
+        />
       </button>
     </div>
   );

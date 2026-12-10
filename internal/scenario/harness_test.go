@@ -90,7 +90,9 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	transport := &fixtureTransport{responses: make(map[string]upstreamResponse)}
+	transport := &fixtureTransport{
+		responses: make(map[string]upstreamResponse), requestCounts: make(map[string]int),
+	}
 	client := netguard.NewClient(false)
 	client.Transport = transport
 	fetcher := &upstream.Fetcher{Client: client, Settings: prefs}
@@ -108,9 +110,6 @@ func newFixture(t *testing.T) *fixture {
 		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, RSSURL: rssOrigin,
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}
-	if err := schedule.Recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 
 	deps := httpapi.Deps{
 		Config: config.Config{
@@ -280,20 +279,9 @@ func (f *fixture) runDue(t *testing.T) {
 	stop()
 }
 
-func (f *fixture) nextRun(t *testing.T, id string) *int64 {
-	t.Helper()
-	var next *int64
-	err := f.db.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM jobs WHERE script_id = ?`, id).Scan(&next)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return next
-}
-
 func (f *fixture) assertDueAt(t *testing.T, id string, at time.Time) {
 	t.Helper()
-	next := f.nextRun(t, id)
+	next := f.script(t, id).NextRunAt
 	if next == nil {
 		t.Fatalf("no next run, want %s", at)
 	}
@@ -306,7 +294,7 @@ func (f *fixture) assertDueAt(t *testing.T, id string, at time.Time) {
 func (f *fixture) nextVersion(t *testing.T, id, code string) {
 	t.Helper()
 	f.patchScript(t, id, catalog.ScriptPatch{Code: &code})
-	next := f.nextRun(t, id)
+	next := f.script(t, id).NextRunAt
 	if next == nil {
 		t.Fatal("script has no next run scheduled")
 	}
