@@ -17,6 +17,20 @@ export type FeedInput = {
 
 export type FeedPatch = Partial<FeedInput>;
 
+export type ApiToken = {
+  id: string;
+  name: string;
+  hint: string;
+  created_at: number;
+  expires_at: number | null;
+  last_used_at: number | null;
+  expired: boolean;
+};
+
+export type ApiTokenInput = Pick<ApiToken, 'name' | 'expires_at'>;
+
+export type CreatedApiToken = ApiToken & { token: string };
+
 type ScriptStatus = 'active' | 'paused';
 
 type ScriptLimits = {

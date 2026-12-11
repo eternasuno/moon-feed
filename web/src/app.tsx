@@ -14,6 +14,7 @@ import { HomePage } from './pages/home';
 import { Login } from './pages/login';
 import { ScriptPage } from './pages/script-page';
 import { SettingsPage } from './pages/settings';
+import { TokensPage } from './pages/tokens';
 import { ThemeProvider } from './theme';
 
 const HomeRedirect = () => {
@@ -31,6 +32,7 @@ const Router = createRouter({
       children: defineRoutes([
         defineRoute({ path: '/', component: HomePage }),
         defineRoute({ path: '/feeds', component: FeedsPage }),
+        defineRoute({ path: '/tokens', component: TokensPage }),
         defineRoute({ path: '/settings', component: SettingsPage }),
         defineRoute({ path: '/scripts/new', component: ScriptPage }),
         defineRoute({ path: '/scripts/:id', component: ScriptPage }),

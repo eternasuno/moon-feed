@@ -288,6 +288,7 @@ const MobileDrawer = (
 const sections = [
   { href: '/', icon: 'home', label: 'nav.home' },
   { href: '/feeds', icon: 'rss', label: 'nav.feeds' },
+  { href: '/tokens', icon: 'key', label: 'nav.tokens' },
   { href: '/settings', icon: 'settings', label: 'nav.settings' },
 ] as const satisfies ReadonlyArray<{
   href: string;

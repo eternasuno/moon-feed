@@ -43,6 +43,7 @@ linters:
         foundation:
           list-mode: lax
           files:
+            - "**/internal/apidocs/*.go"
             - "**/internal/apperr/*.go"
             - "**/internal/clock/*.go"
             - "**/internal/config/*.go"
@@ -94,6 +95,7 @@ linters:
         services:
           list-mode: lax
           files:
+            - "**/internal/apitoken/*.go"
             - "**/internal/upstream/*.go"
             - "**/internal/webfetch/*.go"
             - "**/internal/llm/*.go"
@@ -197,6 +199,8 @@ linters:
             - "**/internal/httpapi/*.go"
             - "!$test"
           allow:
+            - github.com/eternasuno/moon-feed/internal/apidocs$
+            - github.com/eternasuno/moon-feed/internal/apitoken$
             - github.com/eternasuno/moon-feed/internal/apperr$
             - github.com/eternasuno/moon-feed/internal/clock$
             - github.com/eternasuno/moon-feed/internal/config$

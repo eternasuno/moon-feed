@@ -239,7 +239,7 @@ Feature: Moonfeed core business
       Given P is public
       When the output RSS URL is requested
       Then RSS 2.0 is returned
-      And the API's output URL and the feed's self link use the RSS origin
+      And the API's output URL and the feed's self link use the app origin
       And items keep the returned order, guid has isPermaLink="false", pubDate is RFC 822
       And text is escaped, and characters forbidden in XML are removed from fields other than guid
 
@@ -326,17 +326,64 @@ Feature: Moonfeed core business
       When the user saves P with output protection off
       Then the next anonymous request serves O without a new run
 
-  Rule: Listener separation
+  Rule: Path separation
 
-    Scenario: The admin listener does not serve output URLs
+    Scenario: One listener serves outputs, the API and the UI
       Given P published a public output
-      When its output path is requested on the admin listener
-      Then the response is 404
+      Then its output URL serves the feed and /healthz returns 200
+      And / serves the admin UI and /api/session returns 401 without a session
 
-    Scenario: The RSS listener serves only output feeds and health
-      Given P published a public output
-      Then its output URL serves the feed and /healthz returns 200 on the RSS listener
-      And requests for the API and the admin UI return 404 on the RSS listener
+    Scenario: Reserved prefixes are not served by the UI
+      Then an unknown path under /rss/ returns 404
+      And an unknown path under /api/ returns 404 for a signed-in user
+      And an unknown path under /external/ returns 404 with a valid API token
+
+  Rule: External API access
+
+    Scenario: Requests without a valid token are rejected
+      When the external API is called without a token, with a malformed token or with an unknown token
+      Then the response is 401 with the Bearer challenge
+
+    Scenario: Sessions and tokens do not cross areas
+      Given the user is signed in and holds a valid API token
+      When the external API is called with only the session cookie
+      Then the response is 401 with the Bearer challenge
+      When the internal API or a protected output is requested with only the API token
+      Then the response is 401
+
+    Scenario: A token manages scripts like the UI
+      Given a valid API token
+      When it creates a script
+      Then the script appears in the UI's script list and can be read back with its code
+      When it saves code with a syntax error
+      Then saving is rejected with the location of the error
+      When it updates the script's code
+      Then the script list shows the update
+
+    Scenario: A token trial-runs a draft
+      Given a valid API token and a selected feed
+      When it trial-runs a draft
+      Then the result matches a trial run from the UI
+      And the output, the cache and the run history are unchanged
+
+    Scenario: A token reads feeds and the script documentation
+      Given a valid API token
+      Then it can list the feeds and read the script documentation
+
+    Scenario: A token stops working at its expiry
+      Given a token that expires in one hour and a token without expiry
+      When one hour passes
+      Then the expiring token is rejected with 401 and the token without expiry still works
+
+    Scenario: Deleting a token takes effect immediately
+      Given a valid API token
+      When the user deletes it
+      Then its next request is rejected with 401
+
+    Scenario: The token value is shown only once
+      When the user creates a token
+      Then the response contains the token value
+      And listing tokens never returns any token value
 
   Rule: Saving scripts
 

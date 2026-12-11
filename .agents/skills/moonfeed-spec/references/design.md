@@ -45,6 +45,7 @@ internal/netguard/     egress policy: private-range-rejecting dialer, redirect c
 internal/fingerprint/  length-prefixed SHA-256 framing shared by item IDs and ctx.hash
 internal/model/        Feed configuration, FeedData and Item input types shared by upstream, sandbox and runner
 internal/scriptdocs/   embedded Markdown for LLM-facing script docs
+internal/apidocs/      embedded Markdown for the external API agent skill
 internal/settings/     settings model, defaults, validation, atomic snapshot, redaction
 internal/upstream/     fetch one feed, parse RSS/Atom, first N, item IDs, dedupe
 internal/webfetch/     ctx.http.fetch (direct requests through netguard, UTF-8 conversion), ctx.http.unblock
@@ -52,12 +53,13 @@ internal/luavalue/     Lua <-> Go value conversion and the cache JSON codec
 internal/sandbox/      golua runtime: allowlisted environment, limits, ctx table, entry chunk, error classification
 internal/rss/          return value validation, HTML sanitizing, RSS 2.0 rendering
 internal/catalog/      feeds and scripts: CRUD, selections, syntax check on save
+internal/apitoken/     generate, validate, store and authenticate API tokens
 internal/cache/        per-script cache repository: lookup, insert with quota, mark and sweep
 internal/llm/          ctx.llm.generate: OpenAI-compatible client and per-call logging and the daily token quota
 internal/worker/       start and supervise one child per run, pipe protocol, worker host, validation, RSS rendering and memory watchdog
 internal/runner/       execution snapshot, parent host, worker client, scheduled publication and trial responses
 internal/scheduler/    due scripts, claim, global concurrency gate, restart recovery
-internal/httpapi/      admin API, login and SPA handler; separate RSS handler
+internal/httpapi/      internal and external APIs, login, RSS outputs and SPA
 internal/scenario/     in-process acceptance tests for core.feature (_test.go only; fast layer)
 internal/luaprobe/     golua regression tests
 web/                   SolidJS app; web/embed.go; web/test (Vitest); web/e2e (Playwright)
@@ -65,9 +67,9 @@ web/                   SolidJS app; web/embed.go; web/test (Vitest); web/e2e (Pl
 
 Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the layers (lower layers never import higher ones, siblings never import each other):
 
-1. foundation: `apperr`, `clock`, `config`, `ids`, `fingerprint`, `model`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
+1. foundation: `apidocs`, `apperr`, `clock`, `config`, `ids`, `fingerprint`, `model`, `netguard`, `scriptdocs`, `store` (only `store` imports `store/migrations`)
 2. `settings`, `luavalue`
-3. `upstream`, `webfetch`, `sandbox`, `rss`, `catalog`, `cache`, `llm`
+3. `apitoken`, `upstream`, `webfetch`, `sandbox`, `rss`, `catalog`, `cache`, `llm`
 4. `worker` (imports `clock`, `model`, `netguard`, `settings`, `luavalue`, `upstream`, `webfetch`, `sandbox` and `rss`)
 5. `runner`
 6. `scheduler`
@@ -75,23 +77,20 @@ Dependencies are strictly one-way; `depguard` in `.golangci.yml` enforces the la
 
 A consumer that needs a peer's behavior declares the narrow interface itself and `cmd/moonfeed` injects the implementation: for example `sandbox.Host` (implemented by the worker’s child host), `worker.ParentHost` (implemented by `runner`), `runner.Engine` (implemented by `worker.Client`), `catalog.Compiler` (syntax check, implemented by `sandbox`) and `catalog.FeedChecker` (one fetch on create or URL change, implemented by `upstream`). Types crossing layers live in `model` or `luavalue`. `sandbox` does not depend on `store`; it only knows the `Host` interface, so real runs and trial runs share one executor. In `web/src`, `api/` holds the request modules and wire types and imports no Solid or UI code.
 
-The composition root always builds two `http.Server` instances with `httpapi.NewAdmin(deps)` and `httpapi.NewRSS(deps)`. It opens both listeners before serving. A bind or serving failure on either listener stops the process. Graceful shutdown closes both servers.
+The composition root injects `apitoken.Service` through the token interface declared in `httpapi` and builds one `http.Server` with `httpapi.New(deps)`. The server binds all interfaces at `PORT`. A bind or serving failure stops the process. Graceful shutdown closes the server.
 
 ## 4. Configuration (environment)
 
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `APP_PASSWORD` | yes | Admin password; the service refuses to start without it |
-| `APP_URL` | yes | Public admin origin for `Origin` checks and cookie `Secure` |
-| `RSS_URL` | yes | Public feed origin for API `output_url` and RSS self links. Same validation as `APP_URL` |
-| `ADMIN_HOST` | no | Admin bind address as an IP literal. Defaults to `127.0.0.1` |
-| `PORT` | no | Admin port, 1–65535. Defaults to `8080` |
-| `RSS_PORT` | no | RSS port on all interfaces, 1–65535. Defaults to `8081` and must differ from `PORT` |
+| `APP_URL` | yes | Single public origin for the UI, APIs, output URLs and RSS self links. Used for `Origin` checks and cookie `Secure` |
+| `PORT` | no | Port on all interfaces, 1–65535. Defaults to `8080` |
 | `DATA_DIR` | no | Default `.data`; created with mode 0700 |
 | `SESSION_SECRET` | yes | 32-byte hex, session signing |
 | `ALLOW_PRIVATE_NETWORK` | no | `true` disables private-range blocking (development and end-to-end tests) |
 
-Both origins must be absolute HTTP(S) origins with at most a trailing slash. Paths, queries, fragments and credentials are invalid. Deployment docs recommend `GOMEMLIMIT` (for example 256MiB) as the service process’s Go soft memory limit. The worker starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
+`APP_URL` must be an absolute HTTP(S) origin with at most a trailing slash. Paths, queries, fragments and credentials are invalid. Deployment docs recommend `GOMEMLIMIT` (for example 256MiB) as the service process’s Go soft memory limit. The worker starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
 
 ## 5. Database schema
 
@@ -102,7 +101,7 @@ Both origins must be absolute HTTP(S) origins with at most a trailing slash. Pat
 - Data read and written as a whole and never queried is stored as JSON `TEXT`.
 - Every connection sets `foreign_keys(1)`, `busy_timeout(5000)`, `synchronous(NORMAL)` through the modernc DSN; `journal_mode=WAL` on open; verify `PRAGMA foreign_keys` returns 1 before migrating. The write pool has exactly one connection; reads use a separate pool.
 - Permissions: `umask(0077)` at startup; the database file is created with mode 0600 before opening. Native Windows support is for development only, without a single-instance lock or file-permission hardening.
-- Schema changes add a new numbered Goose Go migration in `internal/store/migrations/` (registered in `All()`); existing migrations are never edited and existing databases upgrade in place. `002_script_auth_required.go` adds `scripts.auth_required`.
+- Schema changes add a new numbered Goose Go migration in `internal/store/migrations/` (registered in `All()`); existing migrations are never edited and existing databases upgrade in place. `002_script_auth_required.go` adds `scripts.auth_required`. `003_api_tokens.go` adds `api_tokens`.
 
 ### 5.2 Tables
 
@@ -117,6 +116,7 @@ Both origins must be absolute HTTP(S) origins with at most a trailing slash. Pat
 | `cache_entries` | `script_id` → scripts ON DELETE CASCADE, `key`, `value` (JSON), `size_bytes`, `last_run_id`, `created_at` | UNIQUE(`script_id`, `key`) |
 | `settings` | `key` UNIQUE, `value` (JSON) | One row per setting key |
 | `llm_calls` | `script_id` (nullable) → scripts ON DELETE SET NULL, `model`, `status`, `error`, `input_tokens` (nullable), `output_tokens` (nullable), `called_at` | One row per dispatched call, with status `succeeded` or `failed` |
+| `api_tokens` | `name`, `token_hash` UNIQUE, `hint`, `created_at`, `expires_at` (nullable), `last_used_at` (nullable) | SHA-256 hash and four-character hint. Plaintext is returned only on creation |
 
 ### 5.3 Job invariants and transitions
 
@@ -289,21 +289,34 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 
 ## 13. HTTP API (internal/httpapi)
 
-The admin listener serves `/api/*`, the SPA and `GET /healthz`. Paths under `/rss/` return 404 on admin, including `/rss/` itself. The RSS listener serves only `GET/HEAD /rss/{id}.xml` and `GET /healthz`. Other paths return 404, including `/api/*`, `/` and feed paths without `.xml`. Wrong methods on matched routes return 405.
+One listener serves these areas. All `GET` routes also answer `HEAD`.
+
+| Path | Authorization | Behavior |
+| --- | --- | --- |
+| `GET/HEAD /rss/{id}.xml` | Public or HTTP Basic | Stored RSS output. Other unmatched paths under `/rss/` return 404 |
+| `/api/…` | Session and CSRF, with login using password and CSRF | Internal SPA API. Unknown paths and wrong methods return JSON 404 after applicable checks |
+| `/external/…` | Bearer token | Authentication precedes routing. Unknown paths and wrong methods return JSON 404 with a valid token and 401 without one |
+| `GET/HEAD /healthz` | Public | Health check |
+| Remaining `GET/HEAD` paths | Public | SPA assets and `index.html` fallback. Keep `/rss/`, `/api/` and `/external/` reserved |
 
 ### 13.1 Authentication and security
 
 - `POST /api/login {password}`: sha256 both sides, `subtle.ConstantTimeCompare`; signed cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` over https, 30 days). Login failures are rate limited (10 per minute).
-- CSRF: mutating requests must be `Content-Type: application/json`; an `Origin` header must equal `APP_URL`.
-- On the admin listener, `/api/*` except `/api/login` needs a session. The SPA and both health endpoints are public.
+- Internal API mutations require one `Content-Type: application/json` header. If `Origin` is present, it must be a single header equal to `APP_URL`.
+- A signed session is required for `/api/*` except `/api/login`. The SPA and health check are public.
 - For `GET/HEAD /rss/{id}.xml`, one query left joins `scripts` to `outputs` to read `auth_required`, XML and ETag in the same snapshot. A missing script returns 404. A protected script requires HTTP Basic, checked against one current settings snapshot. If either configured field is empty, all requests for the protected output are denied. Hash the supplied and configured username and password with SHA-256. Evaluate `subtle.ConstantTimeCompare` for both fields and combine the results with `&`.
 - Denied requests return 401 with `WWW-Authenticate: Basic realm="Moonfeed", charset="UTF-8"` and `Cache-Control: no-store`, with no ETag or XML. Authorization precedes the unpublished-output 404 and conditional requests. The 401 response can reveal that a protected script exists. Basic has no rate limit or delay and requires any configured password to be at least 16 Unicode code points.
 - Public output uses `Cache-Control: max-age=300`. Protected output uses `Cache-Control: private, no-cache`, including on 304. Previously public XML may remain in caches or feed readers.
-- Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; admin CSP `default-src 'self'; frame-src 'none'; img-src * data:`.
+- API tokens grant all external operations. A name is required, 1–64 Unicode code points after trimming, with ASCII control characters forbidden. Duplicate names are allowed. The limit is 20 tokens including expired tokens.
+- A token is `mft_` followed by 32 random bytes encoded as unpadded base64url. The random reader is injected. Store the hex SHA-256 of the full token and the last four characters as `hint`. Return plaintext only on creation.
+- The injected clock validates that a supplied expiry is in the future and rejects authentication at or after that instant. Expired tokens remain listed until deleted. Tokens have no update route. Deletion revokes access on the next request because authentication looks up the hash on every request. Successful authentication sets `last_used_at` when missing or at least 60 seconds old. Unexpected database errors return 500.
+- `/external/` accepts only `Authorization: Bearer <token>` with a case-insensitive scheme. Cookies, Basic and query parameters do not authorize it. Bearer credentials grant no access to `/api/` or protected `/rss/` outputs. A missing, malformed, unknown, expired or deleted token returns the same 401 `unauthorized` error and `WWW-Authenticate: Bearer realm="Moonfeed"`.
+- External mutations require one `Content-Type: application/json` header or return 403 `forbidden`. There is no CSRF or `Origin` check, CORS support or in-process bearer failure rate limit. The authorization header and token are kept out of logs and errors.
+- Headers: `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. `/api/` and `/external/` carry `Cache-Control: no-store`. Outside feed GET/HEAD and health requests, CSP is `default-src 'self'; frame-src 'none'; img-src * data:; style-src 'self' 'unsafe-inline'`.
 
 ### 13.2 Routes
 
-Admin listener
+Internal API
 
 | Method and path | Purpose |
 | --- | --- |
@@ -317,25 +330,34 @@ Admin listener
 | `POST /api/trial` | Run `{script_id?, code, feed_ids, timeout_sec?, memory_mib?}`. `script_id` selects a cache to read. Null or omitted limits use global defaults; overrides use the same timeout and memory ranges as scripts |
 | `GET/PUT /api/settings` | Settings (LLM key, Browserless token and RSS password masked) |
 | `GET /api/script-docs` | Embedded Markdown for LLMs: script shape, `ctx` functions, input and return value, sandbox rules, an example |
-| `GET /healthz` | Health check |
-| `GET /*` | SPA assets and `index.html` fallback, excluding `/rss/` paths |
+| `GET /api/tokens` | List `{id, name, hint, created_at, expires_at, last_used_at, expired}` newest first. `expired` uses the injected clock |
+| `POST /api/tokens` | Create from `{name, expires_at?}`. `expires_at` is UTC Unix milliseconds. Omitted or null means no expiry. Returns 201 with the listed fields plus plaintext `token` |
+| `DELETE /api/tokens/{id}` | Delete and revoke. Returns 204, or 404 for an unknown token |
+| `GET /api/api-docs` | Embedded agent skill from `internal/apidocs/apidocs.md` as `text/markdown; charset=utf-8` |
 
-RSS listener
+External API (`/external/api/v1`)
 
-| Method and path | Purpose |
+| Method and relative path | Purpose |
 | --- | --- |
-| `GET/HEAD /rss/{id}.xml` | RSS output with per-script access control (section 13.1) |
-| `GET /healthz` | Health check |
+| `GET /scripts` | List script summaries, same as `GET /api/scripts` |
+| `GET /scripts/{id}` | Script detail including `code` and `last_logs`, or 404 |
+| `POST /scripts` | Create with the same body, validation and syntax check as the internal API. Returns 201 with script detail |
+| `PATCH /scripts/{id}` | Same partial update as the internal API, including pause and resume. Returns script detail or 404 |
+| `POST /trial` | Same draft trial body and result as the internal API. Shares the execution gate and LLM quota. Never writes the cache, output or run history |
+| `GET /feeds` | Configured feeds, same as `GET /api/feeds` |
+| `GET /script-docs` | Same embedded script documentation as `GET /api/script-docs` |
+
+Both APIs share handlers and wire types for these routes. External v1 changes may add optional request fields or additional response fields. Preserve existing field names and meanings, status codes and error codes. Introduce a new version for breaking changes and split shared handlers when internal changes require it. Clients branch on HTTP status and `error.code`. Update `internal/apidocs/apidocs.md` with external route or wire changes.
 
 Feed objects contain `id`, `name`, `url`, `max_items`, `created_at` and `used_by` (an array of `{id, name}` script references). `max_items` is nullable, with overrides from 1 to 500.
 
-A script summary contains `id`, `name`, `status` (`active` or `paused`), boolean `auth_required`, nullable `interval_min`, `timeout_sec`, `memory_mib` and `cache_mib`, and `feed_ids`. Its `output_url` is built from `RSS_URL` and the script ID. It includes job `state` (`idle` or `running`) and nullable `started_at`, `next_run_at` and `last_success_at`. `started_at` is the current run’s start time and is null while idle. `last_run` is null before the first finish or contains `{id, started_at, finished_at, status, error, item_count?}` from the newest run. Script detail adds `code` and `last_logs` (empty before a run finishes).
+A script summary contains `id`, `name`, `status` (`active` or `paused`), boolean `auth_required`, nullable `interval_min`, `timeout_sec`, `memory_mib` and `cache_mib`, and `feed_ids`. Its `output_url` is built as `APP_URL/rss/{id}.xml`. It includes job `state` (`idle` or `running`) and nullable `started_at`, `next_run_at` and `last_success_at`. `started_at` is the current run’s start time and is null while idle. `last_run` is null before the first finish or contains `{id, started_at, finished_at, status, error, item_count?}` from the newest run. Script detail adds `code` and `last_logs` (empty before a run finishes).
 
 Create accepts `name`, `code`, `feed_ids`, optional `status` (default `active`), optional boolean `auth_required` (default `false`) and the four optional interval and limit overrides. Patch accepts the same fields as optional. Omitted `auth_required` preserves the stored value on patch. For an override, explicit null follows the corresponding global default and omission leaves the stored override in place. Overrides use the corresponding default’s validation range below.
 
 Stats returns `{scripts: {total, active, paused, succeeded, failed}, feeds, running, llm: {tokens_today, daily_limit}}`. The success and failure counts use each script’s newest run. Scripts that have never finished count in neither. `running` counts jobs in the running state.
 
-Errors use `{ "error": { "code": "validation", "message": "...", "field": "url" } }`.
+Errors use `{ "error": { "code": "validation", "message": "...", "field": "url" } }`, with `field` optional. A script syntax error on create or patch returns 422 with `error.code: validation` and `error.field: code`. The message includes the line.
 
 **Timeouts and limits**: request bodies are capped at 1 MiB (script code at 256 KiB); headers at 64 KiB. Handlers use the request context, so a client disconnect cancels the work.
 
@@ -374,7 +396,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 
 - Vite + `@solidjs/vite-plugin` + TypeScript + `solid-js`/`@solidjs/web` 2 + `@solidjs/router` 2; Tailwind CSS 4 + daisyUI 5 with minimal custom CSS.
 - zh/en message catalogs as typed objects with identical keys; browser language by default, switchable and remembered in localStorage. Server errors stay English; the UI translates by `error.code`.
-- Vite on 5173 proxies `/api` to 8080 and `/rss` to 8081. Builds to `web/dist`, embedded by `web/embed.go`.
+- Vite on 5173 proxies `/api`, `/rss` and `/external` to `127.0.0.1:8080`. Builds to `web/dist`, embedded by `web/embed.go`.
 
 ### 14.2 Pages
 
@@ -385,6 +407,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | `/scripts/new`, `/scripts/:id` | Script page (below) |
 | `/feeds` | Feed list with `used_by`; add and edit in a modal (URL, name, N with a "use the global setting" toggle showing the current default); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
 | `/settings` | The 16 settings in section 13.3, grouped as scheduling defaults, fetching, Browserless, LLM and Output authentication |
+| `/tokens` | List token metadata, create a token, confirm deletion and open API documentation |
 
 The shell has a sidebar (a modal menu on small screens) with language, light/dark/system theme and logout; success feedback uses toasts.
 
@@ -393,6 +416,8 @@ The shell has a sidebar (a modal menu on small screens) with language, light/dar
 The settings panel has name, feed selection, an output protection toggle and delete controls. With protection on and either RSS credential unset, a warning links to Settings and says nobody can read the feed until both are set. Interval, timeout, memory and cache overrides each have a follow-global-default toggle. CodeMirror highlights Lua and error lines, autosaves the draft to localStorage and shows an unsaved draft notice. Ctrl/⌘+S saves the script. **Script documentation** fetches `GET /api/script-docs` when opening the modal, which includes a **Copy** button. The latest scheduled run logs appear under the editor.
 
 **Trial run** executes the draft with the current feed selection, timeout and memory, including while paused. The result shows the channel metadata and items (titles, links, publication dates, inline descriptions), with logs and errors as text; the response still carries `xml`, but the panel does not display it. Only HTTP(S) item URLs become clickable. `/api/trial` sanitizes channel and item descriptions with the output’s bluemonday UGC policy with relative URLs disabled, adding `target="_blank"` and `rel="noreferrer"` to links.
+
+**Tokens page**. List names, masked hints, creation, expiry and last-use times, with an expired indicator. Create with 1 hour, 1 day (default) or no expiry, with a warning for no expiry. The result shows the plaintext once with copy, the API base URL from `location.origin` and a curl example using `$MOONFEED_TOKEN`. Deletion requires confirmation that clients immediately lose access. **API documentation** loads `GET /api/api-docs` on open. Both documentation actions use the shared `docs-dialog.tsx` to render and copy the raw Markdown.
 
 ### 14.3 Requests
 
@@ -416,12 +441,14 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Area | Content | Method |
 | --- | --- | --- |
 | Unit | fingerprint framing vectors, upstream mapping and first-N dedupe, value codec round trips and rejections, return value validation, sanitizing, XML character handling, netguard IP table, RSS golden files | table-driven |
-| Store | cascades, per-script cache byte quota, mark and sweep, run ownership on Finish, deletion during a run, restart recovery | in-memory SQLite |
+| Store | cascades, per-script cache byte quota, mark and sweep, run ownership on Finish, deletion during a run, restart recovery, migration 003 with existing data | in-memory SQLite |
 | Sandbox | allowlist and Lua 5.5 behaviour (`luaprobe`), limit classification, error line numbers, entry chunk return | golua |
-| Scenarios | every core.feature scenario, including scheduling, pause and resume, publication, listener separation, output access and per-script cache limits | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
+| Scenarios | every core.feature scenario, including scheduling, pause and resume, publication, path separation, external API access, output access and per-script cache limits | `internal/scenario`: Fake Clock, fake `NewID`, fake upstream transport, gofeed parses the output as a reader would |
 | Host functions | fetch, Browserless, encoding (`webfetch`); article extraction and CSS selection (`sandbox`); `ctx.sleep` validation, deadline check and cancellation (`sandbox`, worker); LLM, per-call recording, daily quota and pruning (`llm`, runner host) | fake `http.RoundTripper`; IP-literal targets, no DNS; fake host for `ctx.sleep` sandbox tests and fake `Clock` for worker waits |
-| HTTP API | Listener separation, RSS access, challenge and cache headers for GET and HEAD, conditional requests, publication after enabling protection, settings secret masking | in-memory SQLite and handler requests |
-| Frontend | lint, `tsc`, login, script list, pause and resume, script limit fields and trial UI, feeds, settings, output protection toggle, warning and badge, preferences | Vitest + happy-dom |
+| API tokens | generation and hashing, name and expiry validation, expiry boundary, limit including expired tokens, last-use throttling and revocation | injected random reader, fake clock and in-memory SQLite |
+| HTTP API | path separation, RSS access, challenges and cache headers for GET and HEAD, conditional requests, publication after enabling protection, settings secret masking, token management and API docs | in-memory SQLite and handler requests |
+| External API | authentication matrix across routes (missing, wrong scheme, malformed, unknown, expired, deleted and session-only), reserved paths and wrong methods, JSON mutation check, no-store, cross-area credential rejection, v1 wire contracts, trial cancellation and route coverage in `apidocs.md` | in-memory SQLite and handler requests |
+| Frontend | lint, `tsc`, login, script list, pause and resume, script limit fields and trial UI, feeds, settings, output protection toggle, warning and badge, preferences, token lifecycle and both documentation modals | Vitest + happy-dom |
 
 ### 15.2 End-to-end tests (`devenv --profile e2e shell -- e2e`)
 
@@ -430,7 +457,8 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - Playwright starts the binary (temporary disk database, `ALLOW_PRIVATE_NETWORK=true`) and `web/e2e/fixtures/server.ts`, a local site serving RSS and Atom feeds; tests never reach the internet. Ports, password and the stored session live in `web/e2e/env.ts`; a `setup` project signs in through the API.
 - Tests share one server and database and run serially, so each spec creates its own feeds and scripts and asserts only on them. Playwright sets `locale: 'zh-CN'`; select elements by role and accessible name with the `zh-CN` copy, and name each test after the core.feature scenario it covers.
 - Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; trial runs that fetch and extract a Shift_JIS page, use a CSS selector to collect link attributes, and recover after deadline and memory failures; configuring the LLM in settings, trial-running `ctx.llm.generate` and seeing today's tokens on the home page. The output protection journey configures credentials in the signed-in UI, enables protection on a paused (never published) script, checks anonymous and wrong-password 401 in a cookie-free context, Basic reaching the unpublished 404, an admin session cookie denied with 401, and that rotating the password rejects the old credentials. Serving published protected XML is covered by the scenario and httpapi tests. Scheduling rules stay in the scenario tests.
-- The listener separation journey checks that `/rss/{id}.xml` returns 404 on the admin origin and `/api/session` and `/` return 404 on the RSS origin.
+- `paths.spec.ts` exercises the SPA, health, RSS and internal API on one origin and checks 404s under `/rss/` and `/api/`.
+- `tokens.spec.ts` opens the API skill, creates a token in the UI and uses it without cookies to read script docs and feeds, trial-run a draft, and create, read, patch and list scripts. A second journey deletes a token in the UI and verifies the next request returns 401. Expiry timing stays in fast tests.
 - CI (not implemented yet): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
 ### 15.3 Native tests
@@ -451,3 +479,6 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 | Browserless loads redirects and subresources outside netguard | only the submitted target URL is checked; documented in the settings page |
 | A run that keeps failing keeps an old output online | the script list shows the failure prominently |
 | Some OpenAI-compatible services reject `response_format` | clear error; the script degrades |
+| Admin UI reachable on all interfaces | Password, login rate limit and deliberate port exposure through a port mapping, firewall or reverse proxy |
+| API token leaks in an agent transcript or shell history | Skill uses an environment variable. The UI defaults to one day, shows last use and supports immediate revocation |
+| Shared handler changes break v1 clients | Compatibility rules and wire contract tests |

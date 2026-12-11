@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
-import { fixtureURL, rssURL } from './env';
+import { appURL, fixtureURL } from './env';
 import { createFeed, enterCode, openNewScript } from './records';
 
 const trialCode = `local items = {}
@@ -161,7 +161,7 @@ test('Output before any success', async ({ page, context }) => {
     await page.evaluate(() => navigator.clipboard.readText())
   );
   const scriptID = new URL(page.url()).pathname.slice('/scripts/'.length);
-  expect(outputURL.origin).toBe(rssURL);
+  expect(outputURL.origin).toBe(appURL);
   expect(outputURL.pathname).toBe(`/rss/${scriptID}.xml`);
   const response = await fetch(outputURL, { redirect: 'manual' });
   expect(response.status).toBe(404);
