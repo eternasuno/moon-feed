@@ -198,7 +198,7 @@ func TestRunResourceLimits(t *testing.T) {
 
 func TestRunRecoversPanicAndKeepsLogs(t *testing.T) {
 	host := &fakeHost{panicNow: true}
-	result := sandbox.Run(t.Context(), `ctx.log("before"); return {ctx.now()}`, host, sandbox.DefaultLimits)
+	result := sandbox.Run(t.Context(), `ctx.log("before"); return {ctx.time.now()}`, host, sandbox.DefaultLimits)
 	assertError(t, result.Err, "internal script engine error: clock panic")
 	if !reflect.DeepEqual(host.logs, []string{"before"}) {
 		t.Fatalf("logs = %#v", host.logs)
@@ -249,7 +249,7 @@ func TestFeedsHostError(t *testing.T) {
 
 func TestHashAndNow(t *testing.T) {
 	host := &fakeHost{now: 1_700_000_000_123}
-	result := sandbox.Run(t.Context(), `return {ctx.hash(nil), ctx.hash(""), ctx.now()}`, host, sandbox.DefaultLimits)
+	result := sandbox.Run(t.Context(), `return {ctx.hash(nil), ctx.hash(""), ctx.time.now()}`, host, sandbox.DefaultLimits)
 	if result.Err != nil {
 		t.Fatal(result.Err)
 	}

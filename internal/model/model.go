@@ -1,5 +1,5 @@
-// Package model defines feeds, the feed data supplied to scripts, and ctx.fetch, ctx.browserless.unblock and
-// ctx.llm messages.
+// Package model defines feeds, the feed data supplied to scripts, and ctx.http.fetch, ctx.http.unblock and
+// ctx.llm.generate messages.
 package model
 
 import "time"
@@ -17,7 +17,7 @@ type FeedData struct {
 	Items                    []Item
 }
 
-// FetchRequest is a validated ctx.fetch call. A zero Timeout uses the default fetch timeout.
+// FetchRequest is a validated ctx.http.fetch call. A zero Timeout uses the default fetch timeout.
 type FetchRequest struct {
 	URL, Method string
 	Headers     map[string]string
@@ -25,7 +25,7 @@ type FetchRequest struct {
 	Timeout     time.Duration
 }
 
-// FetchResponse is the final response of a ctx.fetch call; textual bodies are UTF-8.
+// FetchResponse is the final response of a ctx.http.fetch call; textual bodies are UTF-8.
 type FetchResponse struct {
 	Status  int
 	Headers map[string]string
@@ -33,14 +33,14 @@ type FetchResponse struct {
 	URL     string
 }
 
-// UnblockRequest is a validated ctx.browserless.unblock call. A zero Timeout uses the default fetch timeout;
+// UnblockRequest is a validated ctx.http.unblock call. A zero Timeout uses the default fetch timeout;
 // an empty Proxy uses no Browserless proxy.
 type UnblockRequest struct {
 	URL, Proxy string
 	Timeout    time.Duration
 }
 
-// LLMRequest is a validated ctx.llm call; it always uses the configured model.
+// LLMRequest is a validated ctx.llm.generate call; it always uses the configured model.
 type LLMRequest struct {
 	Prompt, System string
 	JSON           bool

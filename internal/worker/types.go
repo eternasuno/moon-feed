@@ -57,7 +57,7 @@ type FeedFetcher interface {
 	Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error)
 }
 
-// PageFetcher performs one ctx.fetch or ctx.browserless.unblock request.
+// PageFetcher performs one ctx.http.fetch or ctx.http.unblock request.
 type PageFetcher interface {
 	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
 	Unblock(ctx context.Context, req model.UnblockRequest) (string, error)

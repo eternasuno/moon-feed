@@ -102,7 +102,7 @@ func TestClientPipeHostCalls(t *testing.T) {
 		local hit = ctx.cache("key", function() error("hit called callback") end)
 		local first = ctx.cache("over budget", function() return "first" end)
 		local second = ctx.cache("over budget", function() return "second" end)
-		local answer = ctx.llm("prompt", {system = "system"})
+		local answer = ctx.llm.generate("prompt", {system = "system"})
 		ctx.log(answer)
 		assert(miss == false and hit == false and first == "first" and second == "second")
 		return channel(answer)
@@ -124,7 +124,7 @@ func TestClientPipeLLMError(t *testing.T) {
 	client := pipeClient(nil)
 	host := &pipeHost{llmErr: errors.New("llm unavailable")}
 	result := client.Run(t.Context(), host, pipeScript(pipeChannel+`
-		local value, err = ctx.llm("prompt")
+		local value, err = ctx.llm.generate("prompt")
 		assert(value == nil)
 		return channel(err)
 	`))
@@ -145,7 +145,7 @@ func TestClientPipeCancelsFetch(t *testing.T) {
 	})
 	result := make(chan worker.Result, 1)
 	go func() {
-		result <- client.Run(ctx, &pipeHost{}, pipeScript(`ctx.fetch("https://192.0.2.1/"); return {}`))
+		result <- client.Run(ctx, &pipeHost{}, pipeScript(`ctx.http.fetch("https://192.0.2.1/"); return {}`))
 	}()
 	<-entered
 	cancel(cause)

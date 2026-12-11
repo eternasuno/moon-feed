@@ -20,10 +20,10 @@ const (
 	processScript  = `
 		ctx.log("starting")
 		local cached = ctx.cache("key", function() return false end)
-		local answer = ctx.llm("prompt", {system = "system"})
+		local answer = ctx.llm.generate("prompt", {system = "system"})
 		assert(cached == false)
 		return {title = answer, link = "https://example.test/", description = "Updates", items = {{
-			guid = "process-item", title = "Item", link = "", description = "", pubDate = ctx.now(),
+			guid = "process-item", title = "Item", link = "", description = "", pubDate = ctx.time.now(),
 		}}}
 	`
 )
@@ -169,7 +169,7 @@ func TestProcessKillsStuckWorker(t *testing.T) {
 
 	now := result.Feed.Items[0].PubDate
 	if now < before || now > after {
-		t.Fatalf("ctx.now() returned %d, want milliseconds in [%d, %d]", now, before, after)
+		t.Fatalf("ctx.time.now() returned %d, want milliseconds in [%d, %d]", now, before, after)
 	}
 
 	if built := result.Built.UnixMilli(); built < now || built > after || !strings.Contains(string(result.XML), "process-item") {

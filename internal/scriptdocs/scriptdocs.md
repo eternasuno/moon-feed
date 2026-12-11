@@ -4,6 +4,15 @@ A script is a Lua 5.5 file that runs top to bottom once per run and ends with a 
 
 Conventions: functions that touch the network or parse input return `nil, err` (a string) on ordinary failure, so check the second value. Wrong argument types and unknown options raise an error. Large results count against the VM memory limit.
 
+Functions are grouped by domain:
+
+- Run: `ctx.feeds`, `ctx.log`, `ctx.hash`, `ctx.sleep`, `ctx.cache`
+- `ctx.http`: network requests (`fetch`, `unblock`)
+- `ctx.html`: parsing HTML you already have, without requests (`extract`, `select`)
+- `ctx.json`: `decode`, `encode`
+- `ctx.time`: `now`, `parse`
+- `ctx.llm`: the configured language model (`generate`)
+
 ## Input: `ctx.feeds()`
 
 Returns an array with one element per selected feed (empty when there are none). The feeds are fetched live on the first call, and any fetch failure fails the run.
@@ -12,9 +21,8 @@ Returns an array with one element per selected feed (empty when there are none).
 - Item: `id`, `title`, `link`, `description`, `content`, `pub_date`. `id` is unique across all feeds; use it directly as `guid` and in cache keys. `pub_date` is integer UTC milliseconds.
 - Upstream text fields and `pub_date` may be `nil`. Items keep upstream order, limited to the feed's configured maximum.
 
-## Utilities
+## Run utilities: `ctx.log`, `ctx.hash`, `ctx.sleep`
 
-- `ctx.now()` returns the current UTC time in integer milliseconds.
 - `ctx.log(...)` joins its arguments with `tostring` and spaces into one log line, shown in trial results and run history.
 - `ctx.hash(...)` returns the lowercase hex SHA-256 of its string or `nil` arguments, with argument boundaries preserved. Use it for cache keys built from URLs or other long strings.
 - `ctx.sleep(seconds)` waits 0–60 seconds (fractions allowed) to pace requests to rate-limited sites. The wait counts toward the run timeout. A wait that would pass the run deadline raises `ctx.sleep: exceeds the run deadline` immediately. Non-numbers (including numeric strings), NaN and out-of-range values raise an error.
@@ -27,11 +35,16 @@ Storable values are UTF-8 strings, booleans, finite numbers, and tables of these
 
 A successful scheduled run deletes the entries it did not read or write; a failed run deletes nothing. Trials read the cache but keep misses in memory only. Saving new code keeps the cache.
 
-## Web pages
+## Network requests: `ctx.http`
 
-- `ctx.fetch(url, opts?)` requests an absolute `http(s)` URL and returns `{status, headers, body, url}`. Non-2xx responses are returned normally. `headers` has lowercase names, with repeated headers joined by `, `. `url` is the final URL after at most 5 redirects. Text bodies (`text/*`, JSON, XML, JavaScript) are converted to UTF-8 from encodings such as Shift_JIS, EUC-JP or GBK; other bodies are raw bytes. Options: `method` (`"GET"`, `"POST"` or `"HEAD"`), `headers` (the configured User-Agent is sent unless you set one), `body` (string), `timeout` (1–3600 seconds, default 30). Private and loopback addresses are rejected and bodies are capped at 5 MiB.
-- `ctx.browserless.unblock(url, opts?)` renders the page in the configured Browserless service and returns its HTML. Options: `timeout` (1–3600 seconds, default 30) and `proxy` (`"residential"` or `"datacenter"`). Errors include `browserless not configured`. It is slow; use it only for pages that `ctx.fetch` cannot read.
-- `ctx.extract(html, base_url)` finds the main article with Readability and returns `{title, byline, content, text}`. `content` is sanitized HTML with links resolved against `base_url`; `text` is plain text; `title` and `byline` may be `nil`. Returns `nil, "no readable content found"` when there is no article.
+- `ctx.http.fetch(url, opts?)` requests an absolute `http(s)` URL and returns `{status, headers, body, url}`. Non-2xx responses are returned normally. `headers` has lowercase names, with repeated headers joined by `, `. `url` is the final URL after at most 5 redirects. Text bodies (`text/*`, JSON, XML, JavaScript) are converted to UTF-8 from encodings such as Shift_JIS, EUC-JP or GBK; other bodies are raw bytes. Options: `method` (`"GET"`, `"POST"` or `"HEAD"`), `headers` (the configured User-Agent is sent unless you set one), `body` (string), `timeout` (1–3600 seconds, default 30). Private and loopback addresses are rejected and bodies are capped at 5 MiB.
+- `ctx.http.unblock(url, opts?)` renders the page in the configured Browserless service and returns its HTML. Options: `timeout` (1–3600 seconds, default 30) and `proxy` (`"residential"` or `"datacenter"`). Errors include `browserless not configured`. It is slow; use it only for pages that `ctx.http.fetch` cannot read.
+
+## HTML parsing: `ctx.html`
+
+These functions parse a string and never make requests; pass them the body returned by `ctx.http.fetch` or `ctx.http.unblock`.
+
+- `ctx.html.extract(html, base_url)` finds the main article with Readability and returns `{title, byline, content, text}`. `content` is sanitized HTML with links resolved against `base_url`; `text` is plain text; `title` and `byline` may be `nil`. Returns `nil, "no readable content found"` when there is no article.
 - `ctx.html.select(html, css, prop?, opts?)` returns an array of strings, one per match in document order (empty for no matches). Omit `prop` for the outer HTML, pass `"textContent"` for all descendant text, or name an attribute (`""` when missing). Re-querying a table row or cell's HTML needs `{ fragment = true }`, because standalone `tr`/`td`/`th` tags are otherwise dropped. An invalid selector returns `nil, "invalid selector: ..."`.
 
 HTML inputs over 5 MiB return `nil, "html too large"`.
@@ -49,27 +62,27 @@ for _, row in ipairs(ctx.html.select(html, "table.list tr")) do
 end
 ```
 
-Cache fetched pages so each item is fetched only once:
+Combine `ctx.http`, `ctx.html` and `ctx.cache` so each page is fetched only once:
 
 ```lua
 local function full_text(link)
   return ctx.cache(ctx.hash("article", link), function()
-    local page, err = ctx.fetch(link)
+    local page, err = ctx.http.fetch(link)
     if not page then ctx.log("fetch failed", link, err) return nil end
     if page.status ~= 200 then return nil end
-    local article = ctx.extract(page.body, page.url)
+    local article = ctx.html.extract(page.body, page.url)
     return article and article.content
   end)
 end
 ```
 
-## JSON
+## JSON: `ctx.json`
 
 - `ctx.json.decode(text)` parses one JSON value into Lua. Integers stay integers. `null` becomes `nil`: object fields set to `null` are absent and `null` array elements are dropped, so later elements shift down. Returns `nil, "invalid JSON: ..."` for malformed input or nesting deeper than 64, and `nil, "json too large"` over 5 MiB.
 - `ctx.json.encode(value)` returns a JSON string from strings, booleans, finite numbers, `nil` and tables that are dense arrays or string-keyed maps (no cycles, at most 64 levels). Keys are sorted, `{}` encodes as `[]`, and floats keep a fraction (`2.0`). Other values raise an error.
 
 ```lua
-local res, err = ctx.fetch("https://api.example.com/posts", {
+local res, err = ctx.http.fetch("https://api.example.com/posts", {
   method = "POST",
   headers = {["content-type"] = "application/json"},
   body = ctx.json.encode({limit = 20}),
@@ -78,9 +91,11 @@ if not res then error(err) end
 local data = assert(ctx.json.decode(res.body))
 ```
 
-## Time strings: `ctx.time.parse(text, layout, opts?)`
+## Time: `ctx.time`
 
-Returns integer UTC milliseconds, ready for `pubDate`. `layout` is Go's reference time `Mon Jan 2 15:04:05 MST 2006` written in your format, not `%Y` directives: `2006` year, `01` month, `02` day, `15` hour (24h), `04` minute, `05` second, `Jan` month name, `Mon` weekday, `.000` fractional seconds. Use `1` and `2` for months and days without a leading zero.
+`ctx.time.now()` returns the current UTC time in integer milliseconds.
+
+`ctx.time.parse(text, layout, opts?)` returns integer UTC milliseconds, ready for `pubDate`. `layout` is Go's reference time `Mon Jan 2 15:04:05 MST 2006` written in your format, not `%Y` directives: `2006` year, `01` month, `02` day, `15` hour (24h), `04` minute, `05` second, `Jan` month name, `Mon` weekday, `.000` fractional seconds. Use `1` and `2` for months and days without a leading zero.
 
 - `opts.tz` is a canonical IANA zone such as `"Asia/Shanghai"`, used when the text has no offset (default UTC). `"Local"` and paths are rejected.
 - A numeric offset in the text wins over `tz`. Write `-07:00`, `-0700` or `-07` in the layout, or `Z07:00` to also accept `Z`.
@@ -92,15 +107,15 @@ local ms  = assert(ctx.time.parse(post.created_at, "2006-01-02 15:04:05", {tz = 
 local iso = assert(ctx.time.parse("2026-12-08T08:23:43Z", "2006-01-02T15:04:05Z07:00"))
 ```
 
-## Language model: `ctx.llm(prompt, opts?)`
+## Language model: `ctx.llm`
 
-Sends `prompt` to the configured OpenAI-compatible chat model and returns the reply text. Options: `system` (system message) and `json` (when `true`, requests a JSON object and returns it decoded like `ctx.json.decode`). Ordinary failures return `nil, err`, for example `"llm not configured"`, `"daily token limit exceeded"`, network errors, or invalid JSON with `json = true`.
+`ctx.llm.generate(prompt, opts?)` sends `prompt` to the configured OpenAI-compatible chat model and returns the reply text. Options: `system` (system message) and `json` (when `true`, requests a JSON object and returns it decoded like `ctx.json.decode`). Ordinary failures return `nil, err`, for example `"llm not configured"`, `"daily token limit exceeded"`, network errors, or invalid JSON with `json = true`.
 
 All scripts and trials share one daily token limit that resets at 00:00 UTC, so wrap calls in `ctx.cache`:
 
 ```lua
 local summary = ctx.cache("summary:" .. item.id, function()
-  local text, err = ctx.llm("Summarize in two sentences:\n" .. (item.content or item.description or ""),
+  local text, err = ctx.llm.generate("Summarize in two sentences:\n" .. (item.content or item.description or ""),
     {system = "You write concise English summaries."})
   if not text then ctx.log("llm failed", err) end
   return text
@@ -130,7 +145,7 @@ for _, feed in ipairs(ctx.feeds()) do
       title = item.title or "",
       link = item.link or feed.link or "",
       description = item.content or item.description or "",
-      pubDate = item.pub_date or ctx.now(),
+      pubDate = item.pub_date or ctx.time.now(),
     }
   end
 end

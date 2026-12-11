@@ -15,7 +15,7 @@ func (run *execution) luaUnblock(t *lua.Thread, c *lua.GoCont) (lua.Cont, error)
 
 	req, err := unblockRequest(c.Arg(0), c.Arg(1))
 	if err != nil {
-		return nil, fmt.Errorf("ctx.browserless.unblock: %w", err)
+		return nil, fmt.Errorf("ctx.http.unblock: %w", err)
 	}
 
 	if err := run.ctx.Err(); err != nil {

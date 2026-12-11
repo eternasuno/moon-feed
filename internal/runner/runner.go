@@ -22,7 +22,7 @@ type Engine interface {
 	Run(ctx context.Context, host worker.ParentHost, start worker.Start) worker.Result
 }
 
-// LanguageModel answers ctx.llm prompts and reports dispatched calls.
+// LanguageModel answers ctx.llm.generate prompts and reports dispatched calls.
 type LanguageModel interface {
 	Chat(ctx context.Context, req model.LLMRequest) (reply string, usage model.LLMUsage, err error)
 }

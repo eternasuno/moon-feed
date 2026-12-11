@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import { fixtureURL } from './env';
 import { enterCode, openNewScript } from './records';
 
-const llmCode = `local text = assert(ctx.llm('Summarize', {system = 'Be brief'}))
-local data = assert(ctx.llm('Classify', {json = true}))
+const llmCode = `local text = assert(ctx.llm.generate('Summarize', {system = 'Be brief'}))
+local data = assert(ctx.llm.generate('Classify', {json = true}))
 ctx.log(text, data.label)
 return {title = 'LLM', link = '${fixtureURL}', description = '', items = {}}`;
 
