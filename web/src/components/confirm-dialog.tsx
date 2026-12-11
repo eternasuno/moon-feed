@@ -111,14 +111,20 @@ const ConfirmActions = (
         disabled={props.pending}
         onClick={props.onConfirm}
       >
-        <span
-          aria-hidden="true"
-          class={[
-            'loading loading-spinner loading-xs',
-            { invisible: !props.pending },
-          ]}
-        />
-        {props.confirmLabel}
+        <span class="grid place-items-center">
+          <span
+            class={['col-start-1 row-start-1', { 'opacity-0': props.pending }]}
+          >
+            {props.confirmLabel}
+          </span>
+          <span
+            aria-hidden="true"
+            class={[
+              'loading loading-spinner loading-xs col-start-1 row-start-1',
+              { invisible: !props.pending },
+            ]}
+          />
+        </span>
       </button>
     </div>
   );
