@@ -37,7 +37,7 @@ func (c *Client) Run(ctx context.Context, host ParentHost, start Start) Result {
 		return Result{Err: context.Cause(ctx)}
 	}
 
-	return workerResult(p, result, xml, localErr, exit, waitErr)
+	return workerResult(p, result, xml, localErr, exit, waitErr, start.WantFeed)
 }
 
 func superviseWorker(ctx context.Context, p Process, abort, stop <-chan struct{}, supervised chan<- bool) {
@@ -128,7 +128,7 @@ func handleWorkerCall(ctx context.Context, host ParentHost, stdin io.Writer, req
 	return writeFrame(stdin, &frame{Kind: kindReply, Reply: response}, limit) == nil, nil
 }
 
-func workerResult(p Process, result *done, xml []byte, localErr error, exit int, waitErr error) Result {
+func workerResult(p Process, result *done, xml []byte, localErr error, exit int, waitErr error, wantFeed bool) Result {
 	switch {
 	case localErr != nil:
 		return Result{Err: &EngineError{Cause: localErr, Diagnostics: p.Diagnostics()}}
@@ -143,7 +143,7 @@ func workerResult(p Process, result *done, xml []byte, localErr error, exit int,
 	}
 
 	run := Result{XML: xml, ItemCount: result.ItemCount, Built: time.UnixMilli(result.BuiltUnixMilli).UTC()}
-	if result.HasFeed {
+	if wantFeed {
 		// Gob drops empty slices. Validated channels always have an items array.
 		if result.Feed.Items == nil {
 			result.Feed.Items = []rss.Item{}

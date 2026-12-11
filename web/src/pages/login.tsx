@@ -5,6 +5,7 @@ import { ApiError, login } from '../api/client';
 import { ErrorAlert } from '../components/feedback';
 import { Logo } from '../components/icons';
 import { Preferences } from '../components/preferences';
+import { SaveButtonContent } from '../components/save-button-content';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
 
@@ -80,10 +81,12 @@ const LoginForm = () => {
         clearError={() => setError(null)}
       />
       <button class="btn btn-primary w-full" type="submit" disabled={pending()}>
-        <Show when={pending()}>
-          <span class="loading loading-spinner loading-xs" aria-hidden="true" />
-        </Show>
-        {pending() ? t('login.pending') : t('login.submit')}
+        <SaveButtonContent
+          idleLabel={t('login.submit')}
+          pendingLabel={t('login.pending')}
+          pending={pending()}
+          pendingClass="justify-center"
+        />
       </button>
     </form>
   );

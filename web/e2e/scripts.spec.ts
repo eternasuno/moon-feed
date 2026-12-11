@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createFeed, enterCode, openNewScript } from './records';
+import { createFeed, enterCode, openNewScript, runDraft } from './records';
 
 const trialCode = `local items = {}
 for _, feed in ipairs(ctx.feeds()) do
@@ -29,8 +29,7 @@ const saveNewScript = async (page: Page, name: string) => {
 };
 
 const expectNextTrialToSucceed = async (page: Page) => {
-  await enterCode(page, trialCode);
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, trialCode);
   await expect(page.getByText('没有条目', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 };
@@ -59,8 +58,7 @@ test('Trial-run a draft', async ({ page, request }) => {
     'ctx.log(feed.title',
     'ctx.log("草稿", feed.title'
   );
-  await enterCode(page, draft);
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, draft);
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'RSS 新闻条目' })
@@ -100,8 +98,7 @@ test('Pause and resume a saved script', async ({ page }) => {
 
 test('An invalid return value fails the whole run', async ({ page }) => {
   await openNewScript(page, `字段错误 ${randomUUID()}`);
-  await enterCode(page, invalidReturn);
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, invalidReturn);
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('items[1].pubDate');
   await expect(
@@ -116,8 +113,7 @@ test('A trial reaches its deadline and the next trial succeeds', async ({
   await openNewScript(page, `运行超时 ${randomUUID()}`);
   await page.getByRole('switch', { name: '运行超时使用全局默认' }).click();
   await page.getByRole('spinbutton', { name: '运行超时' }).fill('30');
-  await enterCode(page, 'while true do end');
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, 'while true do end');
   await expect(page.getByRole('alert')).toHaveText(/^run deadline exceeded\b/, {
     timeout: 60_000,
   });
@@ -131,8 +127,7 @@ test('A trial exceeds its memory limit and the next trial succeeds', async ({
   await openNewScript(page, `内存上限 ${randomUUID()}`);
   await page.getByRole('switch', { name: '内存上限使用全局默认' }).click();
   await page.getByRole('spinbutton', { name: '内存上限' }).fill('16');
-  await enterCode(page, 'local s = "x" while true do s = s .. s end');
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, 'local s = "x" while true do s = s .. s end');
   await expect(page.getByRole('alert')).toHaveText('memory limit exceeded');
 
   await expectNextTrialToSucceed(page);

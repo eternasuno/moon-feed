@@ -24,13 +24,11 @@ vi.mock(import('../src/api/tokens'));
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(scripts.getScriptDocs).mockResolvedValue('# Lua API');
   vi.mocked(scripts.list).mockResolvedValue([]);
   vi.mocked(scripts.stats).mockResolvedValue(makeStats());
   vi.mocked(scripts.listRuns).mockResolvedValue([]);
   vi.mocked(feeds.list).mockResolvedValue([]);
   vi.mocked(tokens.list).mockResolvedValue([]);
-  vi.mocked(tokens.getApiDocs).mockResolvedValue('# External API');
   vi.mocked(getSession).mockResolvedValue({ authenticated: true });
   vi.mocked(getSettings).mockResolvedValue(makeSettings());
   localStorage.clear();

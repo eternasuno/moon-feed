@@ -70,7 +70,7 @@ func TestToGoRejectsInvalidLua(t *testing.T) {
 		{"function", `return {items = {false, function() end}}`, ".items[2]: unsupported function"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := luavalue.ToGo(evalLua(t, test.lua), 0)
+			_, err := luavalue.ToGo(evalLua(t, test.lua), 1024)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("ToGo error = %v, want %q", err, test.want)
 			}
@@ -93,7 +93,7 @@ func TestToGoDepth(t *testing.T) {
 			value = rt.TableValue(table)
 		}
 
-		_, err := luavalue.ToGo(value, 0)
+		_, err := luavalue.ToGo(value, 1024)
 		if test.want == "" {
 			if err != nil {
 				t.Fatalf("depth %d: %v", test.depth, err)
@@ -184,7 +184,7 @@ func TestJSONErrors(t *testing.T) {
 
 func assertGoValue(t *testing.T, input rt.Value, want any) any {
 	t.Helper()
-	got, err := luavalue.ToGo(input, 0)
+	got, err := luavalue.ToGo(input, 1024)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("ToGo = (%#v (%T), %v), want %#v (%T)", got, got, err, want, want)
 	}

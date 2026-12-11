@@ -40,9 +40,7 @@ func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 	id := f.createScript(t, "P", feedTitle, feed.ID)
 	started := f.clock.Now()
 	blocked := f.transport.block(rssURL, oneRSS)
-	f.startScheduler(t)
-	<-blocked.entered
-	<-f.clock.ready
+	f.startSchedulerWithBlockedFetch(t, blocked)
 
 	f.clock.Advance(55 * time.Minute)
 	<-f.clock.ready
@@ -112,9 +110,7 @@ func TestSchedulingRuns_ChangingTheInterval(t *testing.T) {
 		feed := f.createFeed(t, "S", rssURL, nil)
 		id := f.createScript(t, "P", feedTitle, feed.ID)
 		blocked := f.transport.block(rssURL, oneRSS)
-		f.startScheduler(t)
-		<-blocked.entered
-		<-f.clock.ready
+		f.startSchedulerWithBlockedFetch(t, blocked)
 		f.patchScript(t, id, catalog.ScriptPatch{IntervalMin: catalog.Some(30)})
 		f.clock.Advance(2 * time.Minute)
 		close(blocked.release)
@@ -160,9 +156,7 @@ func TestSchedulingRuns_Restart(t *testing.T) {
 	feed := f.createFeed(t, "S", rssURL, nil)
 	id := f.createScript(t, "P", feedTitle, feed.ID)
 	blocked := f.transport.block(rssURL, oneRSS)
-	stop := f.startScheduler(t)
-	<-blocked.entered
-	<-f.clock.ready
+	stop := f.startSchedulerWithBlockedFetch(t, blocked)
 	stop()
 	if state := f.script(t, id); state.State != "running" || state.LastRun != nil {
 		t.Fatalf("shutdown did not leave an interrupted claim: %+v", state)

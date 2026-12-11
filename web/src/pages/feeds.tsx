@@ -1,20 +1,17 @@
-import {
-  createMemo,
-  createSignal,
-  For,
-  onFlush,
-  onSettled,
-  Show,
-} from 'solid-js';
+import { For, Show } from 'solid-js';
 import { list, remove } from '../api/feeds';
 import type { Feed } from '../api/types';
+import {
+  CreateButton,
+  useCatalog,
+  useConfirmedDelete,
+} from '../components/catalog';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
-import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
-import { usePageSignal, useSettings, withAbort } from '../resources';
+import { useSettings } from '../resources';
 import { FeedEditor } from './feed-editor';
 
 type FeedAction =
@@ -22,99 +19,41 @@ type FeedAction =
   | { kind: 'edit'; feed: Feed }
   | { kind: 'delete'; feed: Feed };
 
-export const FeedsPage = () => (
-  <section class="@container grid min-w-0 gap-6">
-    <FeedCatalog />
-  </section>
-);
-
-const AddFeed = (props: {
-  ref: (element: HTMLButtonElement) => void;
-  onClick: (trigger: HTMLButtonElement) => void;
-}) => {
+export const FeedsPage = () => {
   const { t } = useI18n();
-
-  return (
-    <button
-      ref={props.ref}
-      type="button"
-      aria-haspopup="dialog"
-      class="btn btn-primary"
-      onClick={(event) => props.onClick(event.currentTarget)}
-    >
-      <Icon name="plus" />
-      {t('feeds.add')}
-    </button>
-  );
-};
-
-const useFeedCatalog = () => {
-  const [active, setActive] = createSignal<FeedAction | null>(null, {
-    name: 'feed dialog',
-  });
-  const [revision, setRevision] = createSignal(0, { name: 'feed revision' });
-  const feeds = createMemo(
-    () => {
-      revision();
-
-      return withAbort(list);
-    },
-    { name: 'feed list' }
-  );
-  let addButton: HTMLButtonElement | undefined;
-  const open = (action: FeedAction, trigger: HTMLButtonElement) => {
-    trigger.focus();
-    setActive(action);
-  };
-  const close = () => setActive(null);
-  const reload = () => {
-    onFlush(close);
-    setRevision((value) => value + 1);
-    onSettled(() => {
-      if (document.activeElement === document.body) addButton?.focus();
-    });
-  };
-  const setAddButton = (element: HTMLButtonElement) => {
-    addButton = element;
-  };
-
-  return { active, feeds, open, close, reload, setAddButton };
-};
-
-const FeedCatalog = () => {
-  const { t } = useI18n();
-  const { active, feeds, open, close, reload, setAddButton } = useFeedCatalog();
+  const catalog = useCatalog<FeedAction, Feed>(list);
   const settings = useSettings();
 
   return (
-    <>
+    <section class="@container grid min-w-0 gap-6">
       <PageHeader
         title={t('nav.feeds')}
         actions={
-          <AddFeed
-            ref={setAddButton}
-            onClick={(trigger) => open({ kind: 'add' }, trigger)}
+          <CreateButton
+            label={t('feeds.add')}
+            ref={catalog.setCreateButton}
+            onOpen={(opener) => catalog.open({ kind: 'add' }, opener)}
           />
         }
       />
       <AsyncBoundary>
         <FeedList
-          feeds={feeds()}
+          feeds={catalog.items()}
           defaultMaxItems={settings().default_max_items}
-          onAction={open}
+          onAction={catalog.open}
         />
-        <Show when={active()} keyed>
+        <Show when={catalog.active()} keyed>
           {(action) => (
             <FeedDialog
               action={action}
               defaultMaxItems={settings().default_max_items}
-              onClose={close}
-              onChanged={reload}
+              onClose={catalog.close}
+              onChanged={catalog.reload}
             />
           )}
         </Show>
       </AsyncBoundary>
-    </>
+    </section>
   );
 };
 
@@ -286,41 +225,20 @@ const FeedDialog = (props: {
   </Show>
 );
 
-const useDeleteFeed = (props: { feed: Feed; onRemoved: () => void }) => {
-  const { t } = useI18n();
-  const { show } = useToast();
-  const signal = usePageSignal();
-  const [pending, setPending] = createSignal(false, { name: 'deleting feed' });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'delete feed error',
-  });
-  const confirm = async () => {
-    if (pending()) return;
-
-    setPending(true);
-    setError(null);
-    try {
-      await remove(props.feed.id, signal);
-      signal.throwIfAborted();
-      show(() => t('feeds.deleted'));
-      props.onRemoved();
-    } catch (failure) {
-      if (!signal.aborted) setError(failure);
-    } finally {
-      if (!signal.aborted) setPending(false);
-    }
-  };
-
-  return { pending, error, confirm };
-};
-
 const DeleteFeed = (props: {
   feed: Feed;
   onClose: () => void;
   onRemoved: () => void;
 }) => {
   const { t } = useI18n();
-  const deletion = useDeleteFeed(props);
+  const { show } = useToast();
+  const deletion = useConfirmedDelete(
+    (signal) => remove(props.feed.id, signal),
+    () => {
+      show(() => t('feeds.deleted'));
+      props.onRemoved();
+    }
+  );
 
   return (
     <ConfirmDialog

@@ -58,9 +58,7 @@ export const AsyncBoundary = (props: ParentProps) => (
 );
 
 export const EmptyState = (props: { title: string }) => (
-  <div class="grid justify-items-center gap-2 p-6 text-center text-base-content/70">
-    <p class="font-medium">{props.title}</p>
-  </div>
+  <p class="p-6 text-center font-medium text-base-content/70">{props.title}</p>
 );
 
 const copiedResetMs = 2000;

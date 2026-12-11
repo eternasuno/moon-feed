@@ -12,7 +12,6 @@ import (
 	"github.com/arnodel/golua/lib/utf8lib"
 	lua "github.com/arnodel/golua/runtime"
 	"github.com/eternasuno/moon-feed/internal/fingerprint"
-	"github.com/eternasuno/moon-feed/internal/luavalue"
 )
 
 const safeFlags = lua.ComplyCpuSafe | lua.ComplyMemSafe | lua.ComplyIoSafe | lua.ComplyTimeSafe
@@ -89,7 +88,7 @@ func luaHash(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	hash := fingerprint.Hash(values...)
 	t.RequireBytes(len(hash))
 
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(hash)), nil
+	return c.PushingNext1(t.Runtime, lua.StringValue(hash)), nil
 }
 
 func (run *execution) luaNow(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
@@ -97,7 +96,7 @@ func (run *execution) luaNow(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		return nil, err
 	}
 
-	return c.PushingNext1(t.Runtime, luavalue.ToLua(run.host.Now())), nil
+	return c.PushingNext1(t.Runtime, lua.IntValue(run.host.Now())), nil
 }
 
 func (run *execution) luaLog(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {

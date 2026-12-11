@@ -80,7 +80,7 @@ func renderItems(items []Item) []xmlItem {
 	entries := make([]xmlItem, 0, len(items))
 	for _, item := range items {
 		entries = append(entries, xmlItem{
-			GUID:        xmlGUID{Value: cleanXML(item.GUID)},
+			GUID:        xmlGUID{Value: item.GUID},
 			Title:       cleanXML(item.Title),
 			Link:        cleanXML(item.Link),
 			Description: cleanXML(descriptionPolicy.Sanitize(item.Description)),

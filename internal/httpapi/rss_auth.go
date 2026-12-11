@@ -1,10 +1,6 @@
 package httpapi
 
-import (
-	"crypto/sha256"
-	"crypto/subtle"
-	"net/http"
-)
+import "net/http"
 
 func (s *server) authorizeRSS(w http.ResponseWriter, r *http.Request) bool {
 	if s.matchesRSSBasicAuth(r) {
@@ -31,12 +27,8 @@ func (s *server) matchesRSSBasicAuth(r *http.Request) bool {
 		return false
 	}
 
-	providedUser := sha256.Sum256([]byte(username))
-	configuredUser := sha256.Sum256([]byte(cfg.RSSAuthUsername))
-	providedPassword := sha256.Sum256([]byte(password))
-	configuredPassword := sha256.Sum256([]byte(cfg.RSSAuthPassword))
-	userMatch := subtle.ConstantTimeCompare(providedUser[:], configuredUser[:])
-	passwordMatch := subtle.ConstantTimeCompare(providedPassword[:], configuredPassword[:])
+	userMatch := constantTimeCredentialCompare(username, cfg.RSSAuthUsername)
+	passwordMatch := constantTimeCredentialCompare(password, cfg.RSSAuthPassword)
 
 	return userMatch&passwordMatch == 1
 }

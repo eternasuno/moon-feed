@@ -18,15 +18,13 @@ var ErrTooLarge = errors.New("value too large")
 type conversion struct {
 	active    map[*rt.Table]bool
 	remaining int
-	limited   bool
 }
 
-// ToGo converts a Lua value to the Go representation. A zero budget is unlimited.
+// ToGo converts a Lua value to the Go representation within the given byte budget.
 func ToGo(v rt.Value, budget int) (any, error) {
 	state := conversion{
 		active:    make(map[*rt.Table]bool),
 		remaining: budget,
-		limited:   budget != 0,
 	}
 
 	converted, err := state.value(v, "", 0)
@@ -193,13 +191,11 @@ func pathError(path, reason string) error {
 }
 
 func (c *conversion) spend(size int) error {
-	if c.limited {
-		if size > c.remaining {
-			return ErrTooLarge
-		}
-
-		c.remaining -= size
+	if size > c.remaining {
+		return ErrTooLarge
 	}
+
+	c.remaining -= size
 
 	return nil
 }

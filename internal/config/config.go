@@ -30,9 +30,9 @@ func Load(getenv func(string) string) (Config, error) {
 		passwordErr = errors.New("APP_PASSWORD is required")
 	}
 
-	appURL, appURLErr := parseOrigin("APP_URL", getenv("APP_URL"))
+	appURL, appURLErr := parseOrigin(getenv("APP_URL"))
 	secret, secretErr := parseSessionSecret(getenv("SESSION_SECRET"))
-	port, portErr := parsePort("PORT", getenv("PORT"), 8080)
+	port, portErr := parsePort(getenv("PORT"))
 	allowPrivate, privateErr := parseAllowPrivate(getenv("ALLOW_PRIVATE_NETWORK"))
 	if err := errors.Join(passwordErr, appURLErr, secretErr, portErr, privateErr); err != nil {
 		return Config{}, err
@@ -60,8 +60,8 @@ var originDomain = idna.New(
 	idna.BidiRule(),
 )
 
-func parseOrigin(name, raw string) (*url.URL, error) {
-	invalidURL := errors.New(name + " must be an absolute HTTP or HTTPS origin with an optional trailing slash")
+func parseOrigin(raw string) (*url.URL, error) {
+	invalidURL := errors.New("APP_URL must be an absolute HTTP or HTTPS origin with an optional trailing slash")
 	parsed, err := url.Parse(raw)
 	if err != nil || !isHTTPOrigin(parsed) || strings.ContainsAny(raw, "?#") {
 		return nil, invalidURL
@@ -148,14 +148,14 @@ func parseSessionSecret(raw string) ([]byte, error) {
 	return secret, nil
 }
 
-func parsePort(name, raw string, fallback int) (int, error) {
+func parsePort(raw string) (int, error) {
 	if raw == "" {
-		return fallback, nil
+		return 8080, nil
 	}
 
 	port, err := strconv.Atoi(raw)
 	if err != nil || port < 1 || port > 65535 {
-		return 0, errors.New(name + " must be an integer from 1 to 65535")
+		return 0, errors.New("PORT must be an integer from 1 to 65535")
 	}
 
 	return port, nil

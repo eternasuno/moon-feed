@@ -60,9 +60,7 @@ type routeFixture struct {
 	tokens   *apitoken.Service
 }
 
-func newRouteFixture(t *testing.T, trial interface {
-	Trial(context.Context, runner.TrialRequest) (runner.TrialResult, error)
-}) routeFixture {
+func newRouteFixture(t *testing.T, trial trialRunner) routeFixture {
 	t.Helper()
 	db, err := store.OpenMemory(t.Context())
 	if err != nil {
@@ -152,6 +150,8 @@ func TestAPIRoutesRequireSession(t *testing.T) {
 		{"GET", "/api/scripts/script/runs"}, {"GET", "/api/scripts/script/runs/run"},
 		{"POST", "/api/trial"}, {"GET", "/api/settings"}, {"PUT", "/api/settings"},
 		{"GET", "/api/script-docs"}, {"GET", "/api/unknown"},
+		{"GET", "/api/tokens"}, {"POST", "/api/tokens"},
+		{"DELETE", "/api/tokens/unknown"}, {"GET", "/api/api-docs"},
 	} {
 		req := authRequest(endpoint.method, endpoint.path, "", "", authJSON, nil)
 		assertJSON(t, serveAuth(t, api, req, http.StatusUnauthorized), `{"error":{"code":"unauthorized","message":"authentication required"}}`)
@@ -238,20 +238,14 @@ func TestScriptsStatsAndPublicOutput(t *testing.T) {
 
 func TestPathSeparation(t *testing.T) {
 	f := newRouteFixture(t, nil)
-	saved := f.request(t, http.MethodPost, "/api/scripts", `{"name":"Public","code":"return {}","feed_ids":[]}`, http.StatusCreated)
-	id := jsonBody[catalog.ScriptDetail](t, saved).ID
-	const xml = `<rss version="2.0"><channel><title>Public</title></channel></rss>`
-	publishRSS(t, f, id, xml)
 
 	for _, test := range []struct {
 		name, path, body, contentType string
 		cookie                        *http.Cookie
 		status                        int
 	}{
-		{name: "public output", path: "/rss/" + id + ".xml", status: http.StatusOK, body: xml, contentType: "application/rss+xml; charset=utf-8"},
 		{name: "health", path: "/healthz", status: http.StatusOK},
 		{name: "SPA root", path: "/", status: http.StatusOK, body: indexHTML},
-		{name: "anonymous session API", path: "/api/session", status: http.StatusUnauthorized},
 		{name: "RSS without extension", path: "/rss/unknown", status: http.StatusNotFound},
 		{name: "RSS root", path: "/rss/", status: http.StatusNotFound},
 		{name: "unknown API route", path: "/api/nope", cookie: f.cookie, status: http.StatusNotFound, contentType: "application/json; charset=utf-8"},

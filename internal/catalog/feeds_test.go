@@ -63,6 +63,8 @@ func assertFeedDeleted(t *testing.T, svc *catalog.Service, id, url string) {
 	assertMissing(t, err)
 	_, err = svc.UpdateFeed(ctx, id, catalog.FeedPatch{URL: &url})
 	assertMissing(t, err)
+	_, err = svc.UpdateFeed(ctx, id, catalog.FeedPatch{})
+	assertMissing(t, err)
 	assertMissing(t, svc.DeleteFeed(ctx, id))
 	if got := require[[]catalog.Feed](t)(svc.ListFeeds(ctx)); got == nil || len(got) != 0 {
 		t.Errorf("list after delete = %#v, want empty array", got)

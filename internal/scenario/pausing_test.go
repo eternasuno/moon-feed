@@ -33,9 +33,7 @@ func TestPausingScripts_PausingDuringARunLetsItFinishWithoutSchedulingAnother(t 
 	feed := f.createFeed(t, "S", rssURL, nil)
 	id := f.createScript(t, "P", feedTitle, feed.ID)
 	blocked := f.transport.block(rssURL, oneRSS)
-	f.startScheduler(t)
-	<-blocked.entered
-	<-f.clock.ready
+	f.startSchedulerWithBlockedFetch(t, blocked)
 	f.patchScript(t, id, catalog.ScriptPatch{Status: new("paused")})
 	if state := f.script(t, id); state.Status != "paused" || state.State != "running" || state.NextRunAt != nil || state.LastRun != nil {
 		t.Fatalf("script after pausing in flight = %+v, want paused and still running", state)

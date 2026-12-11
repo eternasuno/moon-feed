@@ -162,13 +162,20 @@ func (f *fixture) createToken(t *testing.T, name string, expiresAt *int64) apito
 
 func (f *fixture) request(t *testing.T, method, path string, body any, status int) *httptest.ResponseRecorder {
 	t.Helper()
+	req := f.sessionRequest(t, method, path, body)
+
+	return serve(t, f.api, req, status)
+}
+
+func (f *fixture) sessionRequest(t *testing.T, method, path string, body any) *http.Request {
+	t.Helper()
 	req := newRequest(t, method, path, body)
 	req.Header.Set("Origin", origin)
 	if f.session != nil {
 		req.AddCookie(f.session)
 	}
 
-	return serve(t, f.api, req, status)
+	return req
 }
 
 func (f *fixture) bearerRequest(t *testing.T, method, path, token string, body any, status int) *httptest.ResponseRecorder {
@@ -292,6 +299,15 @@ func (f *fixture) startScheduler(t *testing.T) func() {
 		}
 	}
 	t.Cleanup(stop)
+
+	return stop
+}
+
+func (f *fixture) startSchedulerWithBlockedFetch(t *testing.T, fetch *fetchBarrier) func() {
+	t.Helper()
+	stop := f.startScheduler(t)
+	<-fetch.entered
+	<-f.clock.ready
 
 	return stop
 }

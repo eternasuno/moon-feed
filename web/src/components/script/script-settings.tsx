@@ -2,9 +2,8 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, createUniqueId, For, Show } from 'solid-js';
 import type { Feed, ScriptDetail, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { fieldError } from '../form-fields';
+import { FieldError, fieldError, TextField } from '../form-fields';
 import { InheritableNumberField } from '../inheritable-number-field';
-import { SettingsError } from './settings-fields';
 
 type SettingsProps = {
   initial: ScriptDetail | null;
@@ -57,26 +56,17 @@ const SettingsCard = (props: {
 
 const ScriptName = (props: { initial: string; error: unknown }) => {
   const { t } = useI18n();
-  const id = createUniqueId();
 
   return (
     <SettingsCard title={t('script.basics')}>
-      <div class="grid gap-2">
-        <label for={id} class="text-sm font-medium">
-          {t('script.name')}
-        </label>
-        <input
-          id={id}
-          name="name"
-          class={['input w-full', { 'input-error': Boolean(props.error) }]}
-          defaultValue={props.initial}
-          pattern={'.*\\S.*'}
-          required
-          aria-invalid={props.error ? 'true' : undefined}
-          aria-describedby={props.error ? `${id}-error` : undefined}
-        />
-        <SettingsError id={`${id}-error`} error={props.error} />
-      </div>
+      <TextField
+        name="name"
+        label={t('script.name')}
+        value={props.initial}
+        pattern={'.*\\S.*'}
+        required
+        error={props.error}
+      />
     </SettingsCard>
   );
 };
@@ -190,7 +180,7 @@ const FeedSelection = (props: FeedSelectionProps) => {
             </For>
           </ul>
         </Show>
-        <SettingsError id={id} error={props.error} />
+        <FieldError id={id} error={props.error} />
       </fieldset>
     </SettingsCard>
   );

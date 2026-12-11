@@ -41,7 +41,7 @@ func (c *Client) Fetch(ctx context.Context, req model.FetchRequest) (model.Fetch
 	ctx, cancel := withFetchTimeout(ctx, req.Timeout)
 	defer cancel()
 
-	return c.direct(ctx, req, c.Settings.Get())
+	return c.direct(ctx, req)
 }
 
 func parseTarget(raw string) (*url.URL, error) {
@@ -62,7 +62,7 @@ func withFetchTimeout(ctx context.Context, timeout time.Duration) (context.Conte
 	return context.WithTimeout(ctx, timeout)
 }
 
-func (c *Client) direct(ctx context.Context, req model.FetchRequest, cfg settings.Settings) (model.FetchResponse, error) {
+func (c *Client) direct(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) {
 	var body io.Reader
 	if req.Body != "" {
 		body = strings.NewReader(req.Body)
@@ -73,7 +73,7 @@ func (c *Client) direct(ctx context.Context, req model.FetchRequest, cfg setting
 		return model.FetchResponse{}, errors.New("invalid request")
 	}
 
-	httpReq.Header.Set("User-Agent", cfg.UserAgent)
+	httpReq.Header.Set("User-Agent", c.Settings.Get().UserAgent)
 	for name, value := range req.Headers {
 		httpReq.Header.Set(name, value)
 	}

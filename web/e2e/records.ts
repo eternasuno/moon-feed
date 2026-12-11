@@ -61,3 +61,8 @@ export const enterCode = async (page: Page, code: string) => {
   await editor.press('ControlOrMeta+a');
   await page.keyboard.insertText(code);
 };
+
+export const runDraft = async (page: Page, code: string) => {
+  await enterCode(page, code);
+  await page.getByRole('button', { name: '试运行', exact: true }).click();
+};

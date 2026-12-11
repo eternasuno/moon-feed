@@ -150,8 +150,8 @@ func TestServeResult(t *testing.T) {
 	want := rss.Channel{Title: "News", Link: "https://example.test/", Description: "Updates", Items: []rss.Item{
 		{GUID: "headline", Title: "Headline", Link: "https://example.test/item", Description: "Summary", PubDate: 0},
 	}}
-	if !result.HasFeed || !reflect.DeepEqual(result.Feed, want) || result.BuiltUnixMilli != 123456789 {
-		t.Fatalf("Done has feed %t, feed = %#v, build time = %d", result.HasFeed, result.Feed, result.BuiltUnixMilli)
+	if !reflect.DeepEqual(result.Feed, want) || result.BuiltUnixMilli != 123456789 {
+		t.Fatalf("Done feed = %#v, build time = %d", result.Feed, result.BuiltUnixMilli)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestServeScriptError(t *testing.T) {
 func TestServeLogs(t *testing.T) {
 	result, logs := serveScript(t, workerScript(workerChannel+`ctx.log("first"); ctx.log("second"); return channel("Logged")`), nil)
 	assertWorkerRSS(t, result, 0, "<title>Logged</title>")
-	if result.HasFeed || !reflect.DeepEqual(result.Feed, rss.Channel{}) {
+	if !reflect.DeepEqual(result.Feed, rss.Channel{}) {
 		t.Fatalf("unexpected feed in scheduled Done: %#v", result.Feed)
 	}
 	if !reflect.DeepEqual(logs, []string{"first", "second"}) {

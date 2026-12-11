@@ -75,7 +75,10 @@ func TestInsertAfterScriptDeletion(t *testing.T) {
 	s := openCache(t)
 	scriptID := createScript(t, s)
 	runID := s.NewID()
-	deleteScript(t, s, scriptID)
+	if _, err := s.DB.Write.ExecContext(t.Context(), `DELETE FROM scripts WHERE id = ?`, scriptID); err != nil {
+		t.Fatal(err)
+	}
+
 	assertInsert(t, s, scriptID, runID, "key", `0`, 100, false)
 	assertLookup(t, s, scriptID, "key", "", false)
 }
@@ -135,13 +138,6 @@ func createScript(t *testing.T, s *cache.Store) string {
 	}
 
 	return id
-}
-
-func deleteScript(t *testing.T, s *cache.Store, id string) {
-	t.Helper()
-	if _, err := s.DB.Write.ExecContext(t.Context(), `DELETE FROM scripts WHERE id = ?`, id); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func assertInsert(t *testing.T, s *cache.Store, scriptID, runID, key, data string, maxTotalBytes int64, want bool) {

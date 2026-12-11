@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { fixtureURL } from './env';
-import { enterCode, openNewScript } from './records';
+import { openNewScript, runDraft } from './records';
 
 const fullTextCode = `local page = assert(ctx.http.fetch('${fixtureURL}/article.html'))
 local article = assert(ctx.html.extract(page.body, page.url))
@@ -28,8 +28,7 @@ test('Trial-run a script that fetches and extracts a page', async ({
   page,
 }) => {
   await openNewScript(page, `全文 ${randomUUID()}`);
-  await enterCode(page, fullTextCode);
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, fullTextCode);
 
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   const title = page.getByRole('heading', { name: '月の記事', level: 4 });
@@ -42,8 +41,7 @@ test('Trial-run a script that fetches and extracts a page', async ({
 
 test('Trial-run a script that selects links from a page', async ({ page }) => {
   await openNewScript(page, `链接 ${randomUUID()}`);
-  await enterCode(page, selectLinksCode);
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, selectLinksCode);
 
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 4 })).toHaveText([

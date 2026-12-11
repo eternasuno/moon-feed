@@ -5,17 +5,23 @@ import {
   useIsRouting,
   useNavigate,
 } from '@solidjs/router';
-import { onSettled, Show } from 'solid-js';
+import { lazy, onSettled, Show } from 'solid-js';
 import { AuthenticatedLayout } from './components/shell';
 import { ToastProvider } from './components/toast';
 import { I18nProvider, useI18n } from './i18n';
 import { FeedsPage } from './pages/feeds';
 import { HomePage } from './pages/home';
 import { Login } from './pages/login';
-import { ScriptPage } from './pages/script-page';
 import { SettingsPage } from './pages/settings';
-import { TokensPage } from './pages/tokens';
 import { ThemeProvider } from './theme';
+
+const ScriptPage = lazy(() => import('./pages/script-page'), {
+  export: 'ScriptPage',
+});
+
+const TokensPage = lazy(() => import('./pages/tokens'), {
+  export: 'TokensPage',
+});
 
 const HomeRedirect = () => {
   const navigate = useNavigate();

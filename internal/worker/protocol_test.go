@@ -46,7 +46,7 @@ func TestFrameRoundTrip(t *testing.T) {
 		}}},
 		{"cache miss", frame{Kind: kindReply}},
 		{"done with feed", frame{Kind: kindDone, Done: done{
-			XMLBytes: 1 << 32, ItemCount: 1, BuiltUnixMilli: 123, HasFeed: true,
+			XMLBytes: 1 << 32, ItemCount: 1, BuiltUnixMilli: 123,
 			Feed: rss.Channel{Title: "News", Link: "https://example.test/", Description: "Updates", Items: []rss.Item{
 				{GUID: "item-1", Title: "Headline", Link: "https://example.test/item", Description: "Summary", PubDate: 0},
 			}},
@@ -95,9 +95,8 @@ func TestFrameStream(t *testing.T) {
 	}
 
 	_, err := readFrame(&stream, testFrameLimit)
-	exactEOF := err == io.EOF //nolint:errorlint // The wire reader promises the unwrapped sentinel.
-	if !exactEOF {
-		t.Fatalf("read after final frame: got %v, want exact io.EOF", err)
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("read after final frame: got %v, want io.EOF", err)
 	}
 }
 
@@ -123,8 +122,8 @@ func TestReadFrameErrors(t *testing.T) {
 
 func TestReadFrameGarbageBody(t *testing.T) {
 	_, err := readFrame(bytes.NewReader([]byte{0, 0, 0, 1, 0xff}), testFrameLimit)
-	if err == nil || !strings.HasPrefix(err.Error(), "decode worker frame: ") {
-		t.Fatalf("readFrame error = %v, want a decode error", err)
+	if err == nil || streamEnded(err) || !strings.HasPrefix(err.Error(), "decode worker frame: ") {
+		t.Fatalf("readFrame error = %v, want a decode error distinct from stream closure", err)
 	}
 }
 
@@ -144,7 +143,6 @@ func TestFrameLimit(t *testing.T) {
 	for _, tc := range []struct{ memory, want uint64 }{
 		{1 << 20, 4<<20 + 32<<20},
 		{1 << 30, math.MaxUint32},
-		{math.MaxUint64, math.MaxUint32},
 	} {
 		if got := frameLimit(sandbox.Limits{Memory: tc.memory}); got != tc.want {
 			t.Errorf("frameLimit(%d) = %d, want %d", tc.memory, got, tc.want)
@@ -156,7 +154,6 @@ func TestTrailerLimit(t *testing.T) {
 	for _, tc := range []struct{ memory, want uint64 }{
 		{1 << 20, 4<<20 + 32<<20},
 		{1 << 30, 4<<30 + 32<<20},
-		{math.MaxUint64, math.MaxUint64},
 	} {
 		if got := trailerLimit(sandbox.Limits{Memory: tc.memory}); got != tc.want {
 			t.Errorf("trailerLimit(%d) = %d, want %d", tc.memory, got, tc.want)

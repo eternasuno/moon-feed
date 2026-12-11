@@ -223,7 +223,7 @@ const expectTrialResult = async (
   expect(screen.getByRole('link', link)).toBeVisible();
   expect(screen.getByText('Trial description')).toBeVisible();
   const latest = screen.getByText('Latest item').parentElement;
-  const mailDate = new Date(trialSuccess.feed?.items[1].pub_date ?? 0);
+  const mailDate = new Date(Date.UTC(2026, 11, 2, 12));
   expect(latest?.querySelector('time')).toHaveAttribute(
     'datetime',
     mailDate.toISOString()

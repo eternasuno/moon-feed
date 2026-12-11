@@ -199,7 +199,7 @@ func TestDeleteRevokesToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := service.Authenticate(t.Context(), created.Secret); !errors.Is(err, apitoken.ErrUnauthorized) {
+	if err := service.Authenticate(t.Context(), created.Secret); !errors.Is(err, apitoken.ErrUnauthorized) {
 		t.Fatalf("authenticate deleted token: %v, want unauthorized", err)
 	}
 
@@ -211,13 +211,13 @@ func TestDeleteRevokesToken(t *testing.T) {
 func TestAuthenticateRejectsMalformedOrUnknownToken(t *testing.T) {
 	withoutDB := &apitoken.Service{}
 	for _, malformed := range []string{"mft_short", "bad_" + strings.Repeat("A", 43)} {
-		if _, err := withoutDB.Authenticate(t.Context(), malformed); !errors.Is(err, apitoken.ErrUnauthorized) {
+		if err := withoutDB.Authenticate(t.Context(), malformed); !errors.Is(err, apitoken.ErrUnauthorized) {
 			t.Fatalf("authenticate malformed token: %v, want unauthorized", err)
 		}
 	}
 
 	service, _ := newService(t)
-	if _, err := service.Authenticate(t.Context(), "mft_"+strings.Repeat("A", 43)); !errors.Is(err, apitoken.ErrUnauthorized) {
+	if err := service.Authenticate(t.Context(), "mft_"+strings.Repeat("A", 43)); !errors.Is(err, apitoken.ErrUnauthorized) {
 		t.Fatalf("authenticate unknown token: %v, want unauthorized", err)
 	}
 }
@@ -227,12 +227,12 @@ func TestAuthenticateExpiryBoundary(t *testing.T) {
 	expiry := fake.Now().UnixMilli() + 2
 	created := create(t, service, "Example", &expiry)
 	fake.Advance(time.Millisecond)
-	if token, err := service.Authenticate(t.Context(), created.Secret); err != nil || token.ID != created.ID || token.Expired {
-		t.Fatalf("authenticate before expiry: %+v, %v", token, err)
+	if err := service.Authenticate(t.Context(), created.Secret); err != nil {
+		t.Fatalf("authenticate before expiry: %v", err)
 	}
 
 	fake.Advance(time.Millisecond)
-	if _, err := service.Authenticate(t.Context(), created.Secret); !errors.Is(err, apitoken.ErrUnauthorized) {
+	if err := service.Authenticate(t.Context(), created.Secret); !errors.Is(err, apitoken.ErrUnauthorized) {
 		t.Fatalf("authenticate at expiry: %v, want unauthorized", err)
 	}
 }
@@ -250,9 +250,8 @@ func TestAuthenticateThrottlesLastUsed(t *testing.T) {
 		{time.Second, firstUse + 60_000},
 	} {
 		fake.Advance(step.advance)
-		token, err := service.Authenticate(t.Context(), created.Secret)
-		if err != nil || token.LastUsedAt == nil || *token.LastUsedAt != step.want {
-			t.Fatalf("authenticate at %d: last_used_at = %v, error = %v, want %d", fake.Now().UnixMilli(), token.LastUsedAt, err, step.want)
+		if err := service.Authenticate(t.Context(), created.Secret); err != nil {
+			t.Fatalf("authenticate at %d: %v", fake.Now().UnixMilli(), err)
 		}
 
 		tokens := list(t, service)

@@ -145,7 +145,7 @@ export const NumberField = (
 export const readOptionalNumber = (data: FormData, name: string) => {
   const value = data.get(name);
 
-  return value === null || value === '' ? null : Number(value);
+  return value === null ? null : Number(value);
 };
 
 export const fieldError = (error: unknown, name: string) =>

@@ -18,8 +18,8 @@ import (
 // MaxTokens caps the number of stored tokens, including expired tokens.
 const MaxTokens = 20
 
-// MaxExpiresAt is 9999-12-31T23:59:59.999Z in Unix milliseconds.
-const MaxExpiresAt = 253402300799999
+// maxExpiresAt is 9999-12-31T23:59:59.999Z in Unix milliseconds.
+const maxExpiresAt = 253402300799999
 
 type Service struct {
 	DB    *store.DB
@@ -97,7 +97,7 @@ func validateInput(name string, expiresAt *int64, now int64) error {
 		return apperr.Validation("name", "must not contain control characters")
 	}
 
-	if expiresAt != nil && *expiresAt > MaxExpiresAt {
+	if expiresAt != nil && *expiresAt > maxExpiresAt {
 		return apperr.Validation("expires_at", "must be before the year 10000")
 	}
 

@@ -90,42 +90,23 @@ const expectUnpublished = (response: APIResponse) => {
   expect(response.status()).toBe(404);
 };
 
-test.describe('Protected output before any success', () => {
-  test('Protected output challenges missing or wrong credentials', async ({
-    outputURL,
-    reader,
-  }) => {
+test('Protected output before any success requires valid Basic credentials', async ({
+  outputURL,
+  page,
+  reader,
+  request,
+}) => {
+  await test.step('Reject anonymous requests', async () => {
     expectUnauthorized(await reader.get(outputURL));
+  });
+
+  await test.step('Reject the wrong password', async () => {
     expectUnauthorized(
       await reader.get(outputURL, { headers: basicHeaders('wrong-password') })
     );
   });
 
-  test('Protected output accepts configured Basic credentials', async ({
-    outputURL,
-    page,
-    reader,
-  }) => {
-    expectUnpublished(
-      await reader.get(outputURL, { headers: basicHeaders(initialPassword) })
-    );
-
-    await test.step('Rotate the password and verify both credentials', async () => {
-      await saveCredentials(page, rotatedPassword);
-      expectUnauthorized(
-        await reader.get(outputURL, { headers: basicHeaders(initialPassword) })
-      );
-      expectUnpublished(
-        await reader.get(outputURL, { headers: basicHeaders(rotatedPassword) })
-      );
-    });
-  });
-
-  test('Protected output rejects an admin session cookie', async ({
-    outputURL,
-    reader,
-    request,
-  }) => {
+  await test.step('Reject an admin session cookie without Basic credentials', async () => {
     const { cookies } = await request.storageState();
     const session = cookies.find(({ name }) => name === 'moonfeed_session');
     if (!session?.value) {
@@ -136,6 +117,22 @@ test.describe('Protected output before any success', () => {
       await reader.get(outputURL, {
         headers: { Cookie: `${session.name}=${session.value}` },
       })
+    );
+  });
+
+  await test.step('Accept valid Basic credentials and return the unpublished 404', async () => {
+    expectUnpublished(
+      await reader.get(outputURL, { headers: basicHeaders(initialPassword) })
+    );
+  });
+
+  await test.step('Rotate the password and verify both credentials', async () => {
+    await saveCredentials(page, rotatedPassword);
+    expectUnauthorized(
+      await reader.get(outputURL, { headers: basicHeaders(initialPassword) })
+    );
+    expectUnpublished(
+      await reader.get(outputURL, { headers: basicHeaders(rotatedPassword) })
     );
   });
 });

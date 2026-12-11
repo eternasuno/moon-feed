@@ -86,6 +86,10 @@ func TestEditsLeaveRunningJobUntouched(t *testing.T) {
 			!reflect.DeepEqual(updated.StartedAt, &now) || !reflect.DeepEqual(updated.LastSuccessAt, new(now-1)) {
 			t.Errorf("running script after patch = %+v", updated)
 		}
+
+		if step.patch.IntervalMin.Set && !reflect.DeepEqual(updated.IntervalMin, step.patch.IntervalMin.Value) {
+			t.Errorf("running script after interval patch = %+v", updated)
+		}
 	}
 
 	var got string

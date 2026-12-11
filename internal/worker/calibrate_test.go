@@ -232,7 +232,7 @@ func runCalibration(ctx context.Context, workload calibrationWorkload, feeds []m
 		start.Feeds = feeds
 	}
 
-	spawner := &calibrationSpawner{ExecSpawner: ExecSpawner{Args: []string{"worker-calibrate"}}}
+	spawner := &calibrationSpawner{ExecSpawner: ExecSpawner{Subcommand: "worker-calibrate"}}
 	client := Client{Spawner: spawner}
 	var baseline uint64
 	var stop func() uint64

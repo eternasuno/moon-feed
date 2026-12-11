@@ -42,7 +42,7 @@ func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, e
 		Title:       optionalText(parsed.Title),
 		Link:        optionalText(parsed.Link),
 		Description: optionalText(parsed.Description),
-		Items:       mapItems(feed.ID, parsed.Items[:min(len(parsed.Items), max(0, feed.MaxItems))]),
+		Items:       mapItems(feed.ID, parsed.Items[:min(len(parsed.Items), feed.MaxItems)]),
 	}, nil
 }
 
@@ -57,11 +57,10 @@ func (f *Fetcher) Check(ctx context.Context, url string) (title string, err erro
 }
 
 func (f *Fetcher) readFeed(ctx context.Context, url string) (*gofeed.Feed, error) {
-	cfg := f.Settings.Get()
 	ctx, cancel := context.WithTimeout(ctx, settings.FetchTimeout)
 	defer cancel()
 
-	body, err := f.get(ctx, url, cfg)
+	body, err := f.get(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -104,13 +103,13 @@ func (rssTranslator) Translate(source any) (*gofeed.Feed, error) {
 	return translated, nil
 }
 
-func (f *Fetcher) get(ctx context.Context, feedURL string, cfg settings.Settings) ([]byte, error) {
+func (f *Fetcher) get(ctx context.Context, feedURL string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
 		return nil, errors.New("invalid feed URL")
 	}
 
-	req.Header.Set("User-Agent", cfg.UserAgent)
+	req.Header.Set("User-Agent", f.Settings.Get().UserAgent)
 	res, err := f.Client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch feed: %w", netguard.StripURL(err))

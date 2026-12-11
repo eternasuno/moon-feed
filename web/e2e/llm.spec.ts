@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { fixtureURL } from './env';
-import { enterCode, openNewScript } from './records';
+import { openNewScript, runDraft } from './records';
 
 const llmCode = `local text = assert(ctx.llm.generate('Summarize', {system = 'Be brief'}))
 local data = assert(ctx.llm.generate('Classify', {json = true}))
@@ -22,8 +22,7 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   await expect(page.getByText('设置已保存。')).toBeVisible();
 
   await openNewScript(page, `LLM ${randomUUID()}`);
-  await enterCode(page, llmCode);
-  await page.getByRole('button', { name: '试运行', exact: true }).click();
+  await runDraft(page, llmCode);
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(
     page.getByText('fixture reply positive', { exact: true })
