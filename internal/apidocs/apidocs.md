@@ -1,8 +1,3 @@
----
-name: moonfeed
-description: Create, read, update and trial-run Moonfeed scripts (Lua RSS post-processing) through the Moonfeed external API with curl. Use when the user asks to write, fix, test or change a Moonfeed script or to look up Moonfeed feeds or scripts.
----
-
 # Moonfeed external API
 
 Moonfeed runs Lua scripts that read RSS/Atom feeds and publish one RSS feed per script. This skill covers the HTTP API only. The script language, the `ctx` functions and the required return value are documented by the server itself: always read them from `GET /script-docs` before writing or changing code, and never guess them.
