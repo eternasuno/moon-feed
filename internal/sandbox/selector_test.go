@@ -164,7 +164,7 @@ func TestHTMLInputCap(t *testing.T) {
 		local boundary = assert(ctx.html.select(html, "p"))
 		html = html .. " "
 		local selected, selectError = ctx.html.select(html, "p[")
-		local extracted, extractError = ctx.extract(html, "https://example.test/")
+		local extracted, extractError = ctx.html.extract(html, "https://example.test/")
 		return { boundary = #boundary, selected = selected == nil, selectError = selectError,
 			extracted = extracted == nil, extractError = extractError }`
 	assertSelectResult(t, code, map[string]any{

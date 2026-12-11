@@ -17,7 +17,7 @@ func (run *execution) luaLLM(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 
 	req, err := llmRequest(c.Arg(0), c.Arg(1))
 	if err != nil {
-		return nil, fmt.Errorf("ctx.llm: %w", err)
+		return nil, fmt.Errorf("ctx.llm.generate: %w", err)
 	}
 
 	if err := run.ctx.Err(); err != nil {

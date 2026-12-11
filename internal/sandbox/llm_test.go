@@ -24,8 +24,8 @@ func replying(reply string, err error, seen *[]model.LLMRequest) *fakeHost {
 func TestLLMMapsRequestAndText(t *testing.T) {
 	var seen []model.LLMRequest
 	code := `
-		local a = ctx.llm("Summarize", {system = "Be brief"})
-		local b = ctx.llm("Plain")
+		local a = ctx.llm.generate("Summarize", {system = "Be brief"})
+		local b = ctx.llm.generate("Plain")
 		return {a = a, b = b}`
 	result := sandbox.Run(t.Context(), code, replying("short", nil, &seen), sandbox.DefaultLimits)
 	if result.Err != nil || !reflect.DeepEqual(result.Value, map[string]any{"a": "short", "b": "short"}) {
@@ -52,7 +52,7 @@ func TestLLMParsesJSONReplies(t *testing.T) {
 	for reply, want := range cases {
 		t.Run(reply, func(t *testing.T) {
 			var seen []model.LLMRequest
-			code := `return {value = ctx.llm("Classify", {json = true})}`
+			code := `return {value = ctx.llm.generate("Classify", {json = true})}`
 			result := sandbox.Run(t.Context(), code, replying(reply, nil, &seen), sandbox.DefaultLimits)
 			if result.Err != nil || !reflect.DeepEqual(result.Value, map[string]any{"value": want}) {
 				t.Fatalf("Run = %+v, want %v", result, want)
@@ -76,7 +76,7 @@ func TestLLMReturnsOrdinaryFailures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			code := `local v, err = ctx.llm("x", {json = true}) return {missing = v == nil, err = err}`
+			code := `local v, err = ctx.llm.generate("x", {json = true}) return {missing = v == nil, err = err}`
 			result := sandbox.Run(t.Context(), code, replying(tc.reply, tc.err, nil), sandbox.DefaultLimits)
 			value, _ := result.Value.(map[string]any)
 			message, _ := value["err"].(string)
@@ -94,12 +94,12 @@ func TestLLMRejectsInvalidArguments(t *testing.T) {
 		return "", nil
 	}}
 	cases := map[string]string{
-		`ctx.llm()`:                         "bad argument",
-		`ctx.llm(1)`:                        "prompt must be a string",
-		`ctx.llm("p", true)`:                "options must be a table",
-		`ctx.llm("p", {max_tokens = 50})`:   `unknown option "max_tokens"`,
-		`ctx.llm("p", {json = "yes"})`:      `invalid option "json"`,
-		`ctx.llm("p", {temperature = 0.2})`: `unknown option "temperature"`,
+		`ctx.llm.generate()`:                         "bad argument",
+		`ctx.llm.generate(1)`:                        "prompt must be a string",
+		`ctx.llm.generate("p", true)`:                "options must be a table",
+		`ctx.llm.generate("p", {max_tokens = 50})`:   `unknown option "max_tokens"`,
+		`ctx.llm.generate("p", {json = "yes"})`:      `invalid option "json"`,
+		`ctx.llm.generate("p", {temperature = 0.2})`: `unknown option "temperature"`,
 	}
 	for call, want := range cases {
 		t.Run(call, func(t *testing.T) {

@@ -14,7 +14,7 @@ export const zh = {
   'settings.user_agent': 'User-Agent',
   'settings.browserless': 'Browserless',
   'settings.browserlessHint':
-    'ctx.browserless.unblock 使用的服务，通过 /unblock 接口渲染页面并绕过机器人检测。只检查提交的目标网址；浏览器内的跳转和子资源不受出站策略限制。',
+    'ctx.http.unblock 使用的服务，通过 /unblock 接口渲染页面并绕过机器人检测。只检查提交的目标网址；浏览器内的跳转和子资源不受出站策略限制。',
   'settings.browserless_endpoint': '服务地址',
   'settings.endpointHint': '留空表示停用。',
   'settings.browserless_token': '令牌',
@@ -22,7 +22,7 @@ export const zh = {
   'settings.browserless_tokenKeep': '留空则保持已保存的令牌',
   'settings.llm': 'LLM',
   'settings.llmHint':
-    '脚本调用 ctx.llm 时使用的 OpenAI 兼容接口。每日 token 上限由所有脚本和试运行共享，按 UTC 零点重置。',
+    '脚本调用 ctx.llm.generate 时使用的 OpenAI 兼容接口。每日 token 上限由所有脚本和试运行共享，按 UTC 零点重置。',
   'settings.llm_base_url': '接口地址',
   'settings.llm_api_key': 'API 密钥',
   'settings.llm_api_keyClear': '删除 API 密钥',
@@ -71,7 +71,7 @@ export const en = {
   'settings.user_agent': 'User agent',
   'settings.browserless': 'Browserless',
   'settings.browserlessHint':
-    'Service used by ctx.browserless.unblock to render pages through /unblock and get past bot detection. Only the submitted target URL is checked; redirects and subresources inside the browser bypass the egress policy.',
+    'Service used by ctx.http.unblock to render pages through /unblock and get past bot detection. Only the submitted target URL is checked; redirects and subresources inside the browser bypass the egress policy.',
   'settings.browserless_endpoint': 'Endpoint',
   'settings.endpointHint': 'Leave empty to disable.',
   'settings.browserless_token': 'Token',
@@ -79,7 +79,7 @@ export const en = {
   'settings.browserless_tokenKeep': 'Leave empty to keep the saved token',
   'settings.llm': 'LLM',
   'settings.llmHint':
-    'OpenAI-compatible API used by ctx.llm. The daily token limit is shared by all scripts and trial runs and resets at 00:00 UTC.',
+    'OpenAI-compatible API used by ctx.llm.generate. The daily token limit is shared by all scripts and trial runs and resets at 00:00 UTC.',
   'settings.llm_base_url': 'Base URL',
   'settings.llm_api_key': 'API key',
   'settings.llm_api_keyClear': 'Delete API key',

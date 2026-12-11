@@ -1,4 +1,4 @@
-// Package webfetch performs ctx.fetch requests directly and ctx.browserless.unblock requests through Browserless.
+// Package webfetch performs ctx.http.fetch requests directly and ctx.http.unblock requests through Browserless.
 package webfetch
 
 import (

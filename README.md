@@ -62,10 +62,10 @@ Open <http://localhost:8080> and sign in with `APP_PASSWORD`. Set `RSS_URL` to t
 | `PORT` | `8080` | Admin listen port from 1 to 65535. |
 | `RSS_PORT` | `8081` | RSS listen port from 1 to 65535, bound on all interfaces. Must differ from `PORT`. |
 | `DATA_DIR` | `/data` in Docker, `.data` otherwise | Directory for the SQLite database. |
-| `ALLOW_PRIVATE_NETWORK` | `false` | Allow upstream feed fetches and `ctx.fetch` to reach private, loopback and link-local addresses. |
+| `ALLOW_PRIVATE_NETWORK` | `false` | Allow upstream feed fetches and `ctx.http.fetch` to reach private, loopback and link-local addresses. |
 | `GOMEMLIMIT` | unset | Go runtime soft memory limit for the service process. See below. |
 
-The settings page stores concurrency, global defaults, User-Agent, and Browserless and LLM configuration in the database. Each script can override its interval, run timeout, VM memory and total cache size. Each feed can override its maximum item count. Each scheduled run and trial uses a worker with the effective VM memory limit (`memory_mib`) and timeout (`timeout_sec`). The script’s `cache_mib` sets its total cache budget. Feed fetches and `ctx.fetch`, including Browserless, default to a 30-second timeout and have a 5 MiB limit per response body.
+The settings page stores concurrency, global defaults, User-Agent, and Browserless and LLM configuration in the database. Each script can override its interval, run timeout, VM memory and total cache size. Each feed can override its maximum item count. Each scheduled run and trial uses a worker with the effective VM memory limit (`memory_mib`) and timeout (`timeout_sec`). The script’s `cache_mib` sets its total cache budget. Feed fetches and `ctx.http.fetch`, including Browserless, default to a 30-second timeout and have a 5 MiB limit per response body.
 
 ## Deployment
 
@@ -156,7 +156,7 @@ Expected conditions such as a missing record, a script deleted during its run, o
 
 ### Outbound requests
 
-Upstream feed fetches and `ctx.fetch` refuse private, loopback, link-local and other non-public addresses, including after redirects and DNS changes. Set `ALLOW_PRIVATE_NETWORK=true` only when you trust every script and need to reach internal hosts. The Browserless endpoint and LLM base URL configured in settings are trusted and may be private; Moonfeed only checks the target URL it submits to Browserless, not the redirects or subresources the browser loads.
+Upstream feed fetches and `ctx.http.fetch` refuse private, loopback, link-local and other non-public addresses, including after redirects and DNS changes. Set `ALLOW_PRIVATE_NETWORK=true` only when you trust every script and need to reach internal hosts. The Browserless endpoint and LLM base URL configured in settings are trusted and may be private; Moonfeed only checks the target URL it submits to Browserless, not the redirects or subresources the browser loads.
 
 ## Development
 

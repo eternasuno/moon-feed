@@ -235,8 +235,8 @@ func TestServeWrongReplyKind(t *testing.T) {
 
 func TestServeLLM(t *testing.T) {
 	start := workerScript(workerChannel + `
-		local text = ctx.llm("prompt", {system = "system"})
-		local value, err = ctx.llm("retry")
+		local text = ctx.llm.generate("prompt", {system = "system"})
+		local value, err = ctx.llm.generate("retry")
 		assert(value == nil and err == "llm unavailable")
 		return channel(text)
 	`)
@@ -251,7 +251,7 @@ func TestServeOversizedLLM(t *testing.T) {
 	start := workerScript(workerChannel + `
 		local prompt = string.rep("a", 8 * 1024 * 1024)
 		local system = string.rep("b", 8 * 1024 * 1024 + 1)
-		local value, err = ctx.llm(prompt, {system = system})
+		local value, err = ctx.llm.generate(prompt, {system = system})
 		assert(value == nil)
 		return channel(err)
 	`)
@@ -343,7 +343,7 @@ func TestServeFeedPanic(t *testing.T) {
 }
 
 func TestServeNow(t *testing.T) {
-	result, _ := serveScript(t, workerScript(workerChannel+`return channel(tostring(ctx.now()))`), nil)
+	result, _ := serveScript(t, workerScript(workerChannel+`return channel(tostring(ctx.time.now()))`), nil)
 	assertWorkerRSS(t, result, 0, "<title>123456789</title>")
 }
 

@@ -20,8 +20,8 @@ func TestUnblockMapsRequestAndResult(t *testing.T) {
 		return "<p>rendered</p>", nil
 	}}
 	code := `
-		local html = ctx.browserless.unblock("https://example.test/a", { timeout = 1.5, proxy = "residential" })
-		ctx.browserless.unblock("https://example.test/b")
+		local html = ctx.http.unblock("https://example.test/a", { timeout = 1.5, proxy = "residential" })
+		ctx.http.unblock("https://example.test/b")
 		return { html = html }`
 	result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits)
 	if result.Err != nil {
@@ -45,7 +45,7 @@ func TestUnblockReturnsOrdinaryFailures(t *testing.T) {
 	host := &fakeHost{unblock: func(context.Context, model.UnblockRequest) (string, error) {
 		return "", errors.New("browserless not configured")
 	}}
-	code := `local html, err = ctx.browserless.unblock("https://example.test/") return { missing = html == nil, err = err }`
+	code := `local html, err = ctx.http.unblock("https://example.test/") return { missing = html == nil, err = err }`
 	result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits)
 	want := map[string]any{"missing": true, "err": "browserless not configured"}
 	if result.Err != nil || !reflect.DeepEqual(result.Value, want) {
@@ -60,15 +60,15 @@ func TestUnblockRejectsInvalidArguments(t *testing.T) {
 		return "", nil
 	}}
 	cases := map[string]string{
-		`ctx.browserless.unblock()`:                         "bad argument",
-		`ctx.browserless.unblock(1)`:                        "url must be a string",
-		`ctx.browserless.unblock("u", "opts")`:              "options must be a table",
-		`ctx.browserless.unblock("u", { timeout = 0 })`:     "timeout must be between 1 and 3600 seconds",
-		`ctx.browserless.unblock("u", { timeout = "5" })`:   `invalid option "timeout"`,
-		`ctx.browserless.unblock("u", { proxy = true })`:    `invalid option "proxy"`,
-		`ctx.browserless.unblock("u", { proxy = "home" })`:  `proxy must be "residential" or "datacenter"`,
-		`ctx.browserless.unblock("u", { headers = {} })`:    `unknown option "headers"`,
-		`ctx.browserless.unblock("u", { [1] = "position"})`: `unknown option ""`,
+		`ctx.http.unblock()`:                         "bad argument",
+		`ctx.http.unblock(1)`:                        "url must be a string",
+		`ctx.http.unblock("u", "opts")`:              "options must be a table",
+		`ctx.http.unblock("u", { timeout = 0 })`:     "timeout must be between 1 and 3600 seconds",
+		`ctx.http.unblock("u", { timeout = "5" })`:   `invalid option "timeout"`,
+		`ctx.http.unblock("u", { proxy = true })`:    `invalid option "proxy"`,
+		`ctx.http.unblock("u", { proxy = "home" })`:  `proxy must be "residential" or "datacenter"`,
+		`ctx.http.unblock("u", { headers = {} })`:    `unknown option "headers"`,
+		`ctx.http.unblock("u", { [1] = "position"})`: `unknown option ""`,
 	}
 	for call, want := range cases {
 		t.Run(call, func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestUnblockChargesVMMemory(t *testing.T) {
 	host := &fakeHost{unblock: func(context.Context, model.UnblockRequest) (string, error) {
 		return strings.Repeat("x", 200000), nil
 	}}
-	result := sandbox.Run(t.Context(), `ctx.browserless.unblock("https://example.test/") return {}`, host, lim)
+	result := sandbox.Run(t.Context(), `ctx.http.unblock("https://example.test/") return {}`, host, lim)
 	assertError(t, result.Err, "memory limit exceeded")
 }
 
@@ -94,6 +94,6 @@ func TestUnblockDeadlineFailsRun(t *testing.T) {
 
 		return "", context.Canceled
 	}}
-	code := `local html, err = ctx.browserless.unblock("https://example.test/") return { err = err }`
+	code := `local html, err = ctx.http.unblock("https://example.test/") return { err = err }`
 	assertError(t, sandbox.Run(ctx, code, host, sandbox.DefaultLimits).Err, "run deadline exceeded")
 }

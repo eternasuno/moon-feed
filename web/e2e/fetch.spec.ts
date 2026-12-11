@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import { fixtureURL } from './env';
 import { enterCode, openNewScript } from './records';
 
-const fullTextCode = `local page = assert(ctx.fetch('${fixtureURL}/article.html'))
-local article = assert(ctx.extract(page.body, page.url))
+const fullTextCode = `local page = assert(ctx.http.fetch('${fixtureURL}/article.html'))
+local article = assert(ctx.html.extract(page.body, page.url))
 local html = page.body
 local heading = ctx.html.select(html, "h1", "textContent")[1]
 ctx.log(page.status, heading)
@@ -14,7 +14,7 @@ return {
     description = article.content, pubDate = 0}},
 }`;
 
-const selectLinksCode = `local page = assert(ctx.fetch('${fixtureURL}/links.html'))
+const selectLinksCode = `local page = assert(ctx.http.fetch('${fixtureURL}/links.html'))
 local links = assert(ctx.html.select(page.body, 'ul.links > li > a[href]', 'href'))
 local items = {}
 for _, link in ipairs(links) do

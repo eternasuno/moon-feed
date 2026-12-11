@@ -25,7 +25,7 @@ func luaExtract(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	document, ok := c.Arg(0).TryString()
 	base, baseOK := c.Arg(1).TryString()
 	if !ok || !baseOK {
-		return nil, errors.New("ctx.extract requires html and base_url strings")
+		return nil, errors.New("ctx.html.extract requires html and base_url strings")
 	}
 
 	if len(document) > settings.MaxBodyBytes {

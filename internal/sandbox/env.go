@@ -41,28 +41,29 @@ func environment(r *lua.Runtime) *lua.Table {
 }
 
 func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
-	ctx, html, browserless, json := r.NewTable(), r.NewTable(), r.NewTable(), r.NewTable()
-	timeLib := r.NewTable()
+	ctx, http, html, json := r.NewTable(), r.NewTable(), r.NewTable(), r.NewTable()
+	timeLib, llm := r.NewTable(), r.NewTable()
 	lua.SolemnlyDeclareCompliance(safeFlags,
 		r.SetEnvGoFunc(ctx, "feeds", run.luaFeeds, 0, false),
+		r.SetEnvGoFunc(ctx, "log", run.luaLog, 0, true),
 		r.SetEnvGoFunc(ctx, "cache", run.luaCache, 2, false),
 		r.SetEnvGoFunc(ctx, "hash", luaHash, 0, true),
-		r.SetEnvGoFunc(ctx, "now", run.luaNow, 0, false),
 		r.SetEnvGoFunc(ctx, "sleep", run.luaSleep, 1, false),
-		r.SetEnvGoFunc(ctx, "log", run.luaLog, 0, true),
-		r.SetEnvGoFunc(ctx, "fetch", run.luaFetch, 2, false),
-		r.SetEnvGoFunc(ctx, "extract", luaExtract, 2, false),
-		r.SetEnvGoFunc(ctx, "llm", run.luaLLM, 2, false),
+		r.SetEnvGoFunc(http, "fetch", run.luaFetch, 2, false),
+		r.SetEnvGoFunc(http, "unblock", run.luaUnblock, 2, false),
 		r.SetEnvGoFunc(html, "select", run.luaSelect, 4, false),
-		r.SetEnvGoFunc(browserless, "unblock", run.luaUnblock, 2, false),
+		r.SetEnvGoFunc(html, "extract", luaExtract, 2, false),
 		r.SetEnvGoFunc(json, "decode", luaJSONDecode, 1, false),
 		r.SetEnvGoFunc(json, "encode", run.luaJSONEncode, 1, false),
+		r.SetEnvGoFunc(timeLib, "now", run.luaNow, 0, false),
 		r.SetEnvGoFunc(timeLib, "parse", run.luaTimeParse, 3, false),
+		r.SetEnvGoFunc(llm, "generate", run.luaLLM, 2, false),
 	)
+	r.SetEnv(ctx, "http", lua.TableValue(http))
 	r.SetEnv(ctx, "html", lua.TableValue(html))
-	r.SetEnv(ctx, "browserless", lua.TableValue(browserless))
 	r.SetEnv(ctx, "json", lua.TableValue(json))
 	r.SetEnv(ctx, "time", lua.TableValue(timeLib))
+	r.SetEnv(ctx, "llm", lua.TableValue(llm))
 
 	return ctx
 }

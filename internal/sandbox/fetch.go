@@ -19,7 +19,7 @@ func (run *execution) luaFetch(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 
 	req, err := fetchRequest(c.Arg(0), c.Arg(1))
 	if err != nil {
-		return nil, fmt.Errorf("ctx.fetch: %w", err)
+		return nil, fmt.Errorf("ctx.http.fetch: %w", err)
 	}
 
 	if err := run.ctx.Err(); err != nil {

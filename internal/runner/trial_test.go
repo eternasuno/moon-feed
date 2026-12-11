@@ -89,7 +89,7 @@ func TestTrialFetchesPagesAndRedactsSecrets(t *testing.T) {
 		return model.FetchResponse{Status: 200, URL: req.URL, Body: "page body"}, nil
 	}))
 	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: `
-		local page = ctx.fetch("https://example.test/page")
+		local page = ctx.http.fetch("https://example.test/page")
 		ctx.log(page.body, "tok-secret")
 		error("failed with tok-secret", 0)`})
 	if err != nil {
@@ -160,7 +160,7 @@ func TestTrialEnforcesAndRecordsDailyTokens(t *testing.T) {
 		return "reply", model.LLMUsage{Model: "test", OutputTokens: new(int64(20))}, nil
 	})
 	res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: claim.ScriptID, Code: `
-		for _, prompt in ipairs({"a", "broken", "b", "c"}) do ctx.log(ctx.llm(prompt)) end
+		for _, prompt in ipairs({"a", "broken", "b", "c"}) do ctx.log(ctx.llm.generate(prompt)) end
 		return {title="t", link="", description="", items={}}`})
 	if err != nil || !res.OK {
 		t.Fatalf("trial = %+v, error = %v", res, err)
@@ -332,7 +332,7 @@ func TestTrialAppliesTimeoutOverride(t *testing.T) {
 	go func() {
 		var err error
 		result, err = r.Trial(t.Context(), runner.TrialRequest{
-			Code: `ctx.fetch("https://example.test"); ` + valid, TimeoutSec: new(30),
+			Code: `ctx.http.fetch("https://example.test"); ` + valid, TimeoutSec: new(30),
 		})
 		done <- err
 	}()
@@ -368,7 +368,7 @@ func TestTrialRecordsOnlyDispatchedCalls(t *testing.T) {
 		return "", model.LLMUsage{Model: "test"}, errors.New("transport failed")
 	})
 	for _, scriptID := range []string{claim.ScriptID, ""} {
-		res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: scriptID, Code: `ctx.llm("skip"); ctx.llm("dispatch"); ` + valid})
+		res, err := r.Trial(t.Context(), runner.TrialRequest{ScriptID: scriptID, Code: `ctx.llm.generate("skip"); ctx.llm.generate("dispatch"); ` + valid})
 		if err != nil || !res.OK {
 			t.Fatalf("trial = %+v, error = %v", res, err)
 		}

@@ -100,18 +100,18 @@ func TestCalibrate(t *testing.T) {
 		feeds[i] = model.Feed{ID: id, Name: id, URL: server.URL + "/feeds/" + id, MaxItems: 200}
 	}
 
-	fetchHTML := fmt.Sprintf(`local page = assert(ctx.fetch(%q))
+	fetchHTML := fmt.Sprintf(`local page = assert(ctx.http.fetch(%q))
 		assert(page.status == 200)
 		local html = page.body
 	`, server.URL+"/article")
-	extract := fetchHTML + `assert(ctx.extract(html, page.url)); ` + calibrationEmpty
+	extract := fetchHTML + `assert(ctx.html.extract(html, page.url)); ` + calibrationEmpty
 	selectCSS := fetchHTML + `
 		local links = assert(ctx.html.select(html, "a[href]", "href"))
 		local paragraphs = assert(ctx.html.select(html, "p"))
 		assert(#links > 0 and #paragraphs > 0)
 	` + calibrationEmpty
 	bigFetch := fmt.Sprintf(`
-		local page = assert(ctx.fetch(%q))
+		local page = assert(ctx.http.fetch(%q))
 		assert(page.status == 200 and #page.body == 5 * 1024 * 1024)
 		local body, t = page.body, {}
 		for i = 1, 4 do t[i] = body .. i end
