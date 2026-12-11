@@ -76,6 +76,7 @@ const RunSnapshot = (props: { run: RunSummary }) => {
       locale(),
       { maximumFractionDigits: 2 }
     );
+  const itemCount = () => props.run.item_count?.toLocaleString(locale());
 
   return (
     <>
@@ -85,12 +86,8 @@ const RunSnapshot = (props: { run: RunSummary }) => {
         <span class="text-base-content/70">
           {t('script.runDuration', { seconds: seconds() })}
         </span>
-        <Show when={props.run.item_count != null}>
-          <span>
-            {t('script.runItems', {
-              count: (props.run.item_count ?? 0).toLocaleString(locale()),
-            })}
-          </span>
+        <Show when={itemCount()}>
+          {(count) => <span>{t('script.runItems', { count: count() })}</span>}
         </Show>
       </span>
       <Show when={props.run.error}>

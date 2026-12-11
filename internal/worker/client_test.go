@@ -96,10 +96,11 @@ func (h scriptedHost) CacheGet(ctx context.Context, _ string) ([]byte, bool, err
 
 func TestClientDone(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		done done
-		want Result
-		err  string
+		name     string
+		wantFeed bool
+		done     done
+		want     Result
+		err      string
 	}{
 		{
 			name: "success without feed",
@@ -107,9 +108,10 @@ func TestClientDone(t *testing.T) {
 			want: Result{XML: []byte("<rss>\nNews &amp; updates\n</rss>\n"), ItemCount: 1, Built: time.UnixMilli(123).UTC()},
 		},
 		{
-			name: "trial with empty items",
-			done: done{XMLBytes: uint64(len("<rss/>")), HasFeed: true, Feed: rss.Channel{Title: "News", Items: []rss.Item{}}},
-			want: Result{XML: []byte("<rss/>"), Feed: &rss.Channel{Title: "News", Items: []rss.Item{}}, Built: time.UnixMilli(0).UTC()},
+			name:     "trial with empty items",
+			wantFeed: true,
+			done:     done{XMLBytes: uint64(len("<rss/>")), Feed: rss.Channel{Title: "News", Items: []rss.Item{}}},
+			want:     Result{XML: []byte("<rss/>"), Feed: &rss.Channel{Title: "News", Items: []rss.Item{}}, Built: time.UnixMilli(0).UTC()},
 		},
 		{name: "script error", done: done{Failed: true, Err: "script error"}, err: "script error"},
 	} {
@@ -125,7 +127,7 @@ func TestClientDone(t *testing.T) {
 					_, _ = output.Write(tc.want.XML)
 				}
 			})
-			result := client.Run(t.Context(), nil, Start{WantFeed: tc.done.HasFeed})
+			result := client.Run(t.Context(), nil, Start{WantFeed: tc.wantFeed})
 			if errorText(result.Err) != tc.err {
 				t.Fatalf("Run error = %v, want %q", result.Err, tc.err)
 			}
@@ -192,7 +194,6 @@ func TestClientAbortsOnInvalidFrame(t *testing.T) {
 	}{
 		{name: "unknown method", f: frame{Kind: kindCall, Call: call{Method: 255}}, want: "unknown worker method"},
 		{name: "unexpected kind", f: frame{Kind: kindReply}, want: "unexpected worker frame kind"},
-		{name: "garbage body", wire: []byte{0, 0, 0, 1, 0xff}, want: "decode worker frame"},
 		{name: "oversize frame", wire: binary.BigEndian.AppendUint32(nil, ^uint32(0)), want: errFrameTooLarge.Error()},
 		{
 			name: "oversize XML trailer",

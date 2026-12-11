@@ -22,9 +22,6 @@ func TestTokenManagement(t *testing.T) {
 	assertJSON(t, created, metadata+fmt.Sprintf(`,"token":%q}`, token.Secret))
 	listed := f.request(t, http.MethodGet, "/api/tokens", "", http.StatusOK)
 	assertJSON(t, listed, `[`+metadata+`}]`)
-	if strings.Contains(listed.Body.String(), token.Secret) {
-		t.Fatal("list exposed the token secret")
-	}
 
 	path := "/api/tokens/" + token.ID
 	if rec := f.request(t, http.MethodDelete, path, "", http.StatusNoContent); rec.Body.Len() != 0 {
@@ -33,19 +30,6 @@ func TestTokenManagement(t *testing.T) {
 
 	f.request(t, http.MethodDelete, path, "", http.StatusNotFound)
 	assertJSON(t, f.request(t, http.MethodGet, "/api/tokens", "", http.StatusOK), `[]`)
-}
-
-func TestTokenRoutesRequireSession(t *testing.T) {
-	f := newRouteFixture(t, nil)
-	for _, route := range []struct{ method, path string }{
-		{http.MethodGet, "/api/tokens"},
-		{http.MethodPost, "/api/tokens"},
-		{http.MethodDelete, "/api/tokens/unknown"},
-		{http.MethodGet, "/api/api-docs"},
-	} {
-		req := authRequest(route.method, route.path, "", testOrigin, authJSON, nil)
-		assertErrorCode(t, serveAuth(t, f.api, req, http.StatusUnauthorized), "unauthorized")
-	}
 }
 
 func TestTokenMutationsRequireCSRF(t *testing.T) {

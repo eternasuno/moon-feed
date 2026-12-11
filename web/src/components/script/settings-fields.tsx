@@ -1,6 +1,4 @@
-import { Show } from 'solid-js';
 import { ApiError } from '../../api/client';
-import { useI18n } from '../../i18n';
 
 export const settingsField = (error: unknown) => {
   const field = error instanceof ApiError ? error.field : undefined;
@@ -13,16 +11,4 @@ export const settingsField = (error: unknown) => {
     case 'cache_mib':
       return field;
   }
-};
-
-export const SettingsError = (props: { id: string; error: unknown }) => {
-  const { translateError } = useI18n();
-
-  return (
-    <Show when={props.error}>
-      <p id={props.id} class="text-sm text-error" role="alert">
-        {translateError(props.error)}
-      </p>
-    </Show>
-  );
 };

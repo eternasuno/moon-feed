@@ -12,10 +12,6 @@ const maxSleepSeconds = 60
 var errSleepNumber = errors.New("ctx.sleep: seconds must be a number")
 
 func (run *execution) luaSleep(_ *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
-	if err := c.Check1Arg(); err != nil {
-		return nil, errSleepNumber
-	}
-
 	duration, err := sleepDuration(c.Arg(0))
 	if err != nil {
 		return nil, err

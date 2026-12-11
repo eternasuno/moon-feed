@@ -29,11 +29,6 @@ func frameLimit(lim sandbox.Limits) uint64 {
 }
 
 func trailerLimit(lim sandbox.Limits) uint64 {
-	const maxMemory = (math.MaxUint64 - frameOverhead) / 4
-	if lim.Memory > maxMemory {
-		return math.MaxUint64
-	}
-
 	return 4*lim.Memory + frameOverhead
 }
 
@@ -58,14 +53,10 @@ func writeFrame(w io.Writer, f *frame, limit uint64) error {
 	return nil
 }
 
-// readFrame reads one frame. It returns io.EOF unwrapped when the stream ends between frames.
+// readFrame reads one frame.
 func readFrame(r io.Reader, limit uint64) (frame, error) {
 	var header [frameHeaderBytes]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
-		if errors.Is(err, io.EOF) {
-			return frame{}, io.EOF
-		}
-
 		return frame{}, fmt.Errorf("read worker frame header: %w", err)
 	}
 

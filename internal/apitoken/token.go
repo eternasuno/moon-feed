@@ -24,66 +24,63 @@ const (
 // ErrUnauthorized reports an invalid, missing, or expired token.
 var ErrUnauthorized = &apperr.Error{Code: apperr.CodeUnauthorized, Message: "invalid or expired token"}
 
-func (s *Service) Authenticate(ctx context.Context, secret string) (Token, error) {
+func (s *Service) Authenticate(ctx context.Context, secret string) error {
 	if len(secret) != secretLength || !strings.HasPrefix(secret, secretPrefix) {
-		return Token{}, ErrUnauthorized
+		return ErrUnauthorized
 	}
 
-	token, err := scanToken(s.DB.Read.QueryRowContext(ctx, selectMetadata+` WHERE token_hash = ?`, hashSecret(secret)))
+	var id string
+	var expiresAt, lastUsedAt *int64
+	err := s.DB.Read.QueryRowContext(ctx, `SELECT id, expires_at, last_used_at FROM api_tokens WHERE token_hash = ?`, hashSecret(secret)).
+		Scan(&id, &expiresAt, &lastUsedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Token{}, ErrUnauthorized
+		return ErrUnauthorized
 	}
 
 	if err != nil {
-		return Token{}, fmt.Errorf("look up API token: %w", err)
+		return fmt.Errorf("look up API token: %w", err)
 	}
 
 	now := s.Clock.Now().UnixMilli()
-	if isExpired(token.ExpiresAt, now) {
-		return Token{}, ErrUnauthorized
+	if isExpired(expiresAt, now) {
+		return ErrUnauthorized
 	}
 
 	cutoff := now - lastUsedInterval.Milliseconds()
-	if token.LastUsedAt != nil && *token.LastUsedAt > cutoff {
-		return token, nil
+	if lastUsedAt != nil && *lastUsedAt > cutoff {
+		return nil
 	}
 
-	token.LastUsedAt, err = s.updateLastUsed(ctx, token.ID, now, cutoff)
-	if err != nil {
-		return Token{}, err
-	}
-
-	return token, nil
+	return s.updateLastUsed(ctx, id, now, cutoff)
 }
 
-func (s *Service) updateLastUsed(ctx context.Context, id string, now, cutoff int64) (*int64, error) {
+func (s *Service) updateLastUsed(ctx context.Context, id string, now, cutoff int64) error {
 	result, err := s.DB.Write.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ?
 		WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)`, now, id, cutoff)
 	if err != nil {
-		return nil, fmt.Errorf("update API token last use: %w", err)
+		return fmt.Errorf("update API token last use: %w", err)
 	}
 
 	count, err := result.RowsAffected()
 	if err != nil {
-		return nil, fmt.Errorf("update API token last use: %w", err)
+		return fmt.Errorf("update API token last use: %w", err)
 	}
 
 	if count != 0 {
-		return &now, nil
+		return nil
 	}
 
 	// A concurrent authentication or deletion can leave the guarded update with no match.
-	var lastUsedAt *int64
-	err = s.DB.Read.QueryRowContext(ctx, `SELECT last_used_at FROM api_tokens WHERE id = ?`, id).Scan(&lastUsedAt)
+	err = s.DB.Read.QueryRowContext(ctx, `SELECT id FROM api_tokens WHERE id = ?`, id).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrUnauthorized
+		return ErrUnauthorized
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("read API token last use: %w", err)
+		return fmt.Errorf("read API token last use: %w", err)
 	}
 
-	return lastUsedAt, nil
+	return nil
 }
 
 func generateSecret(source io.Reader) (string, error) {

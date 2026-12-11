@@ -183,14 +183,14 @@ func TestProcessKillsStuckWorker(t *testing.T) {
 }
 
 func TestProcessWatchdogExit(t *testing.T) {
-	spawner := worker.ExecSpawner{Args: []string{"worker-hog"}}
+	spawner := worker.ExecSpawner{Subcommand: "worker-hog"}
 	assertProcessMemoryError(t, spawner, `while true do end`, worker.ExitMemory)
 }
 
 func TestProcessWorkerCrash(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), processTimeout)
 	defer cancel()
-	client := worker.Client{Spawner: worker.ExecSpawner{Args: []string{"worker-crash"}}}
+	client := worker.Client{Spawner: worker.ExecSpawner{Subcommand: "worker-crash"}}
 	res := awaitProcessRun(ctx, t, startProcessRun(ctx, &client, &pipeHost{}, pipeScript(`return {}`)))
 	var engineErr *worker.EngineError
 	if !errors.As(res.Err, &engineErr) {

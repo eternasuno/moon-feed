@@ -64,7 +64,7 @@ func (s *server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, maskSettings(v))
 }
 
-func handleScriptDocs(w http.ResponseWriter, _ *http.Request) {
+func (*server) handleScriptDocs(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	_, _ = w.Write(scriptdocs.Markdown())
 }

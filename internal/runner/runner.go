@@ -67,8 +67,9 @@ type Runner struct {
 
 // Run executes a claim whose gate slot is held by the caller. Only database errors are fatal.
 func (r *Runner) Run(ctx context.Context, claim Claim) error {
+	cfg := r.Settings.Get()
 	host := scriptHost{runner: r, claim: claim, touched: make(map[string]struct{}), logs: []string{}}
-	result := r.execute(ctx, &host, false)
+	result := r.execute(ctx, &host, cfg, false)
 	if host.dbErr != nil {
 		return host.dbErr
 	}
@@ -85,8 +86,7 @@ func (r *Runner) Run(ctx context.Context, claim Claim) error {
 	return err
 }
 
-func (r *Runner) execute(ctx context.Context, host *scriptHost, wantFeed bool) (result worker.Result) {
-	cfg := r.Settings.Get()
+func (r *Runner) execute(ctx context.Context, host *scriptHost, cfg settings.Settings, wantFeed bool) (result worker.Result) {
 	host.secrets = cfg
 	limit := host.claim.Limits.Timeout
 	deadline := r.Clock.Now().Add(limit)

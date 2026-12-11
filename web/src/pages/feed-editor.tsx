@@ -4,6 +4,7 @@ import { create, update } from '../api/feeds';
 import type { Feed, FeedInput } from '../api/types';
 import { ModalDialog } from '../components/confirm-dialog';
 import { ErrorAlert } from '../components/feedback';
+import { FormActions } from '../components/form-actions';
 import {
   fieldError,
   formError,
@@ -11,7 +12,6 @@ import {
   TextField,
 } from '../components/form-fields';
 import { InheritableNumberField } from '../components/inheritable-number-field';
-import { SaveButtonContent } from '../components/save-button-content';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
@@ -95,7 +95,12 @@ export const FeedEditor = (props: EditorProps) => {
         <Show when={formError(save.error(), form)}>
           {(error) => <ErrorAlert error={error()} />}
         </Show>
-        <EditorActions pending={save.pending()} onClose={props.onClose} />
+        <FormActions
+          idleLabel={t('feeds.save')}
+          pendingLabel={t('feeds.saving')}
+          pending={save.pending()}
+          onCancel={props.onClose}
+        />
       </form>
     </ModalDialog>
   );
@@ -139,30 +144,5 @@ const FeedFields = (props: {
         error={fieldError(props.error, 'max_items')}
       />
     </fieldset>
-  );
-};
-
-const EditorActions = (props: { pending: boolean; onClose: () => void }) => {
-  const { t } = useI18n();
-
-  return (
-    <div class="modal-action mt-2 flex-wrap">
-      <button
-        type="button"
-        class="btn btn-ghost"
-        disabled={props.pending}
-        onClick={props.onClose}
-      >
-        {t('confirm.cancel')}
-      </button>
-      <button type="submit" class="btn btn-primary" disabled={props.pending}>
-        <SaveButtonContent
-          idleLabel={t('feeds.save')}
-          pendingLabel={t('feeds.saving')}
-          pending={props.pending}
-          pendingClass="justify-center"
-        />
-      </button>
-    </div>
   );
 };

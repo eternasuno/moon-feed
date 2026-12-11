@@ -157,9 +157,7 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 	oldCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 1 and f[2].id == %q); `, rssURL, removed.ID)
 	id := f.createScript(t, "P", oldCode+emptyChannel, feed.ID, removed.ID)
 	blocked := f.transport.block(rssURL, twoItems)
-	f.startScheduler(t)
-	<-blocked.entered
-	<-f.clock.ready
+	f.startSchedulerWithBlockedFetch(t, blocked)
 
 	f.request(t, http.MethodPatch, feedsPath+"/"+feed.ID, catalog.FeedPatch{URL: new(alternateURL), MaxItems: catalog.Some(2)}, http.StatusOK)
 	newCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 2 and f[2].id == %q); `, alternateURL, added.ID)
@@ -187,9 +185,7 @@ func TestReturnValueAndOutput_ScriptDeletedDuringARun(t *testing.T) {
 	code := `ctx.feeds(); ctx.cache("after-delete", function() return "value" end); ` + emptyChannel
 	id := f.createScript(t, "P", code, feed.ID)
 	blocked := f.transport.block(rssURL, oneRSS)
-	f.startScheduler(t)
-	<-blocked.entered
-	<-f.clock.ready
+	f.startSchedulerWithBlockedFetch(t, blocked)
 	f.request(t, http.MethodDelete, scriptsPath+"/"+id, nil, http.StatusNoContent)
 	f.output(t, id, http.StatusNotFound)
 	close(blocked.release)

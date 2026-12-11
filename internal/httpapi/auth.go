@@ -35,9 +35,6 @@ func newLoginLimiter(c clock.Clock) *loginLimiter {
 }
 
 func (l *loginLimiter) check(password, configured string) error {
-	provided := sha256.Sum256([]byte(password))
-	expected := sha256.Sum256([]byte(configured))
-
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -51,13 +48,20 @@ func (l *loginLimiter) check(password, configured string) error {
 		return &apperr.Error{Code: apperr.CodeRateLimited, Message: "too many login attempts"}
 	}
 
-	if subtle.ConstantTimeCompare(provided[:], expected[:]) == 1 {
+	if constantTimeCredentialCompare(password, configured) == 1 {
 		return nil
 	}
 
 	l.credit -= loginRefill
 
 	return &apperr.Error{Code: apperr.CodeUnauthorized, Message: "invalid password"}
+}
+
+func constantTimeCredentialCompare(provided, configured string) int {
+	providedHash := sha256.Sum256([]byte(provided))
+	configuredHash := sha256.Sum256([]byte(configured))
+
+	return subtle.ConstantTimeCompare(providedHash[:], configuredHash[:])
 }
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {

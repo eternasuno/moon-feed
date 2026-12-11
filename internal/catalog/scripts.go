@@ -109,6 +109,10 @@ func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch
 		}
 	}
 
+	if patch.Name != nil {
+		patch.Name = new(strings.TrimSpace(*patch.Name))
+	}
+
 	if err := validateScriptPatch(patch); err != nil {
 		return ScriptDetail{}, err
 	}
@@ -163,10 +167,6 @@ func (s *Service) updateScript(ctx context.Context, tx *sql.Tx, id string, patch
 }
 
 func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch, now int64) error {
-	if patch.Name != nil {
-		patch.Name = new(strings.TrimSpace(*patch.Name))
-	}
-
 	_, err := tx.ExecContext(ctx, `UPDATE scripts SET
 		name = coalesce(?, name), code = coalesce(?, code), status = coalesce(?, status),
 		interval_min = CASE WHEN ? THEN ? ELSE interval_min END,
@@ -293,7 +293,7 @@ func validateScriptLimit(field string, value Optional[int], minValue, maxValue i
 }
 
 func validateScriptPatch(patch ScriptPatch) error {
-	if patch.Name != nil && strings.TrimSpace(*patch.Name) == "" {
+	if patch.Name != nil && *patch.Name == "" {
 		return apperr.Validation("name", "is required")
 	}
 

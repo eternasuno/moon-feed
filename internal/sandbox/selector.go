@@ -47,10 +47,10 @@ func (run *execution) luaSelect(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) 
 	return c.PushingNext1(t.Runtime, lua.TableValue(values)), nil
 }
 
-func selectOptions(c *lua.GoCont) (prop *string, fragment bool, err error) {
-	args := c.Args()
-	if len(args) >= 3 && !args[2].IsNil() {
-		name, ok := args[2].TryString()
+func selectOptions(c *lua.GoCont) (*string, bool, error) {
+	var prop *string
+	if arg := c.Arg(2); !arg.IsNil() {
+		name, ok := arg.TryString()
 		if !ok {
 			return nil, false, errors.New("ctx.html.select requires prop to be a string or nil")
 		}
@@ -58,9 +58,7 @@ func selectOptions(c *lua.GoCont) (prop *string, fragment bool, err error) {
 		prop = &name
 	}
 
-	if len(args) == 4 {
-		fragment, err = selectFragmentOption(args[3])
-	}
+	fragment, err := selectFragmentOption(c.Arg(3))
 
 	return prop, fragment, err
 }

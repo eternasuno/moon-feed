@@ -163,7 +163,6 @@ type done struct {
 	XMLBytes       uint64
 	ItemCount      int
 	BuiltUnixMilli int64
-	HasFeed        bool
 	Feed           rss.Channel
 	Failed         bool
 	Output         bool

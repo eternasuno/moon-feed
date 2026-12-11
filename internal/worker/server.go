@@ -70,7 +70,7 @@ func renderResult(res sandbox.Result, clock clock.Clock, start Start) (done, []b
 		return done{Failed: true, Output: true, Err: err.Error()}, nil
 	}
 
-	result := done{ItemCount: len(feed.Items), BuiltUnixMilli: built.UnixMilli(), HasFeed: start.WantFeed}
+	result := done{ItemCount: len(feed.Items), BuiltUnixMilli: built.UnixMilli()}
 	if start.WantFeed {
 		result.Feed = feed
 	}

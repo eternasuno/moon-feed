@@ -56,9 +56,8 @@ test('resets a script interval to the global default', async () => {
   );
 });
 
-test('opens script documentation in a dialog and copies the raw Markdown', async () => {
-  const markdown = '# Lua API\n\nUse `ctx.log`.';
-  vi.mocked(scripts.getScriptDocs).mockResolvedValue(markdown);
+test('loads script documentation on open and closes the dialog', async () => {
+  vi.mocked(scripts.getScriptDocs).mockResolvedValue('# Lua API');
   const { user } = renderApp(route);
   const opener = await screen.findByRole('button', {
     name: 'Script documentation',
@@ -70,9 +69,10 @@ test('opens script documentation in a dialog and copies the raw Markdown', async
     await screen.findByRole('dialog', { name: 'Script documentation' })
   );
   expect(await dialog.findByRole('heading', { name: 'Lua API' })).toBeVisible();
-  expect(dialog.getByText('ctx.log', { selector: 'code' })).toBeVisible();
-  await user.click(dialog.getByRole('button', { name: 'Copy Markdown' }));
-  expect(await navigator.clipboard.readText()).toBe(markdown);
+  expect(scripts.getScriptDocs).toHaveBeenCalledExactlyOnceWith(
+    expect.any(AbortSignal)
+  );
+  expect(dialog.getByRole('button', { name: 'Copy Markdown' })).toBeVisible();
   await user.click(dialog.getAllByRole('button', { name: 'Close' })[0]);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

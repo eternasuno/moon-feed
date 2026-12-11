@@ -129,7 +129,7 @@ func (s *server) apiRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/trial", s.requireSession(s.checkCSRF(http.HandlerFunc(s.handleTrial))))
 	api("GET /api/settings", s.handleGetSettings)
 	api("PUT /api/settings", s.handleSaveSettings)
-	api("GET /api/script-docs", handleScriptDocs)
+	api("GET /api/script-docs", s.handleScriptDocs)
 	api("GET /api/tokens", s.handleListTokens)
 	api("POST /api/tokens", s.handleCreateToken)
 	api("DELETE /api/tokens/{id}", s.handleDeleteToken)

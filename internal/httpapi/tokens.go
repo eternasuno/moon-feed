@@ -12,7 +12,7 @@ type tokens interface {
 	Create(context.Context, apitoken.CreateInput) (apitoken.Created, error)
 	List(context.Context) ([]apitoken.Token, error)
 	Delete(context.Context, string) error
-	Authenticate(context.Context, string) (apitoken.Token, error)
+	Authenticate(context.Context, string) error
 }
 
 func (s *server) handleListTokens(w http.ResponseWriter, r *http.Request) {

@@ -27,7 +27,7 @@ var externalRoutes = []externalRoute{
 	{http.MethodPatch, "/scripts/{id}", (*server).handleUpdateScript},
 	{http.MethodPost, "/trial", (*server).handleTrial},
 	{http.MethodGet, "/feeds", (*server).handleListFeeds},
-	{http.MethodGet, "/script-docs", (*server).handleExternalScriptDocs},
+	{http.MethodGet, "/script-docs", (*server).handleScriptDocs},
 }
 
 func isExternalPath(p string) bool {
@@ -65,10 +65,6 @@ func (s *server) externalHandler() http.Handler {
 	}))
 }
 
-func (*server) handleExternalScriptDocs(w http.ResponseWriter, r *http.Request) {
-	handleScriptDocs(w, r)
-}
-
 func (s *server) requireJSONContentType(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := validateJSONContentType(r); err != nil {
@@ -91,7 +87,7 @@ func (s *server) requireToken(h http.Handler) http.Handler {
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-		_, err := s.Tokens.Authenticate(ctx, token)
+		err := s.Tokens.Authenticate(ctx, token)
 		cancel()
 		if err != nil {
 			var appErr *apperr.Error

@@ -2,11 +2,9 @@ package scenario
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
 	"testing/synctest"
 )
@@ -28,16 +26,9 @@ type trialResult struct {
 // A trial can stay blocked at the upstream while test cleanup cancels its request.
 func (f *fixture) startTrial(t *testing.T, input trialInput) <-chan *httptest.ResponseRecorder {
 	t.Helper()
-	body, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/trial", strings.NewReader(string(body)))
-	req.Header.Set("Origin", origin)
-	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(f.session)
+	req := f.sessionRequest(t, http.MethodPost, "/api/trial", input)
+	ctx, cancel := context.WithCancel(req.Context())
+	req = req.WithContext(ctx)
 	result, done := make(chan *httptest.ResponseRecorder, 1), make(chan struct{})
 	go func() {
 		defer close(done)
@@ -124,9 +115,7 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 	id := f.createScript(t, "P", feedTitle, saved.ID)
 	scheduled := f.transport.block(rssURL, oneRSS)
 	preview := f.transport.block(atomURL, oneAtom)
-	f.startScheduler(t)
-	<-scheduled.entered
-	<-f.clock.ready
+	f.startSchedulerWithBlockedFetch(t, scheduled)
 	draftCode := `local f = ctx.feeds()[1]; return {title="Draft " .. f.title, link=f.link, description=f.description, items={}}`
 	result := f.startTrial(t, trialInput{ScriptID: id, Code: draftCode, FeedIDs: []string{draft.ID}})
 	select {
@@ -170,9 +159,7 @@ func scheduledRunWaitsForSlot(t *testing.T) {
 	scheduled := f.transport.block(rssURL, oneRSS)
 	trial := f.transport.block(atomURL, oneAtom)
 	queued := f.transport.block(queuedURL, oneRSS)
-	f.startScheduler(t)
-	<-scheduled.entered
-	<-f.clock.ready
+	f.startSchedulerWithBlockedFetch(t, scheduled)
 	result := f.startTrial(t, trialInput{Code: feedTitle, FeedIDs: []string{trialFeed.ID}})
 	<-trial.entered
 	queuedID := f.createScript(t, "Waiting", feedTitle, queuedFeed.ID)

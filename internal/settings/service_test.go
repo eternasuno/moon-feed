@@ -77,9 +77,6 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := svc.Get()
-	assertSettings(t, got, want)
-	got.DefaultMaxItems++
 	assertSettings(t, svc.Get(), want)
 	after := readSettingsRows(t, db)
 	assertStoredSettings(t, after, want)

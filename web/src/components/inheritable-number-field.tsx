@@ -5,7 +5,7 @@ import { FieldError } from './form-fields';
 type InheritableNumberFieldProps = {
   name: string;
   label: string;
-  description?: string;
+  description: string;
   unit: string;
   min: number;
   max: number;
@@ -52,7 +52,9 @@ export const InheritableNumberField = (props: InheritableNumberFieldProps) => {
   return (
     <div class="grid min-w-0 gap-2">
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <FieldLabel {...props} state={state} />
+        <label for={id} class="text-sm font-medium">
+          {props.label}
+        </label>
         <InheritSwitch {...props} state={state} />
       </div>
       <FieldInput {...props} state={state} />
@@ -63,12 +65,6 @@ export const InheritableNumberField = (props: InheritableNumberFieldProps) => {
 };
 
 type LayoutProps = InheritableNumberFieldProps & { state: FieldState };
-
-const FieldLabel = (props: LayoutProps) => (
-  <label for={props.state.id} class="text-sm font-medium">
-    {props.label}
-  </label>
-);
 
 const FieldDescription = (props: LayoutProps) => {
   const { t } = useI18n();
@@ -81,7 +77,7 @@ const FieldDescription = (props: LayoutProps) => {
 
   return (
     <p id={`${props.state.id}-desc`} class="text-sm text-base-content/70">
-      {props.description ? `${props.description} ${range()}` : range()}
+      {props.description} {range()}
     </p>
   );
 };

@@ -52,7 +52,12 @@ type rowScanner interface {
 func scanFeed(row rowScanner) (Feed, error) {
 	var feed Feed
 	var usedBy string
-	if err := row.Scan(&feed.ID, &feed.Name, &feed.URL, &feed.MaxItems, &feed.CreatedAt, &usedBy); err != nil {
+	err := row.Scan(&feed.ID, &feed.Name, &feed.URL, &feed.MaxItems, &feed.CreatedAt, &usedBy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Feed{}, apperr.ErrNotFound
+	}
+
+	if err != nil {
 		return Feed{}, err
 	}
 
@@ -89,10 +94,6 @@ func (s *Service) ListFeeds(ctx context.Context) ([]Feed, error) {
 
 func (s *Service) GetFeed(ctx context.Context, id string) (Feed, error) {
 	feed, err := scanFeed(s.DB.Read.QueryRowContext(ctx, selectFeed+` WHERE s.id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		err = apperr.ErrNotFound
-	}
-
 	if err != nil {
 		return Feed{}, fmt.Errorf("get feed: %w", err)
 	}
@@ -138,11 +139,11 @@ func (s *Service) UpdateFeed(ctx context.Context, id string, patch FeedPatch) (F
 
 	var feed Feed
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE feeds SET
+		_, err := tx.ExecContext(ctx, `UPDATE feeds SET
 			name = coalesce(?, name), url = coalesce(?, url),
 			max_items = CASE WHEN ? THEN ? ELSE max_items END, updated_at = ?
 			WHERE id = ?`, patch.Name, patch.URL, patch.MaxItems.Set, patch.MaxItems.Value, s.Clock.Now().UnixMilli(), id)
-		if err := requireRow(result, err); err != nil {
+		if err != nil {
 			return err
 		}
 

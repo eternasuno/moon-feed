@@ -43,7 +43,7 @@ func TestFetchMapsRSSAndAtom(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{{"RSS", rss}, {"Atom", atom}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFetcher(respond(http.StatusOK, tc.body))
-			got, err := f.Fetch(t.Context(), configuredFeed(10))
+			got, err := f.Fetch(t.Context(), configuredFeed())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +61,7 @@ func TestFetchEmptyAndMissingFields(t *testing.T) {
 <item><title></title><description></description><content:encoded></content:encoded><link></link><pubDate>invalid</pubDate></item>
 <item/></channel></rss>`
 	f := newFetcher(respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), configuredFeed(10))
+	got, err := f.Fetch(t.Context(), configuredFeed())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestFetchIgnoresRSSFieldFallbacks(t *testing.T) {
  <item><itunes:summary>Second</itunes:summary></item>
  <item><itunes:summary>Third</itunes:summary></item></channel></rss>`
 	f := newFetcher(respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), configuredFeed(10))
+	got, err := f.Fetch(t.Context(), configuredFeed())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestFetchUsesUpdatedAndAllowsMissingDates(t *testing.T) {
 <entry><title>Updated</title><updated>2024-01-02T03:04:05.123Z</updated></entry>
 <entry><title>Undated</title></entry></feed>`
 	f := newFetcher(respond(http.StatusOK, body))
-	got, err := f.Fetch(t.Context(), configuredFeed(10))
+	got, err := f.Fetch(t.Context(), configuredFeed())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestFetchUsesUpdatedAndAllowsMissingDates(t *testing.T) {
 func TestFetchAcceptsEmptyFeedAtSizeLimit(t *testing.T) {
 	body := emptyRSS + strings.Repeat(" ", settings.MaxBodyBytes-len(emptyRSS))
 	f := newFetcher(respond(http.StatusAccepted, body))
-	got, err := f.Fetch(t.Context(), configuredFeed(10))
+	got, err := f.Fetch(t.Context(), configuredFeed())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestFetchRejectsInvalidResponses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFetcher(respond(tc.status, tc.body))
-			_, err := f.Fetch(t.Context(), configuredFeed(10))
+			_, err := f.Fetch(t.Context(), configuredFeed())
 			if err == nil || !strings.HasPrefix(err.Error(), `feed "News source": `) || !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("error = %v, want feed name and %q", err, tc.reason)
 			}
@@ -181,7 +181,7 @@ func TestFetchPreservesEarlierDeadlineAndTransportError(t *testing.T) {
 
 		return nil, transportErr
 	})
-	feed := configuredFeed(10)
+	feed := configuredFeed()
 	feed.URL += "?token=private-token"
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
@@ -199,12 +199,12 @@ func TestFetchPreservesEarlierDeadlineAndTransportError(t *testing.T) {
 func TestFetchScopesItemIDsToFeed(t *testing.T) {
 	body := `<rss version="2.0"><channel><title>News</title><item><title>Same</title></item></channel></rss>`
 	f := newFetcher(respond(http.StatusOK, body))
-	first, err := f.Fetch(t.Context(), configuredFeed(10))
+	first, err := f.Fetch(t.Context(), configuredFeed())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	other := configuredFeed(10)
+	other := configuredFeed()
 	other.ID = "other-feed-id"
 	second, err := f.Fetch(t.Context(), other)
 	if err != nil {
@@ -220,8 +220,8 @@ func itemID(fields ...*string) string {
 	return fingerprint.Hash(append([]*string{new("feed-id")}, fields...)...)
 }
 
-func configuredFeed(maxItems int) model.Feed {
-	return model.Feed{ID: "feed-id", Name: "News source", URL: feedURL, MaxItems: maxItems}
+func configuredFeed() model.Feed {
+	return model.Feed{ID: "feed-id", Name: "News source", URL: feedURL, MaxItems: 10}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

@@ -11,21 +11,10 @@ import (
 )
 
 func TestMigrateAddsAuthRequiredToExistingScripts(t *testing.T) {
-	dsn := fmt.Sprintf("file:/moonfeed-upgrade-%d?vfs=memdb&%s", memoryID.Add(1), sqlitePragmas)
-	conn, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	conn := openMigrationDB(t)
 
 	upTo(t, conn, migrations.All()[:1])
-	_, err = conn.ExecContext(t.Context(), `INSERT INTO scripts (id, name, code, status, created_at, updated_at)
+	_, err := conn.ExecContext(t.Context(), `INSERT INTO scripts (id, name, code, status, created_at, updated_at)
 		VALUES ('script', 'Existing', 'return {}', 'active', 1, 1)`)
 	if err != nil {
 		t.Fatal(err)
@@ -48,22 +37,11 @@ func TestMigrateAddsAuthRequiredToExistingScripts(t *testing.T) {
 }
 
 func TestMigrateAddsAPITokensToExistingStore(t *testing.T) {
-	dsn := fmt.Sprintf("file:/moonfeed-upgrade-%d?vfs=memdb&%s", memoryID.Add(1), sqlitePragmas)
-	conn, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	conn := openMigrationDB(t)
 
 	ctx := t.Context()
 	upTo(t, conn, migrations.All()[:2])
-	_, err = conn.ExecContext(ctx, `INSERT INTO feeds (id, name, url, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+	_, err := conn.ExecContext(ctx, `INSERT INTO feeds (id, name, url, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
 		"feed", "Existing feed", "https://example.com/feed", 1, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +86,24 @@ func TestMigrateAddsAPITokensToExistingStore(t *testing.T) {
 	if count != 0 {
 		t.Errorf("api_tokens count = %d, want 0", count)
 	}
+}
+
+func openMigrationDB(t *testing.T) *sql.DB {
+	t.Helper()
+	dsn := fmt.Sprintf("file:/moonfeed-upgrade-%d?vfs=memdb&%s", memoryID.Add(1), sqlitePragmas)
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return conn
 }
 
 func upTo(t *testing.T, conn *sql.DB, all []*goose.Migration) {

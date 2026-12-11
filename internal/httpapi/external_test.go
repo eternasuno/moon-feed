@@ -154,22 +154,22 @@ func TestExternalBearerHeader(t *testing.T) {
 
 type authenticatingTokens struct {
 	tokens
-	authenticate func(context.Context, string) (apitoken.Token, error)
+	authenticate func(context.Context, string) error
 }
 
-func (f authenticatingTokens) Authenticate(ctx context.Context, secret string) (apitoken.Token, error) {
+func (f authenticatingTokens) Authenticate(ctx context.Context, secret string) error {
 	return f.authenticate(ctx, secret)
 }
 
 func TestExternalAuthenticationDeadline(t *testing.T) {
 	var authContextError func() error
-	fake := authenticatingTokens{authenticate: func(ctx context.Context, _ string) (apitoken.Token, error) {
+	fake := authenticatingTokens{authenticate: func(ctx context.Context, _ string) error {
 		authContextError = ctx.Err
 		if _, ok := ctx.Deadline(); !ok {
 			t.Error("Authenticate received a context without a deadline")
 		}
 
-		return apitoken.Token{}, nil
+		return nil
 	}}
 	api := New(Deps{Tokens: fake})
 	req := bearerRequest(http.MethodGet, externalAPIPrefix+"/script-docs", "", "test-token")

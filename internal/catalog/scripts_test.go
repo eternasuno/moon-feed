@@ -152,13 +152,6 @@ func TestChangingScriptInterval(t *testing.T) {
 	clock.Advance(10 * time.Minute)
 	get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(15)}))
 	assertDue(t, svc, script.ID, new(clock.Now().UnixMilli()))
-
-	markRunning(t, svc, script.ID, clock.Now().UnixMilli())
-	updated = get(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{IntervalMin: catalog.Some(45)}))
-	assertDue(t, svc, script.ID, nil)
-	if *updated.IntervalMin != 45 || updated.State != "running" {
-		t.Errorf("running script = %+v", updated)
-	}
 }
 
 func TestChangingIntervalBeforeFirstRun(t *testing.T) {

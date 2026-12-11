@@ -4,13 +4,13 @@ import { create } from '../api/tokens';
 import type { ApiTokenInput } from '../api/types';
 import { ModalDialog } from '../components/confirm-dialog';
 import { CopyButton, ErrorAlert } from '../components/feedback';
+import { FormActions } from '../components/form-actions';
 import {
   FieldError,
   fieldError,
   formError,
   TextField,
 } from '../components/form-fields';
-import { SaveButtonContent } from '../components/save-button-content';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
@@ -115,9 +115,11 @@ const TokenForm = (props: {
       <Show when={formError(props.creation.error(), form)}>
         {(error) => <ErrorAlert error={error()} />}
       </Show>
-      <CreateActions
+      <FormActions
+        idleLabel={t('tokens.create')}
+        pendingLabel={t('tokens.creating')}
         pending={props.creation.pending()}
-        onClose={props.onClose}
+        onCancel={props.onClose}
       />
     </form>
   );
@@ -175,31 +177,6 @@ const ExpiryField = (props: { error: unknown }) => {
       </Show>
       <FieldError error={props.error} id={id} />
     </fieldset>
-  );
-};
-
-const CreateActions = (props: { pending: boolean; onClose: () => void }) => {
-  const { t } = useI18n();
-
-  return (
-    <div class="modal-action mt-2 flex-wrap">
-      <button
-        type="button"
-        class="btn btn-ghost"
-        disabled={props.pending}
-        onClick={props.onClose}
-      >
-        {t('confirm.cancel')}
-      </button>
-      <button type="submit" class="btn btn-primary" disabled={props.pending}>
-        <SaveButtonContent
-          idleLabel={t('tokens.create')}
-          pendingLabel={t('tokens.creating')}
-          pending={props.pending}
-          pendingClass="justify-center"
-        />
-      </button>
-    </div>
   );
 };
 

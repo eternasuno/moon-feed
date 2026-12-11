@@ -1,64 +1,27 @@
-import {
-  createMemo,
-  createSignal,
-  For,
-  onFlush,
-  onSettled,
-  Show,
-} from 'solid-js';
+import { For, Show } from 'solid-js';
 import { getApiDocs, list, remove } from '../api/tokens';
 import type { ApiToken } from '../api/types';
+import {
+  CreateButton,
+  useCatalog,
+  useConfirmedDelete,
+} from '../components/catalog';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { DocsButton } from '../components/docs-dialog';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
-import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
 import { ClockProvider, RelativeTime, useNow } from '../components/time';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
-import { usePageSignal, withAbort } from '../resources';
 import { TokenCreate } from './token-create';
 
 type TokenAction = { kind: 'create' } | { kind: 'delete'; token: ApiToken };
 
 type OpenAction = (action: TokenAction, trigger: HTMLButtonElement) => void;
 
-const useTokenCatalog = () => {
-  const [active, setActive] = createSignal<TokenAction | null>(null, {
-    name: 'token dialog',
-  });
-  const [revision, setRevision] = createSignal(0, { name: 'token revision' });
-  const tokens = createMemo(
-    () => {
-      revision();
-
-      return withAbort(list);
-    },
-    { name: 'token list' }
-  );
-  let createButton: HTMLButtonElement | undefined;
-  const open: OpenAction = (action, trigger) => {
-    trigger.focus();
-    setActive(action);
-  };
-  const close = () => setActive(null);
-  const reload = () => {
-    onFlush(close);
-    setRevision((value) => value + 1);
-    onSettled(() => {
-      if (document.activeElement === document.body) createButton?.focus();
-    });
-  };
-  const setCreateButton = (element: HTMLButtonElement) => {
-    createButton = element;
-  };
-
-  return { active, tokens, open, close, reload, setCreateButton };
-};
-
 export const TokensPage = () => {
   const { t } = useI18n();
-  const catalog = useTokenCatalog();
+  const catalog = useCatalog<TokenAction, ApiToken>(list);
 
   return (
     <section class="grid min-w-0 gap-6">
@@ -72,12 +35,16 @@ export const TokensPage = () => {
               copyLabel={t('tokens.copyDocs')}
               load={getApiDocs}
             />
-            <CreateButton ref={catalog.setCreateButton} onOpen={catalog.open} />
+            <CreateButton
+              label={t('tokens.create')}
+              ref={catalog.setCreateButton}
+              onOpen={(opener) => catalog.open({ kind: 'create' }, opener)}
+            />
           </>
         }
       />
       <AsyncBoundary>
-        <TokenList tokens={catalog.tokens()} onOpen={catalog.open} />
+        <TokenList tokens={catalog.items()} onOpen={catalog.open} />
       </AsyncBoundary>
       <Show when={catalog.active()} keyed>
         {(action) => (
@@ -92,26 +59,6 @@ export const TokensPage = () => {
   );
 };
 
-const CreateButton = (props: {
-  ref?: (element: HTMLButtonElement) => void;
-  onOpen: OpenAction;
-}) => {
-  const { t } = useI18n();
-
-  return (
-    <button
-      ref={props.ref}
-      type="button"
-      class="btn btn-primary"
-      aria-haspopup="dialog"
-      onClick={(event) => props.onOpen({ kind: 'create' }, event.currentTarget)}
-    >
-      <Icon name="plus" />
-      {t('tokens.create')}
-    </button>
-  );
-};
-
 const TokenList = (props: { tokens: Array<ApiToken>; onOpen: OpenAction }) => {
   const { t } = useI18n();
 
@@ -121,7 +68,10 @@ const TokenList = (props: { tokens: Array<ApiToken>; onOpen: OpenAction }) => {
       fallback={
         <div class="grid justify-items-center rounded-box border border-base-300 pb-6">
           <EmptyState title={t('tokens.empty')} />
-          <CreateButton onOpen={props.onOpen} />
+          <CreateButton
+            label={t('tokens.create')}
+            onOpen={(opener) => props.onOpen({ kind: 'create' }, opener)}
+          />
         </div>
       }
     >
@@ -233,37 +183,16 @@ const TokenDialog = (props: DialogCallbacks & { action: TokenAction }) => (
   </Show>
 );
 
-const useDeleteToken = (props: { token: ApiToken; onChanged: () => void }) => {
-  const { t } = useI18n();
-  const { show } = useToast();
-  const signal = usePageSignal();
-  const [pending, setPending] = createSignal(false, { name: 'deleting token' });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'delete token error',
-  });
-  const confirm = async () => {
-    if (pending()) return;
-
-    setPending(true);
-    setError(null);
-    try {
-      await remove(props.token.id, signal);
-      signal.throwIfAborted();
-      show(() => t('tokens.deleted'));
-      props.onChanged();
-    } catch (failure) {
-      if (!signal.aborted) setError(failure);
-    } finally {
-      if (!signal.aborted) setPending(false);
-    }
-  };
-
-  return { pending, error, confirm };
-};
-
 const DeleteToken = (props: DialogCallbacks & { token: ApiToken }) => {
   const { t } = useI18n();
-  const deletion = useDeleteToken(props);
+  const { show } = useToast();
+  const deletion = useConfirmedDelete(
+    (signal) => remove(props.token.id, signal),
+    () => {
+      show(() => t('tokens.deleted'));
+      props.onChanged();
+    }
+  );
 
   return (
     <ConfirmDialog

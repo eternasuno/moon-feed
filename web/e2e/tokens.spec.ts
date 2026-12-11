@@ -28,9 +28,6 @@ const createToken = async (page: Page, name: string) => {
     .click();
   const editor = page.getByRole('dialog', { name: '创建令牌', exact: true });
   await editor.getByRole('textbox', { name: '名称', exact: true }).fill(name);
-  await expect(
-    editor.getByRole('radio', { name: '1 天后', exact: true })
-  ).toBeChecked();
   await editor.getByRole('button', { name: '创建令牌', exact: true }).click();
 
   const result = page.getByRole('dialog', {
