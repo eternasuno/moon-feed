@@ -19,14 +19,14 @@ This document lists what the admin frontend must do. For frontend layout, visual
 - **Times** are shown relative ("2 minutes ago", locale-aware, refreshing at least every 30 s) with the absolute date-time available; a missing time reads "Never".
 - **Copy to clipboard** reports success or failure.
 - **Unknown addresses** redirect to Home.
-- **Output URLs.** Display and copy the API’s `output_url`, built from the configured `RSS_URL` origin.
+- **Output URLs.** Display and copy the API’s `output_url`, built from the configured `APP_URL` origin.
 - **Accessibility.** Everything is operable by keyboard; every input, toggle and icon-only action has an accessible name; state such as "selected", "pressed", "current page", "invalid" and "busy" is exposed to assistive technology; dialogs trap focus, close with Esc unless an operation is in progress, and return focus.
 - **Narrow screens.** All pages and navigation remain usable on a 390 px wide screen.
 - Browser storage may be unavailable; the app keeps working without it.
 
 ## Navigation and account
 
-- Sections: Home, Feeds, Settings; the current section is indicated (Home is current for script pages).
+- Sections: Home, Feeds, Settings, Tokens; the current section is indicated (Home is current for script pages).
 - Change language and theme from any page, including sign-in.
 - Log out (`POST /api/logout`) → sign-in page; on failure stay and show the error.
 
@@ -65,6 +65,16 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 - **Secrets** are never displayed: the input starts empty and its description says "Not set." or "Set (••••3456); leave empty to keep it."; when a secret is set the user can choose to clear it. Payload: clear chosen → `""`; blank → `null` (unchanged); otherwise the typed value. Endpoint, base URL and model are trimmed.
 - Save: input blocked while saving; success → confirmation "Settings saved." and the form shows the values returned by the server (secret inputs empty again); failure → field or form error.
 
+## Tokens (`/tokens`)
+
+Data comes from `GET /api/tokens` in server order, newest first.
+
+- **List.** Show the name, masked hint (`••••` plus the last four characters), creation time, expiry (Never for null and an expired indicator when expired), and last-use time (Never used for null). Offer a create action in the empty state.
+- **Create.** Require a name. Offer 1 hour, 1 day (default), or no expiry. When no expiry is selected, warn that the token stays valid until deleted. Send `POST /api/tokens` with the name and `expires_at` as the selected future time in UTC milliseconds or `null`.
+- **Capture.** Show the plaintext only in the creation result, with a copy action and a warning that it cannot be shown again. Discard it on dismissal and keep it out of browser storage. Show the API base URL (`location.origin` + `/external/api/v1`) and a copyable curl example for `/scripts` using `$MOONFEED_TOKEN`.
+- **Delete.** Confirm with the token name and state that clients using it lose access immediately. On success refresh the list. Show failures in the active dialog.
+- **API documentation.** Open a modal which fetches `GET /api/api-docs` on demand, renders the Markdown and copies the raw Markdown on request. Use the same dialog as Script documentation with the matching title, loader and copy label.
+
 ## Script (`/scripts/new`, `/scripts/{id}`)
 
 Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feeds`) and global defaults (`GET /api/settings`). The four areas below — code, settings, trial, history — belong to one editing session: unsaved edits in any area survive moving between areas.
@@ -86,7 +96,7 @@ Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feed
 
 ## Testing
 
-- **Fast tests** (Vitest, `web/test`): cover the behavior above with the API request modules mocked — loading/error/retry, field and form errors, blocked input while pending, request payloads, navigation, drafts, line marking, filters, secrets, output protection toggle, warning and badges.
+- **Fast tests** (Vitest, `web/test`): cover the behavior above with the API request modules mocked — loading/error/retry, field and form errors, blocked input while pending, request payloads, navigation, drafts, line marking, filters, secrets, output protection toggle, warning and badges, token list and lifecycle, and both documentation modals.
 - **End-to-end** (Playwright, `web/e2e`, Chinese locale, the real binary with a temporary database and `e2e/fixtures/server.ts`; harness: `playwright.config.ts`, `e2e/env.ts`, `e2e/auth.setup.ts`):
   - sign in;
   - add a feed with a maximum-items override; an unreachable feed URL shows the error and nothing is saved; delete a feed used by scripts;
@@ -98,4 +108,6 @@ Data: the script (`GET /api/scripts/{id}`, existing only), feeds (`GET /api/feed
   - output before any success / a failing saved trial; copy the output URL;
   - configure RSS credentials and protect an unpublished script. Verify that valid Basic credentials reach the unpublished 404, that anonymous requests and requests with only an admin session cookie get 401, and that password rotation rejects the old password;
   - fetch and extract a page, and select links from a page, in a trial;
-  - configure the LLM and trial-run a script that calls it; Home shows today's tokens.
+  - configure the LLM and trial-run a script that calls it; Home shows today's tokens;
+  - open the API skill, create a token, use the external API without cookies, then delete the token and verify revocation;
+  - exercise the SPA, health check, RSS and API on one origin and check reserved paths.

@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/eternasuno/moon-feed/internal/apitoken"
 	"github.com/eternasuno/moon-feed/internal/cache"
 	"github.com/eternasuno/moon-feed/internal/catalog"
 	"github.com/eternasuno/moon-feed/internal/clock"
@@ -33,9 +34,10 @@ import (
 
 const (
 	origin        = "https://moonfeed.test"
-	rssOrigin     = "https://feeds.moonfeed.test"
+	indexHTML     = "<!doctype html><title>Moonfeed</title>"
 	scriptsPath   = "/api/scripts"
 	feedsPath     = "/api/feeds"
+	tokensPath    = "/api/tokens"
 	adminPassword = "scenario-admin-password"
 	pollInterval  = 5 * time.Minute
 )
@@ -66,7 +68,6 @@ type fixture struct {
 	prefs     *settings.Service
 	scheduler *scheduler.Scheduler
 	api       http.Handler
-	rss       http.Handler
 	session   *http.Cookie
 }
 
@@ -107,23 +108,24 @@ func newFixture(t *testing.T) *fixture {
 	}}}
 	runs := &runner.Runner{
 		DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Engine: engine,
-		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, RSSURL: rssOrigin,
+		Cache: caches, LLM: &llm.Client{HTTP: client, Settings: prefs}, LLMCalls: usage, Gate: gate, RSSURL: origin,
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}
+	tokens := &apitoken.Service{DB: db, Clock: c.Fake, NewID: newID, Rand: tokenEntropy()}
 
 	deps := httpapi.Deps{
 		Config: config.Config{
 			AppURL:        &url.URL{Scheme: "https", Host: "moonfeed.test"},
-			RSSURL:        &url.URL{Scheme: "https", Host: "feeds.moonfeed.test"},
 			Password:      adminPassword,
 			SessionSecret: []byte("fixture session secret"),
 		},
 		Clock: c.Fake, Feeds: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
-		Static: fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Moonfeed</title>")}},
+		Tokens: tokens,
+		Static: fstest.MapFS{"index.html": {Data: []byte(indexHTML)}},
 	}
 	f := &fixture{
 		db: db, clock: c, transport: transport, cache: caches, prefs: prefs, scheduler: schedule,
-		api: httpapi.NewAdmin(deps), rss: httpapi.NewRSS(deps),
+		api: httpapi.New(deps),
 	}
 	login := f.request(t, http.MethodPost, "/api/login", map[string]string{"password": adminPassword}, http.StatusNoContent)
 	cookies := (&http.Response{Header: login.Header()}).Cookies()
@@ -136,7 +138,48 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
+func tokenEntropy() *bytes.Reader {
+	const tokenBytes = 32
+	entropy := make([]byte, tokenBytes*apitoken.MaxTokens)
+	for i := range apitoken.MaxTokens {
+		entropy[tokenBytes*i] = byte(i)
+	}
+
+	return bytes.NewReader(entropy)
+}
+
+func (f *fixture) createToken(t *testing.T, name string, expiresAt *int64) apitoken.Created {
+	t.Helper()
+	input := apitoken.CreateInput{Name: name, ExpiresAt: expiresAt}
+	rec := f.request(t, http.MethodPost, tokensPath, input, http.StatusCreated)
+	created := decode[apitoken.Created](t, rec)
+	if created.ID == "" || created.Secret == "" {
+		t.Fatal("token creation did not return an ID and plaintext token")
+	}
+
+	return created
+}
+
 func (f *fixture) request(t *testing.T, method, path string, body any, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequest(t, method, path, body)
+	req.Header.Set("Origin", origin)
+	if f.session != nil {
+		req.AddCookie(f.session)
+	}
+
+	return serve(t, f.api, req, status)
+}
+
+func (f *fixture) bearerRequest(t *testing.T, method, path, token string, body any, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequest(t, method, path, body)
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	return serve(t, f.api, req, status)
+}
+
+func newRequest(t *testing.T, method, path string, body any) *http.Request {
 	t.Helper()
 	var encoded []byte
 	if body != nil {
@@ -148,13 +191,9 @@ func (f *fixture) request(t *testing.T, method, path string, body any, status in
 	}
 
 	req := httptest.NewRequestWithContext(t.Context(), method, origin+path, bytes.NewReader(encoded))
-	req.Header.Set("Origin", origin)
 	req.Header.Set("Content-Type", "application/json")
-	if f.session != nil {
-		req.AddCookie(f.session)
-	}
 
-	return serve(t, f.api, req, status)
+	return req
 }
 
 func serve(t *testing.T, handler http.Handler, req *http.Request, status int) *httptest.ResponseRecorder {
@@ -207,13 +246,13 @@ func (f *fixture) createFeed(t *testing.T, name, address string, maxItems *int) 
 func (f *fixture) output(t *testing.T, id string, status int) *httptest.ResponseRecorder {
 	t.Helper()
 
-	return serve(t, f.rss, outputRequest(t, id), status)
+	return serve(t, f.api, outputRequest(t, id), status)
 }
 
 func outputRequest(t *testing.T, id string) *http.Request {
 	t.Helper()
 
-	return httptest.NewRequestWithContext(t.Context(), http.MethodGet, rssOrigin+"/rss/"+id+".xml", nil)
+	return httptest.NewRequestWithContext(t.Context(), http.MethodGet, origin+"/rss/"+id+".xml", nil)
 }
 
 func parseRSS(t *testing.T, xml string) *gofeed.Feed {

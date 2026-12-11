@@ -94,7 +94,7 @@ return {title="Feed & Friends"..control, link="https://publication.test/", descr
 		t.Fatalf("RSS content type = %q", contentType)
 	}
 
-	wantOutputURL := rssOrigin + "/rss/" + id + ".xml"
+	wantOutputURL := origin + "/rss/" + id + ".xml"
 	detail := decode[struct {
 		OutputURL string `json:"output_url"`
 	}](t, f.request(t, http.MethodGet, scriptsPath+"/"+id, nil, http.StatusOK))

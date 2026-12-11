@@ -3,6 +3,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { getSession, getSettings } from '../src/api/client';
 import * as feeds from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
+import * as tokens from '../src/api/tokens';
 import { makeSettings, makeStats } from './fixtures';
 import { cleanupApp } from './render';
 
@@ -19,6 +20,8 @@ vi.mock(import('../src/api/scripts'));
 
 vi.mock(import('../src/api/feeds'));
 
+vi.mock(import('../src/api/tokens'));
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(scripts.getScriptDocs).mockResolvedValue('# Lua API');
@@ -26,6 +29,8 @@ beforeEach(() => {
   vi.mocked(scripts.stats).mockResolvedValue(makeStats());
   vi.mocked(scripts.listRuns).mockResolvedValue([]);
   vi.mocked(feeds.list).mockResolvedValue([]);
+  vi.mocked(tokens.list).mockResolvedValue([]);
+  vi.mocked(tokens.getApiDocs).mockResolvedValue('# External API');
   vi.mocked(getSession).mockResolvedValue({ authenticated: true });
   vi.mocked(getSettings).mockResolvedValue(makeSettings());
   localStorage.clear();

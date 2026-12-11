@@ -7,7 +7,7 @@ import {
   expect,
   type Page,
 } from '@playwright/test';
-import { fixtureURL, rssURL } from './env';
+import { appURL, fixtureURL } from './env';
 import { createScript } from './records';
 
 const username = 'reader';
@@ -59,8 +59,8 @@ const test = base.extend<{
 }>({
   reader: async ({ playwright }, use) => {
     const reader = await playwright.request.newContext({
-      baseURL: rssURL,
-      storageState: undefined,
+      baseURL: appURL,
+      storageState: { cookies: [], origins: [] },
       maxRedirects: 0,
     });
     try {
@@ -74,7 +74,7 @@ const test = base.extend<{
     await page.goto('/');
     await saveCredentials(page, initialPassword);
     const scriptID = await createProtectedScript(page, request);
-    await use(`${rssURL}/rss/${scriptID}.xml`);
+    await use(`${appURL}/rss/${scriptID}.xml`);
   },
 });
 

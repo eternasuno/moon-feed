@@ -1,4 +1,4 @@
-// Package httpapi serves the admin REST API and the SPA on one listener and the output RSS on another.
+// Package httpapi serves output feeds, the internal and external APIs, and the SPA.
 package httpapi
 
 import (
@@ -55,6 +55,7 @@ type Deps struct {
 	Config   config.Config
 	Feeds    feeds
 	Scripts  scripts
+	Tokens   tokens
 	Settings preferences
 	Trial    trialRunner
 	Outputs  outputReader
@@ -69,37 +70,42 @@ type server struct {
 	limiter *loginLimiter
 }
 
-// NewAdmin returns the handler for the admin API and the SPA.
-func NewAdmin(d Deps) http.Handler {
-	s := newServer(d)
-	s.limiter = newLoginLimiter(d.Clock)
-
-	return securityHeaders(s.adminRoutes())
-}
-
-// NewRSS returns the handler for the output feeds.
-func NewRSS(d Deps) http.Handler {
-	return securityHeaders(newServer(d).rssRoutes())
-}
-
-func newServer(d Deps) *server {
+// New returns the handler for the API, output feeds, and SPA.
+func New(d Deps) http.Handler {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
 
-	return &server{Deps: d}
+	s := &server{Deps: d, limiter: newLoginLimiter(d.Clock)}
+
+	main := s.routes()
+	external := s.externalHandler()
+
+	return securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isExternalPath(r.URL.Path) {
+			external.ServeHTTP(w, r)
+
+			return
+		}
+
+		main.ServeHTTP(w, r)
+	}))
 }
 
-func (s *server) rssRoutes() *http.ServeMux {
+func (s *server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	s.apiRoutes(mux)
 	mux.Handle("GET /rss/{file}", withTimeout(http.HandlerFunc(s.handleRSS)))
+	mux.Handle("/rss/", http.NotFoundHandler())
 	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(handleHealth)))
+	spa := http.NewServeMux()
+	spa.Handle("GET /", withTimeout(http.HandlerFunc(s.handleStatic)))
+	mux.Handle("/", spa)
 
 	return mux
 }
 
-func (s *server) adminRoutes() *http.ServeMux {
-	mux := http.NewServeMux()
+func (s *server) apiRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/login", withTimeout(s.checkCSRF(http.HandlerFunc(s.handleLogin))))
 
 	api := func(pattern string, h http.HandlerFunc) {
@@ -124,16 +130,12 @@ func (s *server) adminRoutes() *http.ServeMux {
 	api("GET /api/settings", s.handleGetSettings)
 	api("PUT /api/settings", s.handleSaveSettings)
 	api("GET /api/script-docs", handleScriptDocs)
+	api("GET /api/tokens", s.handleListTokens)
+	api("POST /api/tokens", s.handleCreateToken)
+	api("DELETE /api/tokens/{id}", s.handleDeleteToken)
+	api("GET /api/api-docs", handleAPIDocs)
 	api("/api", s.handleAPINotFound)
 	api("/api/", s.handleAPINotFound)
-
-	mux.Handle("/rss/", http.NotFoundHandler())
-	mux.Handle("GET /healthz", withTimeout(http.HandlerFunc(handleHealth)))
-	spa := http.NewServeMux()
-	spa.Handle("GET /", withTimeout(http.HandlerFunc(s.handleStatic)))
-	mux.Handle("/", spa)
-
-	return mux
 }
 
 func (s *server) feedWrite(h http.HandlerFunc) http.Handler {

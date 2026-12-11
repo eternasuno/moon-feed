@@ -19,6 +19,7 @@ On conflict, core.feature wins, then the specification, then the design. Read on
 - Return value validation, output rendering, saving scripts, trial runs, run history: the matching core.feature rules; specification sections 5 and 7; design sections 5, 7, 9 and 10.
 - Injected functions (`ctx.feeds`, `ctx.log`, `ctx.cache`, `ctx.hash`, `ctx.sleep`, `ctx.http.*`, `ctx.html.*`, `ctx.json.*`, `ctx.time.*`, `ctx.llm.*`), egress policy, execution limits: specification sections 6 and 9; design sections 7, 8 and 12.
 - Settings, secrets, HTTP API, frontend: specification section 8; design sections 13 and 14.
+- API tokens and the external API: design section 13. Update `internal/apidocs/apidocs.md` with any external route or wire change. The route coverage test checks that the skill lists every external route.
 - Tests: design section 15 (fast tests and the end-to-end layer).
 - Adding a feature: check specification section 10 first; update the specification and design together with the code. When the script API changes, also update the user- and LLM-facing script docs `internal/scriptdocs/scriptdocs.md`, keeping one section per `ctx` group.
 
@@ -30,7 +31,12 @@ On conflict, core.feature wins, then the specification, then the design. Read on
 - Expected conditions (missing rows, a script deleted during its run, values too large for SQLite) are handled with guarded SQL and row counts, never as database errors: a finish whose run ID no longer matches writes nothing and logs it; an oversized output fails the run (previous output kept); an oversized cache value is not stored. Unexpected database errors are never retried: HTTP requests return 500, background work exits the process. Keep corner cases simple as long as stored data stays correct.
 - Failed runs keep their cache writes; trial runs never write the cache, the output or the run history (dispatched LLM calls are still recorded).
 - Secrets (Browserless token, LLM API key, RSS auth password) are masked in the API and redacted from logs and errors; script runs never receive the RSS credentials.
-- Admin and RSS listeners stay separate: the admin listener returns 404 under `/rss/`, the RSS listener serves only `/rss/{id}.xml` and `/healthz`. Protected outputs accept only HTTP Basic, never an admin session. Output URLs and feed self links use `RSS_URL`; `APP_URL` is only for the admin origin.
+
+## Invariants to verify when changing HTTP routes or authorization
+
+- One listener serves all areas. `/rss/`, `/api/` and `/external/` are reserved and stay outside the SPA fallback.
+- Outputs are public or HTTP Basic only. `/api/` uses session and CSRF checks, with password and CSRF for login. `/external/` uses bearer token authorization only.
+- Output URLs and RSS self links use `APP_URL`.
 
 ## Verify
 

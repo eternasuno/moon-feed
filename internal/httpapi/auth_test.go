@@ -1,4 +1,4 @@
-package httpapi_test
+package httpapi
 
 import (
 	"encoding/json"
@@ -12,7 +12,6 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/config"
-	"github.com/eternasuno/moon-feed/internal/httpapi"
 )
 
 const (
@@ -26,11 +25,10 @@ const (
 
 func newAuthAPI(scheme string) (http.Handler, *clock.Fake) {
 	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
-	api := httpapi.NewAdmin(httpapi.Deps{
+	api := New(Deps{
 		Clock: fake,
 		Config: config.Config{
 			AppURL:        &url.URL{Scheme: scheme, Host: authHost},
-			RSSURL:        &url.URL{Scheme: "https", Host: rssHost},
 			Password:      authPassword,
 			SessionSecret: []byte("synthetic-session-secret-for-tests"),
 		},

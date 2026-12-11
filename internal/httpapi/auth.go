@@ -182,9 +182,8 @@ func (s *server) validateCSRF(r *http.Request) error {
 		return nil
 	}
 
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
-		return &apperr.Error{Code: apperr.CodeForbidden, Message: "application/json content type required"}
+	if err := validateJSONContentType(r); err != nil {
+		return err
 	}
 
 	origins := r.Header.Values("Origin")
@@ -199,12 +198,21 @@ func (s *server) validateCSRF(r *http.Request) error {
 	return nil
 }
 
+func validateJSONContentType(r *http.Request) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
+		return &apperr.Error{Code: apperr.CodeForbidden, Message: "application/json content type required"}
+	}
+
+	return nil
+}
+
 func securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "same-origin")
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || isExternalPath(r.URL.Path) {
 			header.Set("Cache-Control", "no-store")
 		}
 

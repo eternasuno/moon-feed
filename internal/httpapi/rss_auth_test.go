@@ -1,4 +1,4 @@
-package httpapi_test
+package httpapi
 
 import (
 	"net/http"
@@ -35,7 +35,7 @@ func TestProtectedRSS(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
 				t.Run(method, func(t *testing.T) {
-					req := authRequest(method, path, "", "", "", test.cookie)
+					req := authRequest(method, testOrigin+path, "", "", "", test.cookie)
 					if test.user != "" {
 						req.SetBasicAuth(test.user, test.password)
 					}
@@ -44,7 +44,7 @@ func TestProtectedRSS(t *testing.T) {
 						req.Header.Set("Authorization", test.header)
 					}
 
-					rec := serveAuth(t, f.rss, req, test.status)
+					rec := serveAuth(t, f.api, req, test.status)
 					if test.status == http.StatusUnauthorized {
 						assertRSSDenied(t, rec)
 					} else {
@@ -69,12 +69,12 @@ func TestProtectedRSSWithUnsetCredentials(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			setRSSCredentials(t, f, test.user, test.password)
-			basic := httptest.NewRequest(http.MethodGet, path, nil)
+			basic := httptest.NewRequest(http.MethodGet, testOrigin+path, nil)
 			basic.SetBasicAuth(test.user, test.password)
-			assertRSSDenied(t, serveAuth(t, f.rss, basic, http.StatusUnauthorized))
+			assertRSSDenied(t, serveAuth(t, f.api, basic, http.StatusUnauthorized))
 
-			session := authRequest(http.MethodGet, path, "", "", "", f.cookie)
-			assertRSSDenied(t, serveAuth(t, f.rss, session, http.StatusUnauthorized))
+			session := authRequest(http.MethodGet, testOrigin+path, "", "", "", f.cookie)
+			assertRSSDenied(t, serveAuth(t, f.api, session, http.StatusUnauthorized))
 		})
 	}
 }
@@ -88,14 +88,14 @@ func TestProtectedRSSConditional(t *testing.T) {
 
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		t.Run(method, func(t *testing.T) {
-			anonymous := httptest.NewRequest(method, path, nil)
+			anonymous := httptest.NewRequest(method, testOrigin+path, nil)
 			anonymous.Header.Set("If-None-Match", etag)
-			assertRSSDenied(t, serveAuth(t, f.rss, anonymous, http.StatusUnauthorized))
+			assertRSSDenied(t, serveAuth(t, f.api, anonymous, http.StatusUnauthorized))
 
-			authorized := httptest.NewRequest(method, path, nil)
+			authorized := httptest.NewRequest(method, testOrigin+path, nil)
 			authorized.Header.Set("If-None-Match", etag)
 			authorized.SetBasicAuth(rssUsername, rssPassword)
-			assertPrivateRSS(t, serveAuth(t, f.rss, authorized, http.StatusNotModified), etag, "")
+			assertPrivateRSS(t, serveAuth(t, f.api, authorized, http.StatusNotModified), etag, "")
 		})
 	}
 }
@@ -103,17 +103,17 @@ func TestProtectedRSSConditional(t *testing.T) {
 func TestProtectedRSSWithoutOutput(t *testing.T) {
 	f := newRouteFixture(t, nil)
 	path := "/rss/" + createProtectedRSS(t, f) + ".xml"
-	assertRSSDenied(t, serveAuth(t, f.rss, httptest.NewRequest(http.MethodGet, path, nil), http.StatusUnauthorized))
+	assertRSSDenied(t, serveAuth(t, f.api, httptest.NewRequest(http.MethodGet, testOrigin+path, nil), http.StatusUnauthorized))
 
 	setRSSCredentials(t, f, rssUsername, rssPassword)
-	authorized := httptest.NewRequest(http.MethodGet, path, nil)
+	authorized := httptest.NewRequest(http.MethodGet, testOrigin+path, nil)
 	authorized.SetBasicAuth(rssUsername, rssPassword)
-	notFound := serveAuth(t, f.rss, authorized, http.StatusNotFound)
+	notFound := serveAuth(t, f.api, authorized, http.StatusNotFound)
 	if got := notFound.Header().Get("Cache-Control"); got != "private, no-cache" {
 		t.Fatalf("authorized 404 Cache-Control = %q, want private, no-cache", got)
 	}
 
-	serveAuth(t, f.rss, httptest.NewRequest(http.MethodGet, "/rss/missing.xml", nil), http.StatusNotFound)
+	serveAuth(t, f.api, httptest.NewRequest(http.MethodGet, testOrigin+"/rss/missing.xml", nil), http.StatusNotFound)
 }
 
 func TestScriptAuthRequiredJSON(t *testing.T) {

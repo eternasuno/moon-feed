@@ -12,6 +12,7 @@ import * as feeds from './messages/feeds';
 import * as home from './messages/home';
 import * as script from './messages/script';
 import * as settings from './messages/settings';
+import * as tokens from './messages/tokens';
 
 const messages = {
   zh: {
@@ -20,6 +21,7 @@ const messages = {
     ...home.zh,
     ...script.zh,
     ...feeds.zh,
+    ...tokens.zh,
   },
   en: {
     ...common.en,
@@ -27,6 +29,7 @@ const messages = {
     ...home.en,
     ...script.en,
     ...feeds.en,
+    ...tokens.en,
   },
 };
 

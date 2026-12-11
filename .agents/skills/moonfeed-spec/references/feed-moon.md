@@ -48,8 +48,8 @@ golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long st
 - The **scheduler** schedules runs for active scripts. A run executes the saved code once in the Lua sandbox; the script fetches its selected feeds live through `ctx.feeds()`. The returned feed is validated, rendered and committed as the output.
 - Each scheduled or trial run starts `moonfeed worker` from the same binary (`os.Executable()`). The worker exits when the run ends. It starts with an empty environment (Windows passes only `SYSTEMROOT`) and reads no configuration or database.
 - The **worker** runs golua, fetches and parses feeds, and handles `ctx.http.fetch`, `ctx.http.unblock`, `ctx.html.extract`, `ctx.html.select`, `ctx.json`, `ctx.time.parse`, `ctx.hash`, `ctx.time.now` and `ctx.sleep`. The **service** handles SQLite cache access and LLM calls, checks the daily token quota and records each dispatched call. Log lines stream to the service during the run and survive worker termination once received.
-- The **RSS listener** serves stored script outputs. The admin listener serves the web UI and API.
-- The **web UI** manages feeds, scripts and settings, and runs drafts (trial runs) through the same executor.
+- One **HTTP listener** serves stored RSS outputs, the web UI, the internal API and the external API under separate paths.
+- The **web UI** manages feeds, scripts, settings and API tokens, and runs drafts (trial runs) through the same executor.
 
 ## 4. Processing flow
 
@@ -154,9 +154,9 @@ Functions are grouped by domain: run primitives (`feeds`, `log`, `cache`, `hash`
 
 ## 7. Output
 
-- The RSS listener serves each script’s RSS 2.0 output at a URL based on `RSS_URL` and its immutable id. Renaming, editing or enabling protection keeps the URL.
+- Each script’s RSS 2.0 output is served at `APP_URL/rss/{id}.xml`, where `id` is immutable. Renaming, editing or enabling protection keeps the URL.
 - The output is the rendered result of the latest successful run, replaced as a whole. Before any success, a public or authorized request returns 404. After script deletion the URL returns 404.
-- The worker validates and renders the returned channel with the feed self URL. Its clock supplies `lastBuildDate` after validation and the service stores the same time as `built_at`. Validation and rendering errors bypass secret redaction.
+- The worker validates and renders the returned channel with the feed self URL built from `APP_URL`. Its clock supplies `lastBuildDate` after validation and the service stores the same time as `built_at`. Validation and rendering errors bypass secret redaction.
 - The worker refuses to send rendered XML larger than 4 × the VM memory limit + 32 MiB. If the XML exceeds this cap or SQLite cannot store it because of its size, the run fails with `rendered RSS is too large to store`. The previous output stays and the scheduler continues.
 - Channel `title`, `link`, `description` come from the return value. Items keep the returned order.
 - `guid` is emitted with `isPermaLink="false"`; `pubDate` is RFC 822; `description` is sanitized HTML rendered as `<description>`. Text is escaped and characters forbidden in XML are removed from every field except `guid`.
@@ -188,8 +188,9 @@ The LLM client targets the OpenAI-compatible API without per-vendor adapters. Se
 - A worker crash or protocol failure fails the run with a message starting with `internal script engine error: worker failed`. The service logs the redacted stderr tail (up to 8 KiB, when attached to the error). Panics in injected functions fail the run and preserve earlier logs. The sandbox reports `internal script engine error` for child-side panics, including panics from feed fetch goroutines. Parent-side cache or LLM panics use the worker failure form.
 - The worker is trusted code. The process boundary isolates script resource use. Scheduled runs and trials share the execution gate (default two slots), with at most one worker per slot. Budget for the service process plus concurrency times the worker peak. A scheduled result costs the service about one copy of the rendered XML on receipt. Trials also decode the validated channel, with about 300 MiB of service memory growth for about 59 MiB of XML in calibration. `GOMEMLIMIT` configures the service’s soft limit.
 - Fixed limits include a 15-minute minimum interval, a 30-second default fetch timeout, a 60-second maximum per `ctx.sleep` call, 5 MiB per HTTP response body for feed fetches, `ctx.http.fetch` and `ctx.http.unblock`, and 8 MiB per LLM reply. Inputs over 5 MiB to `ctx.html.extract` or `ctx.html.select` return `nil, "html too large"`; inputs over 5 MiB to `ctx.json.decode` return `nil, "json too large"`. Wrong argument types and unknown options raise an error. LLM call records are retained for 30 days.
-- The admin UI and API use `APP_URL` and bind to `ADMIN_HOST:PORT` (defaults `127.0.0.1` and `8080`). The admin password comes from the environment and is required at startup.
-- Outputs use the required `RSS_URL` origin and a separate listener on all interfaces at `RSS_PORT` (default `8081`, distinct from `PORT`). Keep credentials out of URLs and use HTTPS because Basic sends credentials in clear text over HTTP.
+- The single listener binds all interfaces at `PORT` (default `8080`). `APP_URL` is the required public origin. The admin password comes from the environment and is required at startup. The internal API requires a session and CSRF checks, with password login as the session entry point.
+- API tokens are stored as hashes with a display hint. Plaintext is returned once on creation. A token expires at its optional deadline and deletion revokes it immediately. Bearer tokens are accepted only under `/external/` and grant no access to `/api/` or protected `/rss/` outputs. Keep credentials out of URLs and use HTTPS.
+- The external API under `/external/api/v1` exposes script list, read, create and patch, draft trials, feed list and script documentation. Settings and token management are session-only. See the route table in section 13 of the [detailed design](design.md).
 - Upstream feed fetches and `ctx.http.fetch` share one egress policy: HTTP(S) only, private and loopback targets rejected, every redirect re-validated, connections made to the validated address. The admin-configured LLM base URL and Browserless endpoint are not checked against private ranges; target URLs sent to Browserless are.
 - Data directory mode 0700, database files 0600. Credentials are hidden in logs, previews and errors.
 - Fail fast on unrecoverable errors. Expected conditions (missing records, a script deleted during its run, values too large for SQLite to store) are handled as normal results and never surface as database errors; an oversized RSS output fails the run and keeps the previous output, an oversized cache value is not stored. An unexpected database error in an HTTP request fails only that request (500). In background work (disk, I/O, corruption, or a bug) it is logged and the process exits; an operator fixes the cause and restarts, and startup recovery marks interrupted runs as failed.
@@ -206,3 +207,12 @@ These are deliberately absent; each row names the need that would justify it.
 | `ctx.re`, `ctx.text`, `ctx.url`, `ctx.time.format`, strftime-style time layouts, `markdown(html)` | Specific scripts need them |
 | Upstream author, categories, enclosures in the input | Scripts need them; enclosures would allow podcast output |
 | Script version history, "Generate script with LLM" | Comparing or rolling back scripts; editor assistance |
+| External script delete, run history, feed create, edit and delete, stats, token self-check | External clients need more management or inspection without the UI |
+| More expiry presets or a custom date in the UI | 1 hour, 1 day and no expiry are insufficient |
+| MCP at `/external/mcp` with Streamable HTTP and the same tokens | Clients without a shell need to manage Moonfeed |
+| OAuth 2.1 for MCP | A client only supports OAuth for remote MCP servers |
+| Permission scopes and per-resource tokens | Tokens are shared with less trusted systems |
+| Changing a token’s name or expiry | Rotating by create and delete becomes inconvenient |
+| External settings changes | An external system needs to configure LLM or Browserless safely without exposing stored keys |
+| CORS | A browser app on another origin calls the API |
+| In-process rate limiting for failed bearer attempts | No proxy or firewall can rate limit |
