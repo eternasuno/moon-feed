@@ -14,6 +14,7 @@ if (!E2E_MOONFEED_BIN || !E2E_DATA_DIR) {
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
+  reporter: env.CI ? [['dot'], ['html', { open: 'never' }]] : undefined,
   use: {
     baseURL: appURL,
     locale: 'zh-CN',

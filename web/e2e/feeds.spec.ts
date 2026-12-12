@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
-import { appURL, fixtureURL } from './env';
-import { createFeed } from './records';
+import { fixtureURL } from './env';
+import { createFeed, createScript } from './records';
 
 const openFeedEditor = async (page: Page, name: string, url: string) => {
   await page.goto('/');
@@ -57,16 +57,13 @@ test('Delete a feed selected by scripts', async ({ page, request }) => {
   const name = `待删除订阅源 ${randomUUID()}`;
   const feedID = await createFeed(request, name, 'rss.xml');
   const scripts = [`新闻整理 ${randomUUID()}`, `新闻日报 ${randomUUID()}`];
+
   for (const script of scripts) {
-    const response = await request.post('/api/scripts', {
-      headers: { Origin: appURL },
-      data: {
-        name: script,
-        code: 'return {}',
-        feed_ids: [feedID],
-      },
+    await createScript(request, {
+      name: script,
+      code: 'return {}',
+      feed_ids: [feedID],
     });
-    await expect(response).toBeOK();
   }
 
   await page.goto('/feeds');
