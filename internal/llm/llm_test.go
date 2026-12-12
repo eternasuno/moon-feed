@@ -149,6 +149,8 @@ func TestChatFailures(t *testing.T) {
 			"llm returned HTTP 429: rate limited", model.LLMUsage{Model: "default-model"}},
 		{"HTTP error with usage", nil, respond(http.StatusBadRequest, `{"usage":{"prompt_tokens":7,"completion_tokens":3}}`),
 			"llm returned HTTP 400", model.LLMUsage{Model: "default-model", InputTokens: new(int64(7)), OutputTokens: new(int64(3))}},
+		{"HTTP error with malformed usage", nil, respond(http.StatusBadRequest, `{"error":{"message":"bad request"},"usage":{"prompt_tokens":"bad","completion_tokens":3}}`),
+			"llm returned HTTP 400: bad request", model.LLMUsage{Model: "default-model"}},
 		{"HTTP error without body", nil, respond(http.StatusBadGateway, `<html>`),
 			"llm returned HTTP 502", model.LLMUsage{Model: "default-model"}},
 		{"invalid body", nil, respond(http.StatusOK, `nope`),

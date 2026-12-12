@@ -30,7 +30,7 @@ type Fetcher struct {
 
 // Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each item ID.
 func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, error) {
-	parsed, err := f.readFeed(ctx, feed.URL)
+	parsed, err := f.readFeed(ctx, feed.URL, feed.MaxItems)
 	if err != nil {
 		return model.FeedData{}, fmt.Errorf("feed %q: %w", feed.Name, err)
 	}
@@ -48,7 +48,7 @@ func (f *Fetcher) Fetch(ctx context.Context, feed model.Feed) (model.FeedData, e
 
 // Check verifies that the URL serves a supported feed and returns its channel title.
 func (f *Fetcher) Check(ctx context.Context, url string) (title string, err error) {
-	feed, err := f.readFeed(ctx, url)
+	feed, err := f.readFeed(ctx, url, 0)
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +56,7 @@ func (f *Fetcher) Check(ctx context.Context, url string) (title string, err erro
 	return feed.Title, nil
 }
 
-func (f *Fetcher) readFeed(ctx context.Context, url string) (*gofeed.Feed, error) {
+func (f *Fetcher) readFeed(ctx context.Context, url string, maxItems int) (*gofeed.Feed, error) {
 	ctx, cancel := context.WithTimeout(ctx, settings.FetchTimeout)
 	defer cancel()
 
@@ -66,7 +66,7 @@ func (f *Fetcher) readFeed(ctx context.Context, url string) (*gofeed.Feed, error
 	}
 
 	parser := gofeed.NewParser()
-	parser.RSSTranslator = rssTranslator{}
+	parser.RSSTranslator = rssTranslator{maxItems: maxItems}
 	feed, err := parser.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("parse feed: %w", err)
@@ -81,19 +81,22 @@ func (f *Fetcher) readFeed(ctx context.Context, url string) (*gofeed.Feed, error
 }
 
 // rssTranslator maps native fields so extensions cannot fill in missing values.
-type rssTranslator struct{}
+type rssTranslator struct {
+	maxItems int
+}
 
-func (rssTranslator) Translate(source any) (*gofeed.Feed, error) {
+func (t rssTranslator) Translate(source any) (*gofeed.Feed, error) {
 	feed, ok := source.(*rss.Feed)
 	if !ok {
 		return nil, fmt.Errorf("expected native RSS feed, got %T", source)
 	}
 
+	count := min(len(feed.Items), t.maxItems)
 	translated := &gofeed.Feed{
 		FeedType: "rss", Title: feed.Title, Link: feed.Link, Description: feed.Description,
-		Items: make([]*gofeed.Item, 0, len(feed.Items)),
+		Items: make([]*gofeed.Item, 0, count),
 	}
-	for _, item := range feed.Items {
+	for _, item := range feed.Items[:count] {
 		translated.Items = append(translated.Items, &gofeed.Item{
 			Title: item.Title, Link: item.Link, Description: item.Description, Content: item.Content,
 			PublishedParsed: item.PubDateParsed,

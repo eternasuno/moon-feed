@@ -1,11 +1,13 @@
 package webfetch_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/model"
@@ -64,37 +66,34 @@ func TestUnblock(t *testing.T) {
 }
 
 func TestUnblockAppliesTimeout(t *testing.T) {
-	cases := []struct {
-		name    string
-		timeout time.Duration
+	for _, tc := range []struct {
+		name                  string
+		timeout, parent, want time.Duration
 	}{
-		{"explicit", time.Second},
-		{"default", 0},
-	}
-	for _, tc := range cases {
+		{name: "default", want: settings.FetchTimeout},
+		{name: "explicit", timeout: 2 * time.Second, want: 2 * time.Second},
+		{name: "earlier parent", timeout: 2 * time.Second, parent: time.Second, want: time.Second},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var remaining time.Duration
-			browserless := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				deadline, ok := req.Context().Deadline()
-				if !ok {
-					t.Fatal("browserless request has no deadline")
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				if tc.parent > 0 {
+					var cancel func()
+					ctx, cancel = context.WithTimeout(ctx, tc.parent)
+					defer cancel()
 				}
-				remaining = time.Until(deadline)
 
-				return response(http.StatusOK, nil, `{"content":""}`), nil
+				browserless := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					checkRequestTimeout(t, req, tc.want)
+
+					return response(http.StatusOK, nil, `{"content":""}`), nil
+				})
+				c := newClient(nil, browserless, browserlessSettings)
+				req := model.UnblockRequest{URL: "https://203.0.114.1/", Timeout: tc.timeout}
+				if _, err := c.Unblock(ctx, req); err != nil {
+					t.Fatal(err)
+				}
 			})
-			c := newClient(nil, browserless, browserlessSettings)
-			if _, err := c.Unblock(t.Context(), model.UnblockRequest{URL: "https://203.0.114.1/", Timeout: tc.timeout}); err != nil {
-				t.Fatal(err)
-			}
-
-			want := tc.timeout
-			if want == 0 {
-				want = settings.FetchTimeout
-			}
-			if remaining <= want-time.Second/2 || remaining > want {
-				t.Errorf("remaining deadline = %v, want about %v", remaining, want)
-			}
 		})
 	}
 }

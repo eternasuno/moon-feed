@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/fingerprint"
@@ -150,50 +151,54 @@ func TestFetchRejectsInvalidResponses(t *testing.T) {
 }
 
 func TestCheckUsesSettingsAndReturnsChannelTitle(t *testing.T) {
-	calls := 0
-	f := newFetcher(func(req *http.Request) (*http.Response, error) {
-		calls++
-		if req.Method != http.MethodGet || req.URL.String() != feedURL || req.Header.Get("User-Agent") != "Upstream-test/1.0" {
-			t.Fatalf("unexpected request: %s %s, User-Agent %q", req.Method, req.URL, req.Header.Get("User-Agent"))
-		}
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		f := newFetcher(func(req *http.Request) (*http.Response, error) {
+			calls++
+			if req.Method != http.MethodGet || req.URL.String() != feedURL || req.Header.Get("User-Agent") != "Upstream-test/1.0" {
+				t.Fatalf("unexpected request: %s %s, User-Agent %q", req.Method, req.URL, req.Header.Get("User-Agent"))
+			}
 
-		deadline, ok := req.Context().Deadline()
-		if !ok || time.Until(deadline) > settings.FetchTimeout {
-			t.Fatalf("request deadline = %v, want within %s", deadline, settings.FetchTimeout)
-		}
+			deadline, ok := req.Context().Deadline()
+			if remaining := time.Until(deadline); !ok || remaining != settings.FetchTimeout {
+				t.Fatalf("remaining deadline = %v, want %s", remaining, settings.FetchTimeout)
+			}
 
-		return respond(http.StatusOK, emptyRSS)(req)
+			return respond(http.StatusOK, emptyRSS)(req)
+		})
+		title, err := f.Check(t.Context(), feedURL)
+		if err != nil || title != "News" || calls != 1 {
+			t.Fatalf("Check = %q, %v after %d requests, want News after one successful request", title, err, calls)
+		}
 	})
-	title, err := f.Check(t.Context(), feedURL)
-	if err != nil || title != "News" || calls != 1 {
-		t.Fatalf("Check = %q, %v after %d requests, want News after one successful request", title, err, calls)
-	}
 }
 
 func TestFetchPreservesEarlierDeadlineAndTransportError(t *testing.T) {
-	var wantDeadline time.Time
-	transportErr := errors.New("network unavailable")
-	f := newFetcher(func(req *http.Request) (*http.Response, error) {
-		gotDeadline, ok := req.Context().Deadline()
-		if !ok || !gotDeadline.Equal(wantDeadline) {
-			t.Fatalf("request deadline = %v, want %v", gotDeadline, wantDeadline)
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 500 * time.Millisecond
+		transportErr := errors.New("network unavailable")
+		f := newFetcher(func(req *http.Request) (*http.Response, error) {
+			deadline, ok := req.Context().Deadline()
+			if remaining := time.Until(deadline); !ok || remaining != timeout {
+				t.Fatalf("remaining deadline = %v, want %v", remaining, timeout)
+			}
+
+			return nil, transportErr
+		})
+		feed := configuredFeed()
+		feed.URL += "?token=private-token"
+		ctx, cancel := context.WithTimeout(t.Context(), timeout)
+		defer cancel()
+
+		_, err := f.Fetch(ctx, feed)
+		if !errors.Is(err, transportErr) || !strings.HasPrefix(err.Error(), `feed "News source": `) {
+			t.Fatalf("Fetch error = %v, want wrapped transport error with feed name", err)
 		}
 
-		return nil, transportErr
+		if strings.Contains(err.Error(), "private-token") {
+			t.Fatalf("Fetch error includes the URL token: %v", err)
+		}
 	})
-	feed := configuredFeed()
-	feed.URL += "?token=private-token"
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-	defer cancel()
-	wantDeadline, _ = ctx.Deadline()
-	_, err := f.Fetch(ctx, feed)
-	if !errors.Is(err, transportErr) || !strings.HasPrefix(err.Error(), `feed "News source": `) {
-		t.Fatalf("Fetch error = %v, want wrapped transport error with feed name", err)
-	}
-
-	if strings.Contains(err.Error(), "private-token") {
-		t.Fatalf("Fetch error includes the URL token: %v", err)
-	}
 }
 
 func TestFetchScopesItemIDsToFeed(t *testing.T) {
