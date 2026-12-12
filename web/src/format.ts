@@ -10,6 +10,24 @@ const relativeTimeFormats = new Map<string, Intl.RelativeTimeFormat>();
 
 const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
 
+const tokenFormats = new Map<string, Intl.NumberFormat>();
+
+export const formatTokens = (value: number, locale: string): string => {
+  let format = tokenFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+    tokenFormats.set(locale, format);
+  }
+
+  const k = Math.round(value / 100) / 10;
+  if (k < 1000) return `${format.format(k)}K`;
+
+  const m = Math.round(value / 100_000) / 10;
+  if (m < 1000) return `${format.format(m)}M`;
+
+  return `${format.format(value / 1_000_000_000)}B`;
+};
+
 export const formatRelative = (value: number, now: number, locale: string) => {
   let format = relativeTimeFormats.get(locale);
   if (!format) {

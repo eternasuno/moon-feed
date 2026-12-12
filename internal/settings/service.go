@@ -131,6 +131,10 @@ func (s *Service) Update(ctx context.Context, apply func(current Settings) Setti
 		return Settings{}, err
 	}
 
+	if err := v.validateLLMComplete(); err != nil {
+		return Settings{}, err
+	}
+
 	values, err := encodeSettings(v)
 	if err != nil {
 		return Settings{}, fmt.Errorf("encode settings: %w", err)

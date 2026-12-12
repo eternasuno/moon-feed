@@ -68,7 +68,19 @@ const useSettingsTabs = () => {
   return { selected, select, panelId, tabId, reveal };
 };
 
-const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
+const reportInvalidSetting = (form: HTMLFormElement, tabState: TabState) => {
+  const invalid = form.querySelector<HTMLInputElement>('input:invalid');
+  if (!invalid) return;
+
+  tabState.reveal(invalid);
+  invalid.reportValidity();
+};
+
+const useSettingsSave = (
+  tabState: TabState,
+  initial: () => Settings,
+  onSaved: () => void
+) => {
   const { t } = useI18n();
   const toast = useToast();
   const signal = usePageSignal();
@@ -109,15 +121,13 @@ const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
     const settings = readValidSettings(
       form,
       t('errors.validation'),
+      t('settings.llmRequired'),
+      Boolean((saved() ?? initial()).llm_api_key),
       event.submitter
     );
     if (settings) return void save(form, settings);
 
-    const invalid = form.querySelector<HTMLInputElement>('input:invalid');
-    if (!invalid) return;
-
-    tabState.reveal(invalid);
-    invalid.reportValidity();
+    reportInvalidSetting(form, tabState);
   };
 
   return { saved, pending, error, submit, clearError: () => setError(null) };
@@ -126,7 +136,11 @@ const useSettingsSave = (tabState: TabState, onSaved: () => void) => {
 const SettingsForm = (props: { initial: Settings }) => {
   const tabState = useSettingsTabs();
   const [dirty, setDirty] = createSignal(false, { name: 'settings changed' });
-  const save = useSettingsSave(tabState, () => setDirty(false));
+  const save = useSettingsSave(
+    tabState,
+    () => props.initial,
+    () => setDirty(false)
+  );
   let form: HTMLFormElement | undefined;
   const footer = (tab: Tab) => (
     <SaveFooter

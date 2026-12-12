@@ -71,7 +71,7 @@ func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, 
 		}
 	}()
 
-	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || cfg.LLMModel == "" {
+	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || strings.TrimSpace(cfg.LLMModel) == "" {
 		return "", usage, errors.New("llm not configured")
 	}
 

@@ -45,15 +45,42 @@ func newSettings(t *testing.T, edit func(*settings.Settings)) (*store.DB, *setti
 
 	cfg := svc.Get()
 	cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel = "https://llm.example/v1/", "key-1", "default-model"
-	if edit != nil {
-		edit(&cfg)
-	}
-
 	if err := svc.Save(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
 
+	if edit == nil {
+		return db, svc
+	}
+
+	// Persist edits directly so tests can model stored settings that saving would reject.
+	edit(&cfg)
+	persistSettings(t, db, cfg)
+	svc, err = settings.Load(t.Context(), db, ids.Sequence(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	return db, svc
+}
+
+func persistSettings(t *testing.T, db *store.DB, v settings.Settings) {
+	t.Helper()
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &values); err != nil {
+		t.Fatal(err)
+	}
+
+	for key, value := range values {
+		if _, err := db.Write.ExecContext(t.Context(), `UPDATE settings SET value = ? WHERE key = ?`, string(value), key); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 const okReply = `{"choices":[{"message":{"role":"assistant","content":"hello"}}],
@@ -145,6 +172,7 @@ func TestChatFailures(t *testing.T) {
 		{"no base URL", func(v *settings.Settings) { v.LLMBaseURL = "" }, nil, "llm not configured", model.LLMUsage{}},
 		{"no key", func(v *settings.Settings) { v.LLMAPIKey = "" }, nil, "llm not configured", model.LLMUsage{}},
 		{"no model", func(v *settings.Settings) { v.LLMModel = "" }, nil, "llm not configured", model.LLMUsage{}},
+		{"blank model", func(v *settings.Settings) { v.LLMModel = "  " }, nil, "llm not configured", model.LLMUsage{}},
 		{"HTTP error with message", nil, respond(http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`),
 			"llm returned HTTP 429: rate limited", model.LLMUsage{Model: "default-model"}},
 		{"HTTP error with usage", nil, respond(http.StatusBadRequest, `{"usage":{"prompt_tokens":7,"completion_tokens":3}}`),

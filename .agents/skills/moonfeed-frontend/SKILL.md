@@ -38,7 +38,7 @@ This document lists what the admin frontend must do. For frontend layout, visual
 
 Data: `GET /api/stats`, `GET /api/scripts`.
 
-- **Overview numbers**: total scripts, scripts whose last run succeeded, scripts whose last run failed, feeds, paused scripts, running now, and today's LLM tokens as "used / limit" (limit 0 → "unlimited"; numbers locale-formatted).
+- **Overview numbers**: total scripts, scripts whose last run succeeded, scripts whose last run failed, feeds, paused scripts, running now, and today's LLM tokens as "used / limit" (limit 0 → "unlimited"; token counts in K/M/B with K as the smallest unit and at most one decimal, e.g. 1.2K, 3.4M; other numbers locale-formatted).
 - **Failed filter**: the user can toggle a filter that shows only scripts whose last run failed; the toggle state is exposed; an empty filtered result says there are no failed scripts.
 - **Script list** (server order), per script: name (opens the script), run status (running while `state=running`; otherwise succeeded/failed from `last_run`; otherwise "never run"), paused status when `status=paused`, a lock badge when `auth_required` is true, last run time (`started_at` while running, else `last_run.started_at`), last success time, last error if any, an action to copy its output URL (`output_url`), and an action to duplicate it (opens `/scripts/new?from={id}`).
 - No scripts → an empty-state message. Action: create a new script (`/scripts/new`).
@@ -59,7 +59,7 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 - **Scheduling and defaults**: concurrent workers (1–8), default run interval (15–525600 min), default maximum items (1–500), default run timeout (30–3600 s), default memory limit (16–1024 MiB), default cache limit (1–1024 MiB).
 - **Fetching**: user agent (required).
 - **Browserless**: endpoint URL (optional, empty disables), token (secret).
-- **LLM**: base URL (optional, empty disables), API key (secret), default model, request timeout (5–600 s), daily token limit (≥ 0, 0 = unlimited).
+- **LLM**: base URL (optional, empty disables), API key (secret), default model, request timeout (5–600 s), daily token limit entered in K tokens (≥ 0, at most one decimal, 0 = unlimited). When the base URL is set, the default model and an API key (a saved one counts unless it is being deleted) are required.
 - **Output authentication**. RSS username (`rss_auth_username`, optional, no colon or ASCII control characters) and RSS password (`rss_auth_password`, secret, empty or at least 16 Unicode code points, no ASCII control characters). Protected outputs accept only HTTP Basic with both credentials.
 - Values are prefilled; numbers show their unit and enforce their ranges before submit.
 - **Secrets** are never displayed: the input starts empty and its description says "Not set." or "Set (••••3456); leave empty to keep it."; when a secret is set the user can choose to clear it. Payload: clear chosen → `""`; blank → `null` (unchanged); otherwise the typed value. Endpoint, base URL and model are trimmed.

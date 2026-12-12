@@ -6,6 +6,7 @@ import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
 import { OutputLock, ScriptStatus } from '../components/status-badge';
 import { RelativeTime } from '../components/time';
+import { formatTokens } from '../format';
 import { useI18n } from '../i18n';
 import { withAbort } from '../resources';
 
@@ -104,13 +105,13 @@ const Stat = (props: {
 };
 
 const Overview = (props: { counts: Stats }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const scripts = () => props.counts.scripts;
   const tokenUsage = () =>
     t('home.llmUsage', {
-      used: props.counts.llm.tokens_today,
+      used: formatTokens(props.counts.llm.tokens_today, locale()),
       limit: props.counts.llm.daily_limit
-        ? props.counts.llm.daily_limit
+        ? formatTokens(props.counts.llm.daily_limit, locale())
         : t('home.unlimited'),
     });
 

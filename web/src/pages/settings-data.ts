@@ -1,6 +1,6 @@
-import { ApiError, parseDailyTokenLimit } from '../api/client';
+import { ApiError } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
-import { readSecret } from '../components/secret-field';
+import { clearField, readSecret } from '../components/secret-field';
 
 const readSettings = (
   data: FormData,
@@ -42,19 +42,54 @@ const submittedData = (form: HTMLFormElement, submitter: unknown) => {
   return data;
 };
 
+const parseLimitInThousands = (input: string) => {
+  const value = input.trim();
+  if (!/^[0-9]+(\.[0-9])?$/.test(value)) return;
+
+  const [whole, fraction = '0'] = value.split('.');
+  const tokens = BigInt(whole) * 1000n + BigInt(fraction) * 100n;
+  if (tokens > 9_223_372_036_854_775_807n) return;
+
+  return tokens <= Number.MAX_SAFE_INTEGER ? Number(tokens) : tokens;
+};
+
+const validateLLM = (
+  form: HTMLFormElement,
+  data: FormData,
+  hasSavedKey: boolean,
+  message: string
+) => {
+  const model = form.elements.namedItem('llm_model');
+  const key = form.elements.namedItem('llm_api_key');
+  if (
+    !(model instanceof HTMLInputElement) ||
+    !(key instanceof HTMLInputElement)
+  ) {
+    return;
+  }
+
+  const required = String(data.get('llm_base_url')).trim() !== '';
+  const deleting = data.has(clearField('llm_api_key'));
+  const missingKey = deleting || (!key.value && !hasSavedKey);
+  model.setCustomValidity(required && !model.value.trim() ? message : '');
+  key.setCustomValidity(required && missingKey ? message : '');
+};
+
 export const readValidSettings = (
   form: HTMLFormElement,
   validationMessage: string,
+  requiredMessage: string,
+  hasSavedKey: boolean,
   submitter: unknown
 ) => {
   const limit = form.elements.namedItem('llm_daily_token_limit');
   if (!(limit instanceof HTMLInputElement)) return;
 
-  const value = parseDailyTokenLimit(limit.value);
+  const data = submittedData(form, submitter);
+  validateLLM(form, data, hasSavedKey, requiredMessage);
+  const value = parseLimitInThousands(limit.value);
   limit.setCustomValidity(value === undefined ? validationMessage : '');
   const valid = form.checkValidity();
 
-  return valid && value !== undefined
-    ? readSettings(submittedData(form, submitter), value)
-    : undefined;
+  return valid && value !== undefined ? readSettings(data, value) : undefined;
 };

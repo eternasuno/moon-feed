@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { formatTokens } from '../src/format';
 import { fixtureURL } from './env';
 import { openNewScript, runDraft } from './records';
 
@@ -42,7 +43,7 @@ test('Configure the LLM and trial-run a script that calls it', async ({
     throw new Error('Expected /api/stats to include daily LLM token usage');
   }
 
-  const expectedTotal = (stats.llm.tokens_today + 30).toLocaleString('zh-CN');
+  const expectedTotal = formatTokens(stats.llm.tokens_today + 3000, 'zh-CN');
   await runDraft(page, llmCode);
   await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(

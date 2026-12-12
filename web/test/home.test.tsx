@@ -131,8 +131,8 @@ test('links to a new script with an encoded duplicate source ID', async () => {
 });
 
 test.each([
-  [{ tokens_today: 1234, daily_limit: 5000 }, '1,234 / 5,000'],
-  [{ tokens_today: 0, daily_limit: 0 }, '0 / unlimited'],
+  [{ tokens_today: 1234, daily_limit: 5000 }, '1.2K / 5K'],
+  [{ tokens_today: 0, daily_limit: 0 }, '0K / unlimited'],
 ])('shows LLM token usage %o', async (llm, text) => {
   vi.mocked(stats).mockResolvedValue({ ...makeStats(), llm });
   renderApp('/');
