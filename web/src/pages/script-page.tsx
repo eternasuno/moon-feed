@@ -261,7 +261,7 @@ const CodeActions = (props: { workspace: Workspace }) => {
       </span>
       <button
         type="button"
-        class="btn btn-primary btn-sm"
+        class="btn btn-primary btn-soft btn-sm"
         disabled={
           props.workspace.blocked() ||
           pending() ||
@@ -270,7 +270,7 @@ const CodeActions = (props: { workspace: Workspace }) => {
         aria-busy={pending() ? 'true' : 'false'}
         onClick={props.workspace.actions.trial}
       >
-        <Icon name="code" />
+        <Icon name="play" />
         {t('script.trial')}
       </button>
     </div>

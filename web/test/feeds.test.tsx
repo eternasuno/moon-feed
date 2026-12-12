@@ -8,6 +8,9 @@ import { renderApp } from './render';
 
 const globalMaxItems = 37;
 
+const findEditDialog = async () =>
+  within(await screen.findByRole('dialog', { name: 'Edit feed' }));
+
 const useGlobal = (editor: ReturnType<typeof within>) =>
   editor.getByRole('switch', {
     name: 'Use global default for Maximum items',
@@ -116,7 +119,7 @@ test('edits a feed and keeps the draft on field validation errors', async () => 
   await user.click(
     await screen.findByRole('button', { name: 'Edit Example News' })
   );
-  const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
+  const editor = await findEditDialog();
   const name = editor.getByRole('textbox', { name: 'Name (optional)' });
   const url = editor.getByRole('textbox', { name: 'Feed URL' });
   const save = editor.getByRole('button', { name: /^Save feed/ });
@@ -185,7 +188,7 @@ test('edits an inherited feed and saves the global item limit', async () => {
   await user.click(
     await screen.findByRole('button', { name: 'Edit Example News' })
   );
-  const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
+  const editor = await findEditDialog();
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
 
   expect(maxItems).toBeVisible();
@@ -213,7 +216,7 @@ test('resets a saved maximum-items override to the global default', async () => 
   await user.click(
     await screen.findByRole('button', { name: 'Edit Example News' })
   );
-  const editor = within(await screen.findByRole('dialog', { name: 'Edit' }));
+  const editor = await findEditDialog();
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
   expect(maxItems).toHaveValue(12);
   expect(useGlobal(editor)).not.toBeChecked();

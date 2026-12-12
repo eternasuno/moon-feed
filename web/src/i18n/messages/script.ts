@@ -41,7 +41,7 @@ export const zh = {
   'script.trial': '试运行',
   'script.trialPending': '正在试运行…',
   'script.trialResult': '试运行结果',
-  'script.elapsed': '用时 {ms} 毫秒',
+  'script.elapsed': '耗时 {ms} 毫秒',
   'script.items': '条目',
   'script.noItems': '没有条目',
   'script.untitled': '（无标题）',

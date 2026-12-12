@@ -76,7 +76,7 @@ export const FeedEditor = (props: EditorProps) => {
   return (
     <ModalDialog
       open
-      title={t(props.feed ? 'feeds.edit' : 'feeds.add')}
+      title={t(props.feed ? 'feeds.editTitle' : 'feeds.add')}
       pending={save.pending()}
       onClose={props.onClose}
     >
