@@ -67,9 +67,14 @@ Feature: Moonfeed core business
       Then that run is recorded as failed, finishing at the restart time
       And the next run of P is due one interval later
 
-    Scenario: Global concurrency
+    Scenario: Global concurrency defers scheduled runs
       Given the global concurrency limit is 2 and two runs or trial runs are executing
-      When another run or trial run is due
+      When another script's scheduled run is due
+      Then it stays due and starts on a later poll once a slot is free
+
+    Scenario: Global concurrency queues trial runs
+      Given the global concurrency limit is 2 and two runs or trial runs are executing
+      When the user starts a trial run
       Then it waits until one of them finishes
 
   Rule: Pausing scripts

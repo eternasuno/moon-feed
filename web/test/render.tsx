@@ -1,5 +1,6 @@
 import { render } from '@solidjs/web';
 import userEvent from '@testing-library/user-event';
+import { afterEach } from 'vitest';
 import { App } from '../src/app';
 
 let disposeApp: (() => void) | undefined;
@@ -20,3 +21,5 @@ export const cleanupApp = () => {
   disposeApp = undefined;
   document.body.innerHTML = '';
 };
+
+afterEach(cleanupApp);

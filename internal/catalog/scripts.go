@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -132,16 +133,15 @@ func (s *Service) UpdateScript(ctx context.Context, id string, patch ScriptPatch
 }
 
 func (s *Service) updateScript(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch) (ScriptDetail, error) {
+	changesSchedule := patch.Status != nil || patch.IntervalMin.Set
 	var previousStatus string
 	var previousInterval *int
-	err := tx.QueryRowContext(ctx, `SELECT status, interval_min FROM scripts WHERE id = ?`, id).
-		Scan(&previousStatus, &previousInterval)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ScriptDetail{}, apperr.ErrNotFound
-	}
-
-	if err != nil {
-		return ScriptDetail{}, err
+	if changesSchedule {
+		var err error
+		previousStatus, previousInterval, err = readScriptSchedule(ctx, tx, id)
+		if err != nil {
+			return ScriptDetail{}, err
+		}
 	}
 
 	now := s.Clock.Now().UnixMilli()
@@ -154,8 +154,8 @@ func (s *Service) updateScript(ctx context.Context, tx *sql.Tx, id string, patch
 	}
 
 	script, err := scanScriptDetail(tx.QueryRowContext(ctx, selectScriptDetail, id))
-	if err != nil {
-		return ScriptDetail{}, err
+	if err != nil || !changesSchedule {
+		return script, err
 	}
 
 	defaultInterval := s.Settings.Get().DefaultIntervalMin
@@ -166,8 +166,20 @@ func (s *Service) updateScript(ctx context.Context, tx *sql.Tx, id string, patch
 	return script, nil
 }
 
+func readScriptSchedule(ctx context.Context, tx *sql.Tx, id string) (string, *int, error) {
+	var status string
+	var interval *int
+	err := tx.QueryRowContext(ctx, `SELECT status, interval_min FROM scripts WHERE id = ?`, id).
+		Scan(&status, &interval)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, apperr.ErrNotFound
+	}
+
+	return status, interval, err
+}
+
 func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPatch, now int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE scripts SET
+	result, err := tx.ExecContext(ctx, `UPDATE scripts SET
 		name = coalesce(?, name), code = coalesce(?, code), status = coalesce(?, status),
 		interval_min = CASE WHEN ? THEN ? ELSE interval_min END,
 		timeout_sec = CASE WHEN ? THEN ? ELSE timeout_sec END,
@@ -179,7 +191,7 @@ func updateScriptRow(ctx context.Context, tx *sql.Tx, id string, patch ScriptPat
 		patch.MemoryMiB.Set, patch.MemoryMiB.Value, patch.CacheMiB.Set, patch.CacheMiB.Value,
 		patch.AuthRequired, now, id)
 
-	return err
+	return requireRow(result, err)
 }
 
 func rescheduleJob(ctx context.Context, tx *sql.Tx, script *ScriptSummary, previousStatus string, previousInterval, defaultInterval int, now int64) error {
@@ -234,29 +246,66 @@ func (s *Service) replaceFeeds(ctx context.Context, tx *sql.Tx, id string, feeds
 }
 
 func (s *Service) insertFeeds(ctx context.Context, tx *sql.Tx, scriptID string, feeds []string, now int64) ([]string, error) {
+	type feedLink struct {
+		ID     string `json:"id"`
+		FeedID string `json:"feed_id"`
+	}
+
 	selection := make([]string, 0, len(feeds))
+	links := make([]feedLink, 0, len(feeds))
 	seen := make(map[string]bool, len(feeds))
 	for _, id := range feeds {
 		if seen[id] {
 			continue
 		}
 
-		result, err := tx.ExecContext(ctx, `INSERT INTO script_feeds (id, script_id, feed_id, created_at)
-			SELECT ?, ?, id, ? FROM feeds WHERE id = ?`, s.NewID(), scriptID, now, id)
-		err = requireRow(result, err)
-		if errors.Is(err, apperr.ErrNotFound) {
-			return nil, apperr.Validation("feed_ids", fmt.Sprintf("unknown feed %q", id))
-		}
-
-		if err != nil {
-			return nil, err
-		}
-
-		selection = append(selection, id)
 		seen[id] = true
+		selection = append(selection, id)
+		links = append(links, feedLink{ID: s.NewID(), FeedID: id})
+	}
+
+	if len(selection) == 0 {
+		return selection, nil
+	}
+
+	encoded, err := json.Marshal(links)
+	if err != nil {
+		return nil, fmt.Errorf("encode script feed links: %w", err)
+	}
+
+	if err := insertFeedLinks(ctx, tx, scriptID, string(encoded), selection, now); err != nil {
+		return nil, err
 	}
 
 	return selection, nil
+}
+
+func insertFeedLinks(ctx context.Context, tx *sql.Tx, scriptID, links string, selection []string, now int64) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO script_feeds (id, script_id, feed_id, created_at)
+		SELECT link.value ->> '$.id', ?, feeds.id, ?
+		FROM json_each(?) AS link JOIN feeds ON feeds.id = (link.value ->> '$.feed_id')`, scriptID, now, links)
+	if err != nil {
+		return err
+	}
+
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if count == int64(len(selection)) {
+		return nil
+	}
+
+	var index int
+	err = tx.QueryRowContext(ctx, `SELECT link.key FROM json_each(?) AS link
+		WHERE NOT EXISTS (SELECT 1 FROM feeds WHERE id = (link.value ->> '$.feed_id'))
+		ORDER BY link.key LIMIT ?`, links, 1).Scan(&index)
+	if err != nil {
+		return err
+	}
+
+	return apperr.Validation("feed_ids", fmt.Sprintf("unknown feed %q", selection[index]))
 }
 
 func (s *Service) DeleteScript(ctx context.Context, id string) error {

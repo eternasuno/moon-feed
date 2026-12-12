@@ -116,7 +116,7 @@ func HTTPFetchers(direct func(allowPrivate bool) *http.Client, browserless *http
 		client := direct(start.AllowPrivate)
 		snapshot := settingsSnapshot{value: start.Settings}
 		feeds := &upstream.Fetcher{Client: client, Settings: snapshot}
-		pages := &webfetch.Client{Direct: client, Browserless: browserless, Settings: snapshot, AllowPrivate: start.AllowPrivate}
+		pages := &webfetch.Client{Direct: client, Browserless: browserless, Settings: start.Settings, AllowPrivate: start.AllowPrivate}
 
 		return feeds, pages
 	}

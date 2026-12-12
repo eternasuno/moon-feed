@@ -90,24 +90,16 @@ func (r *Runner) execute(ctx context.Context, host *scriptHost, cfg settings.Set
 	host.secrets = cfg
 	limit := host.claim.Limits.Timeout
 	deadline := r.Clock.Now().Add(limit)
-	runCtx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	timedCtx := runCtx
-	switch r.Clock.(type) {
-	case clock.Real, *clock.Real:
-		timedCtx = wallDeadline{Context: runCtx, at: deadline}
-	}
-
-	timer := r.Clock.After(limit)
-	go cancelOnDeadline(runCtx, timer, cancel)
+	runCtx, cancel := runDeadline(ctx, r.Clock, deadline, limit)
+	defer cancel()
 	defer func() {
 		if !r.Clock.Now().Before(deadline) || errors.Is(context.Cause(runCtx), context.DeadlineExceeded) {
 			result = worker.Result{Err: errors.New("run deadline exceeded")}
 		}
 	}()
 
-	start := r.workerStart(timedCtx, host.claim, cfg, wantFeed)
-	run := r.Engine.Run(timedCtx, host, start)
+	start := r.workerStart(runCtx, host.claim, cfg, wantFeed)
+	run := r.Engine.Run(runCtx, host, start)
 	var outputErr *worker.OutputError
 	if errors.As(run.Err, &outputErr) {
 		return worker.Result{Err: run.Err}
@@ -148,24 +140,26 @@ func redactRunError(ctx context.Context, scriptID string, cfg settings.Settings,
 	return errors.New(cfg.Redact(err.Error()))
 }
 
-// golua uses a wall-clock deadline to interrupt CPU-only scripts.
-type wallDeadline struct {
-	context.Context
-	at time.Time
-}
-
-func (d wallDeadline) Deadline() (time.Time, bool) {
-	if parent, ok := d.Context.Deadline(); ok && parent.Before(d.at) {
-		return parent, true
+func runDeadline(ctx context.Context, clk clock.Clock, deadline time.Time, limit time.Duration) (context.Context, context.CancelFunc) {
+	switch clk.(type) {
+	case clock.Real, *clock.Real:
+		return context.WithDeadline(ctx, deadline)
 	}
 
-	return d.at, true
-}
+	runCtx, cancel := context.WithCancelCause(ctx)
+	timer := clk.After(limit)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-timer:
+			cancel(context.DeadlineExceeded)
+		case <-runCtx.Done():
+		}
+	}()
 
-func cancelOnDeadline(ctx context.Context, timer <-chan time.Time, cancel context.CancelCauseFunc) {
-	select {
-	case <-timer:
-		cancel(context.DeadlineExceeded)
-	case <-ctx.Done():
+	return runCtx, func() {
+		cancel(nil)
+		<-done
 	}
 }

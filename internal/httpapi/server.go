@@ -43,7 +43,7 @@ type trialRunner interface {
 
 type preferences interface {
 	Get() settings.Settings
-	Save(context.Context, settings.Settings) error
+	Update(context.Context, func(settings.Settings) settings.Settings) (settings.Settings, error)
 }
 
 type outputReader interface {

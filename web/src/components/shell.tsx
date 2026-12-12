@@ -15,6 +15,7 @@ import { usePageSignal } from '../resources';
 import { AsyncBoundary, ErrorAlert } from './feedback';
 import { Icon, type IconName, Logo } from './icons';
 import { Preferences } from './preferences';
+import { ClockProvider } from './time';
 import { useToast } from './toast';
 
 const LoginRedirect = () => {
@@ -101,7 +102,7 @@ const Shell = (props: ParentProps) => {
           signOut={account.signOut}
         />
         <main class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 lg:py-8">
-          {props.children}
+          <ClockProvider>{props.children}</ClockProvider>
         </main>
       </div>
     </div>

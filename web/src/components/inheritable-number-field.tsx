@@ -77,7 +77,7 @@ const FieldDescription = (props: LayoutProps) => {
 
   return (
     <p id={`${props.state.id}-desc`} class="text-sm text-base-content/70">
-      {props.description} {range()}
+      {t('fields.hint', { description: props.description, range: range() })}
     </p>
   );
 };

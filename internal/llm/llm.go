@@ -41,10 +41,14 @@ type chatRequest struct {
 }
 
 type chatResponse struct {
+	chatResponseBody
+	Usage *tokenCounts `json:"usage"`
+}
+
+type chatResponseBody struct {
 	Choices []struct {
 		Message message `json:"message"`
 	} `json:"choices"`
-	Usage *tokenCounts `json:"-"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -67,7 +71,7 @@ func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, 
 		}
 	}()
 
-	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || cfg.LLMModel == "" {
+	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || strings.TrimSpace(cfg.LLMModel) == "" {
 		return "", usage, errors.New("llm not configured")
 	}
 
@@ -138,25 +142,23 @@ func (c *Client) post(httpReq *http.Request) (chatResponse, error) {
 }
 
 func decodeReply(status int, data []byte) (chatResponse, error) {
-	var reported struct {
-		Usage *tokenCounts `json:"usage"`
-	}
-	usageErr := json.Unmarshal(data, &reported)
 	var reply chatResponse
 	decodeErr := json.Unmarshal(data, &reply)
-	if usageErr == nil {
-		reply.Usage = reported.Usage
+	if decodeErr != nil {
+		var reported struct {
+			Usage *tokenCounts `json:"usage"`
+		}
+		reply.Usage = nil
+		if err := json.Unmarshal(data, &reported); err == nil {
+			reply.Usage = reported.Usage
+		}
 	}
 
 	if status < 200 || status >= 300 {
-		if decodeErr == nil && reply.Error != nil && reply.Error.Message != "" {
-			return reply, fmt.Errorf("llm returned HTTP %d: %s", status, reply.Error.Message)
-		}
-
-		return reply, fmt.Errorf("llm returned HTTP %d", status)
+		return reply, httpReplyError(status, data, reply.chatResponseBody, decodeErr)
 	}
 
-	if decodeErr != nil || usageErr != nil {
+	if decodeErr != nil {
 		return reply, errors.New("llm returned an invalid response")
 	}
 
@@ -169,4 +171,17 @@ func decodeReply(status int, data []byte) (chatResponse, error) {
 	}
 
 	return reply, nil
+}
+
+func httpReplyError(status int, data []byte, body chatResponseBody, decodeErr error) error {
+	if decodeErr != nil {
+		body = chatResponseBody{}
+		decodeErr = json.Unmarshal(data, &body)
+	}
+
+	if decodeErr == nil && body.Error != nil && body.Error.Message != "" {
+		return fmt.Errorf("llm returned HTTP %d: %s", status, body.Error.Message)
+	}
+
+	return fmt.Errorf("llm returned HTTP %d", status)
 }

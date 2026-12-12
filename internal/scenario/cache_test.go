@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/catalog"
@@ -108,6 +109,10 @@ assert(ctx.cache("overflow", function() return "new" end) == "new")
 }
 
 func TestCache_SweepAfterASuccessfulRun(t *testing.T) {
+	synctest.Test(t, cacheSweepAfterASuccessfulRun)
+}
+
+func cacheSweepAfterASuccessfulRun(t *testing.T) {
 	f := newFixture(t)
 	const seed = `ctx.cache("k1", function() return 1 end); ctx.cache("k2", function() return 2 end); `
 	id := f.createScript(t, "P", seed+emptyChannel)
@@ -133,23 +138,42 @@ func TestCache_SweepAfterASuccessfulRun(t *testing.T) {
 	f.assertCache(t, id, "k2", "")
 	f.assertCache(t, id, "k3", "")
 
-	// Abort a sweep at the SQLite boundary and verify the publication rolls back.
 	f.nextVersion(t, id, seed+emptyChannel)
-	before = f.output(t, id, http.StatusOK).Body.String()
+	f.assertCacheSweepRollsBack(t, id, success)
+}
+
+// Abort a sweep at the SQLite boundary and verify the publication rolls back.
+func (f *fixture) assertCacheSweepRollsBack(t *testing.T, id, code string) {
+	t.Helper()
+	before := f.output(t, id, http.StatusOK).Body.String()
 	const rejectSweep = `CREATE TRIGGER reject_sweep BEFORE DELETE ON cache_entries
 		BEGIN SELECT RAISE(ABORT, 'fixture rejected cache sweep'); END`
 	if _, err := f.db.Write.ExecContext(t.Context(), rejectSweep); err != nil {
 		t.Fatal(err)
 	}
 
-	f.patchScript(t, id, catalog.ScriptPatch{Code: &success})
+	f.patchScript(t, id, catalog.ScriptPatch{Code: &code})
 	f.clock.Advance(time.Hour)
-	err := f.scheduler.Run(t.Context())
-	if err == nil {
+	run := f.launchScheduler(t.Context())
+	t.Cleanup(run.stop)
+	select {
+	case <-f.clock.ready:
+		f.drainRuns(t)
+	case <-run.done:
+	}
+
+	synctest.Wait()
+	select {
+	case <-run.done:
+	default:
+		t.Fatal("scheduler kept running after cache sweep finalization")
+	}
+
+	if run.err == nil {
 		t.Fatal("scheduler did not surface a database error on cache sweep")
 	}
 
-	assertContains(t, err.Error(), "fixture rejected cache sweep")
+	assertContains(t, run.err.Error(), "fixture rejected cache sweep")
 	if got := f.output(t, id, http.StatusOK).Body.String(); got != before {
 		t.Fatal("output committed despite failed sweep")
 	}

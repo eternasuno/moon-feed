@@ -70,7 +70,7 @@ const syncLocale = (locale: Locale) => {
 const isMessageKey = (key: string): key is MessageKey =>
   Object.hasOwn(messages.zh, key);
 
-const detailedErrorCodes = new Set(['validation', 'upstream', 'script']);
+const detailedErrorCodes = new Set(['validation']);
 
 export const translateError = (error: unknown, t: Translate): string => {
   if (!(error instanceof ApiError)) {

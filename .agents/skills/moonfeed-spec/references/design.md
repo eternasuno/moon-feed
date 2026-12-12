@@ -240,7 +240,7 @@ Trial mode returns `{ok, error, logs, feed, xml, elapsed_ms}`. It leaves the dra
 ## 11. Scheduler (internal/scheduler)
 
 - Every 5 minutes, the loop uses the injected `Clock` to scan `jobs` for `next_run_at <= now`, ordered by `next_run_at, script_id`. The due time is checked again when claiming.
-- Acquire a slot in the global gate (`concurrency`, default 2, shared with trials). Each slot runs at most one worker. Changes to the gate size apply on restart. In one write transaction claim with `UPDATE jobs SET state = 'running', run_id = ?, started_at = ?, next_run_at = NULL` guarded by `script_id`, idle state, a non-null due time at or before now, and an existing active script. On zero rows, release the slot and skip. Otherwise read code, ordered selected feeds with their effective item limits, and effective execution limits in that transaction. Execute after it closes.
+- Take a free slot in the global gate (`concurrency`, default 2, shared with trials) without waiting; when none is free, end the poll and leave the remaining due scripts for the next poll. Each slot runs at most one worker. Changes to the gate size apply on restart. In one write transaction claim with `UPDATE jobs SET state = 'running', run_id = ?, started_at = ?, next_run_at = NULL` guarded by `script_id`, idle state, a non-null due time at or before now, and an existing active script. On zero rows, release the slot and skip. Otherwise read code, ordered selected feeds with their effective item limits, and effective execution limits in that transaction. Execute after it closes.
 - Creation, pause, resume and interval edits update due times as described in section 5.3. In particular, pausing clears the due time even during a run, and resuming a running script leaves its current job in place. Finish schedules using the status and interval at finish time.
 - On startup, send every running job through the same Finish path as an interrupted failure (section 9).
 - Each poll calls the injected `LLMCalls.Prune(ctx)` to remove calls older than 30 days. Database errors are fatal.
@@ -381,8 +381,8 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | Browserless | `browserless_endpoint` | empty | Empty or HTTP(S) URL with a host and no query or fragment |
 | | `browserless_token` | empty | No ASCII control characters except tab |
 | LLM | `llm_base_url` | empty | Empty or HTTP(S) URL with a host and no query or fragment |
-| | `llm_api_key` | empty | No ASCII control characters except tab |
-| | `llm_model` | empty | No additional validation |
+| | `llm_api_key` | empty | No ASCII control characters except tab; required on save when `llm_base_url` is set |
+| | `llm_model` | empty | Nonblank on save when `llm_base_url` is set (these two save-only rules are not applied when loading at startup; incomplete settings act as "llm not configured") |
 | | `llm_timeout_sec` | 120 | 5–600 seconds |
 | | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
 | Output authentication | `rss_auth_username` | empty | Empty or a username with no colon or ASCII control characters |
@@ -459,7 +459,7 @@ Run during development and by CI on every push. Go runs `go test -race -timeout=
 - Journeys: sign in; add a feed (success and an unreachable URL); create a script selecting two feeds, trial-run it and see the items and logs, then an invalid return value with its field path; save with a syntax error and see its line; delete a feed used by a script and see the confirmation; the output URL of a script whose code always fails returns 404; trial runs that fetch and extract a Shift_JIS page, use a CSS selector to collect link attributes, and recover after deadline and memory failures; configuring the LLM in settings, trial-running `ctx.llm.generate` and seeing today's tokens on the home page. The output protection journey configures credentials in the signed-in UI, enables protection on a paused (never published) script, checks anonymous and wrong-password 401 in a cookie-free context, Basic reaching the unpublished 404, an admin session cookie denied with 401, and that rotating the password rejects the old credentials. Serving published protected XML is covered by the scenario and httpapi tests. Scheduling rules stay in the scenario tests.
 - `paths.spec.ts` exercises the SPA, health, RSS and internal API on one origin and checks 404s under `/rss/` and `/api/`.
 - `tokens.spec.ts` opens the API skill, creates a token in the UI and uses it without cookies to read script docs and feeds, trial-run a draft, and create, read, patch and list scripts. A second journey deletes a token in the UI and verifies the next request returns 401. Expiry timing stays in fast tests.
-- CI (not implemented yet): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
+- CI (`.github/workflows/e2e.yml`): an `e2e` workflow on non-draft pull requests, on `main` and on demand; failures upload the Playwright report and traces.
 
 ### 15.3 Native tests
 

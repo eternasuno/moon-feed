@@ -49,6 +49,10 @@ func (s *Store) LookupWithinLimit(ctx context.Context, scriptID, key string, max
 
 // Insert stores a value if the script still exists and the value fits its cache.
 func (s *Store) Insert(ctx context.Context, scriptID, runID, key string, data []byte, maxTotalBytes int64) (bool, error) {
+	if int64(len(data)) > maxTotalBytes {
+		return false, nil
+	}
+
 	var stored bool
 	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		var totalBytes int64

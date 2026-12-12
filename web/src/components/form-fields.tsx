@@ -71,6 +71,7 @@ export const TextField = (
     pattern?: string;
     placeholder?: string;
     autocomplete?: string;
+    onInput?: JSX.InputHTMLAttributes<HTMLInputElement>['onInput'];
   }
 ) => {
   const id = createUniqueId();
@@ -90,6 +91,7 @@ export const TextField = (
         pattern={props.pattern}
         placeholder={props.placeholder}
         autocomplete={props.autocomplete}
+        onInput={props.onInput}
         aria-invalid={props.error ? 'true' : undefined}
         aria-describedby={describedBy(props, id)}
       />
@@ -99,7 +101,8 @@ export const TextField = (
 
 export const NumberField = (
   props: FieldWithRange & {
-    value: number | bigint;
+    value: number | bigint | string;
+    step?: string;
     unit: string;
     min?: number;
     max?: number;
@@ -121,7 +124,8 @@ export const NumberField = (
           id={id}
           name={props.name}
           type="number"
-          inputmode="numeric"
+          inputmode={props.step ? 'decimal' : 'numeric'}
+          step={props.step}
           defaultValue={String(props.value)}
           min={props.min}
           max={props.max}

@@ -1,3 +1,4 @@
+import type { JSX } from '@solidjs/web';
 import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
 
@@ -26,6 +27,7 @@ export const SecretField = (props: {
   label: string;
   mask: string;
   hint?: string;
+  onInput?: JSX.InputHTMLAttributes<HTMLInputElement>['onInput'];
   error: unknown;
 }) => {
   const { t } = useI18n();
@@ -33,6 +35,7 @@ export const SecretField = (props: {
   return (
     <TextField
       name={props.name}
+      onInput={props.onInput}
       type="password"
       autocomplete="new-password"
       label={props.label}

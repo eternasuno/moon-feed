@@ -296,34 +296,3 @@ test('settings shows a load failure and recovers on retry', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(getSettings).toHaveBeenCalledTimes(2);
 });
-
-test('saves LLM settings while retaining the API key', async () => {
-  vi.mocked(getSettings).mockResolvedValue({
-    ...makeSettings(),
-    llm_api_key: '••••wxyz',
-  });
-  vi.mocked(updateSettings).mockResolvedValue(makeSettings());
-  const { user } = renderApp('/settings');
-  await selectTab(user, 'LLM');
-  expect(screen.getByLabelText('API key')).toHaveValue('');
-  const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
-  expect(screen.getByLabelText('API key')).toHaveAttribute(
-    'placeholder',
-    'Leave empty to keep the saved API key'
-  );
-
-  await user.type(baseURL, 'https://llm.example/v1');
-  await user.type(screen.getByRole('textbox', { name: 'Default model' }), 'm1');
-  const limit = screen.getByRole('spinbutton', { name: 'Daily token limit' });
-  await user.clear(limit);
-  await user.type(limit, '50000');
-  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
-
-  expect(await screen.findByText('Settings saved.')).toBeVisible();
-  expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...unchangedSettings,
-    llm_base_url: 'https://llm.example/v1',
-    llm_model: 'm1',
-    llm_daily_token_limit: 50000,
-  });
-});

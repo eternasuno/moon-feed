@@ -29,8 +29,14 @@ func appendJSON(buf []byte, v any, depth int) ([]byte, error) {
 		return appendArray(buf, value, depth)
 	case map[string]any:
 		return appendObject(buf, value, depth)
-	case nil, bool, int64, string:
-		return appendScalar(buf, value)
+	case nil:
+		return append(buf, "null"...), nil
+	case bool:
+		return strconv.AppendBool(buf, value), nil
+	case int64:
+		return strconv.AppendInt(buf, value, 10), nil
+	case string:
+		return appendString(buf, value)
 	default:
 		return nil, fmt.Errorf("unsupported Go value %T", v)
 	}
@@ -79,7 +85,7 @@ func appendObject(buf []byte, values map[string]any, depth int) ([]byte, error) 
 		}
 
 		var err error
-		buf, err = appendScalar(buf, key)
+		buf, err = appendString(buf, key)
 		if err != nil {
 			return nil, err
 		}
@@ -93,8 +99,8 @@ func appendObject(buf []byte, values map[string]any, depth int) ([]byte, error) 
 	return append(buf, '}'), nil
 }
 
-func appendScalar(buf []byte, value any) ([]byte, error) {
-	if text, ok := value.(string); ok && !utf8.ValidString(text) {
+func appendString(buf []byte, value string) ([]byte, error) {
+	if !utf8.ValidString(value) {
 		return nil, fmt.Errorf("invalid UTF-8 string")
 	}
 
@@ -108,6 +114,10 @@ func appendScalar(buf []byte, value any) ([]byte, error) {
 
 // Decode reads one JSON value into the Go representation.
 func Decode(data []byte) (any, error) {
+	if err := checkJSONDepth(data); err != nil {
+		return nil, err
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 
@@ -120,10 +130,42 @@ func Decode(data []byte) (any, error) {
 		return nil, fmt.Errorf("trailing data after JSON value")
 	}
 
-	return decodeNumbers(value, 0)
+	return decodeNumbers(value)
 }
 
-func decodeNumbers(v any, depth int) (any, error) {
+func checkJSONDepth(data []byte) error {
+	depth := 0
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '"':
+			i += jsonStringEnd(data[i+1:])
+		case '[', '{':
+			depth++
+			if depth > maxDepth {
+				return fmt.Errorf("nesting depth exceeds 64")
+			}
+		case ']', '}':
+			depth--
+		}
+	}
+
+	return nil
+}
+
+func jsonStringEnd(data []byte) int {
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+
+	return len(data)
+}
+
+func decodeNumbers(v any) (any, error) {
 	switch value := v.(type) {
 	case json.Number:
 		if integer, err := value.Int64(); err == nil {
@@ -132,26 +174,22 @@ func decodeNumbers(v any, depth int) (any, error) {
 
 		return value.Float64()
 	case []any:
-		return decodeArrayNumbers(value, depth)
+		return decodeArrayNumbers(value)
 	case map[string]any:
-		return decodeObjectNumbers(value, depth)
+		return decodeObjectNumbers(value)
 	default:
 		return v, nil
 	}
 }
 
-func decodeArrayNumbers(values []any, depth int) ([]any, error) {
-	if depth == maxDepth {
-		return nil, fmt.Errorf("nesting depth exceeds 64")
-	}
-
+func decodeArrayNumbers(values []any) ([]any, error) {
 	kept := values[:0]
 	for _, item := range values {
 		if item == nil {
 			continue
 		}
 
-		decoded, err := decodeNumbers(item, depth+1)
+		decoded, err := decodeNumbers(item)
 		if err != nil {
 			return nil, err
 		}
@@ -164,13 +202,9 @@ func decodeArrayNumbers(values []any, depth int) ([]any, error) {
 	return kept, nil
 }
 
-func decodeObjectNumbers(values map[string]any, depth int) (map[string]any, error) {
-	if depth == maxDepth {
-		return nil, fmt.Errorf("nesting depth exceeds 64")
-	}
-
+func decodeObjectNumbers(values map[string]any) (map[string]any, error) {
 	for key, item := range values {
-		decoded, err := decodeNumbers(item, depth+1)
+		decoded, err := decodeNumbers(item)
 		if err != nil {
 			return nil, err
 		}

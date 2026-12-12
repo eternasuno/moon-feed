@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { getSettings, updateSettings } from '../src/api/client';
+import { readValidSettings } from '../src/pages/settings-data';
 import { makeSettings, stubFetch } from './fixtures';
 import { renderApp } from './render';
 
@@ -60,35 +61,161 @@ test('rejects a quoted token limit in the response', async () => {
   });
 });
 
-test('rejects an int64 overflow and preserves the exact maximum on save', async () => {
+const dailyLimitInput = () => {
+  const input = screen.getByRole<HTMLInputElement>('spinbutton', {
+    name: 'Daily token limit',
+  });
+  expect(input.step).toBe('0.1');
+  input.step = 'any';
+  return input;
+};
+
+test('rejects overflow and saves the largest representable K limit', async () => {
   const settings = { ...makeSettings(), llm_daily_token_limit: maxInt64 };
   vi.mocked(getSettings).mockResolvedValue(settings);
   vi.mocked(updateSettings).mockResolvedValue({ ...settings });
   const { user } = renderApp('/settings');
   await user.click(await screen.findByRole('tab', { name: 'LLM' }));
-  const limit = screen.getByRole<HTMLInputElement>('spinbutton', {
-    name: 'Daily token limit',
-  });
+  const limit = dailyLimitInput();
   const save = screen.getByRole('button', { name: /^Save settings/ });
-  expect(limit.value).toBe(String(maxInt64));
+  expect(limit.value).toBe('9223372036854775.8');
 
   await user.clear(limit);
-  await user.type(limit, String(maxInt64 + 1n));
+  await user.type(limit, '9223372036854775.9');
   await user.click(save);
   expect(limit).toBeInvalid();
   expect(updateSettings).not.toHaveBeenCalled();
 
   await user.clear(limit);
-  await user.type(limit, String(maxInt64));
+  await user.type(limit, '9223372036854775.8');
   await user.click(save);
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ llm_daily_token_limit: maxInt64 }),
+    expect.objectContaining({ llm_daily_token_limit: 9223372036854775800n }),
     expect.any(AbortSignal)
   );
   expect(
     screen.getByRole<HTMLInputElement>('spinbutton', {
       name: 'Daily token limit',
     }).value
-  ).toBe(String(maxInt64));
+  ).toBe('9223372036854775.8');
+});
+
+test.each([
+  ['0', 0],
+  ['1.5', 1500],
+  ['12', 12000],
+  ['1.25', undefined],
+  ['-1', undefined],
+  ['abc', undefined],
+  ['9223372036854775.9', undefined],
+])('parses a daily limit of %s K as %s tokens', (value, expected) => {
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  input.name = 'llm_daily_token_limit';
+  input.value = value;
+  form.append(input);
+
+  const settings = readValidSettings(form, 'Invalid', 'Required', false, null);
+  expect(settings?.llm_daily_token_limit).toBe(expected);
+  expect(input.validationMessage).toBe(expected === undefined ? 'Invalid' : '');
+});
+
+const openLLM = async (settings = makeSettings()) => {
+  vi.mocked(getSettings).mockResolvedValue(settings);
+  vi.mocked(updateSettings).mockResolvedValue(settings);
+  const { user } = renderApp('/settings');
+  await user.click(await screen.findByRole('tab', { name: 'LLM' }));
+  return user;
+};
+
+const configured = {
+  ...makeSettings(),
+  llm_base_url: 'https://llm.example/v1',
+  llm_model: 'm1',
+  llm_api_key: '••••wxyz',
+};
+
+test('saves LLM settings while retaining the API key', async () => {
+  const user = await openLLM({ ...makeSettings(), llm_api_key: '••••wxyz' });
+  vi.mocked(updateSettings).mockResolvedValue({
+    ...configured,
+    llm_daily_token_limit: 50000,
+  });
+  expect(screen.getByLabelText('API key')).toHaveValue('');
+  const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
+  expect(screen.getByLabelText('API key')).toHaveAttribute(
+    'placeholder',
+    'Leave empty to keep the saved API key'
+  );
+
+  await user.type(baseURL, 'https://llm.example/v1');
+  await user.type(screen.getByRole('textbox', { name: 'Default model' }), 'm1');
+  const limit = dailyLimitInput();
+  await user.clear(limit);
+  await user.type(limit, '50');
+  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
+
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
+    ...configured,
+    browserless_token: null,
+    llm_api_key: null,
+    rss_auth_password: null,
+    llm_daily_token_limit: 50000,
+  });
+  expect(
+    screen.getByRole('spinbutton', { name: 'Daily token limit' })
+  ).toHaveValue(50);
+});
+
+test('requires a model when the base URL is set', async () => {
+  const user = await openLLM({ ...configured, llm_model: '' });
+  await user.click(screen.getByRole('button', { name: /^Save settings/ }));
+
+  const model = screen.getByLabelText<HTMLInputElement>('Default model');
+  expect(model.validationMessage).toBe('Required when the base URL is set.');
+  expect(updateSettings).not.toHaveBeenCalled();
+});
+
+test('blocks deletion of a saved key while the base URL is set', async () => {
+  const user = await openLLM(configured);
+  await user.click(screen.getByRole('button', { name: 'Delete API key' }));
+
+  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  expect(key.validationMessage).toBe('Required when the base URL is set.');
+  expect(updateSettings).not.toHaveBeenCalled();
+});
+
+test('blocks deletion of a saved key even with a replacement typed', async () => {
+  const user = await openLLM(configured);
+  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  await user.type(key, 'replacement-key');
+  await user.click(screen.getByRole('button', { name: 'Delete API key' }));
+
+  expect(key.validationMessage).toBe('Required when the base URL is set.');
+  expect(updateSettings).not.toHaveBeenCalled();
+});
+
+test('allows empty model and key after removing the base URL', async () => {
+  const user = await openLLM();
+  const url = screen.getByLabelText('Base URL');
+  const save = screen.getByRole('button', { name: /^Save settings/ });
+  await user.type(url, configured.llm_base_url);
+  await user.click(save);
+  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  expect(key.validationMessage).toBe('Required when the base URL is set.');
+  expect(updateSettings).not.toHaveBeenCalled();
+
+  await user.clear(url);
+  await user.click(save);
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      llm_base_url: '',
+      llm_model: '',
+      llm_api_key: null,
+    }),
+    expect.any(AbortSignal)
+  );
 });

@@ -63,7 +63,7 @@ const links = `<!doctype html>
   <a href="/article.html">Article</a>
 </body></html>`;
 
-// A minimal OpenAI-compatible chat endpoint; each answer reports 15 tokens.
+// A minimal OpenAI-compatible chat endpoint; each answer reports 1500 tokens.
 const chat = (request: IncomingMessage, response: ServerResponse) => {
   let body = '';
   request.on('data', (chunk) => {
@@ -83,7 +83,7 @@ const chat = (request: IncomingMessage, response: ServerResponse) => {
     response.end(
       JSON.stringify({
         choices: [{ message: { role: 'assistant', content } }],
-        usage: { prompt_tokens: 10, completion_tokens: 5 },
+        usage: { prompt_tokens: 1000, completion_tokens: 500 },
       })
     );
   });

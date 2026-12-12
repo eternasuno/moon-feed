@@ -110,7 +110,8 @@ func validateInput(name string, expiresAt *int64, now int64) error {
 
 func (s *Service) List(ctx context.Context) ([]Token, error) {
 	now := s.Clock.Now().UnixMilli()
-	rows, err := s.DB.Read.QueryContext(ctx, selectMetadata+` ORDER BY created_at DESC, id DESC`)
+	rows, err := s.DB.Read.QueryContext(ctx, `SELECT id, name, hint, created_at, expires_at, last_used_at
+		FROM api_tokens ORDER BY created_at DESC, id DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("list API tokens: %w", err)
 	}
@@ -118,8 +119,8 @@ func (s *Service) List(ctx context.Context) ([]Token, error) {
 	defer func() { _ = rows.Close() }()
 	tokens := []Token{}
 	for rows.Next() {
-		token, err := scanToken(rows)
-		if err != nil {
+		var token Token
+		if err := rows.Scan(&token.ID, &token.Name, &token.Hint, &token.CreatedAt, &token.ExpiresAt, &token.LastUsedAt); err != nil {
 			return nil, fmt.Errorf("list API tokens: %w", err)
 		}
 
@@ -150,19 +151,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 
 	return nil
-}
-
-const selectMetadata = `SELECT id, name, hint, created_at, expires_at, last_used_at FROM api_tokens`
-
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanToken(row rowScanner) (Token, error) {
-	var token Token
-	err := row.Scan(&token.ID, &token.Name, &token.Hint, &token.CreatedAt, &token.ExpiresAt, &token.LastUsedAt)
-
-	return token, err
 }
 
 func isExpired(expiresAt *int64, now int64) bool {

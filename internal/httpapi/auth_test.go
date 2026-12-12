@@ -87,14 +87,20 @@ func authCookie(t *testing.T, rec *httptest.ResponseRecorder, secure bool) *http
 	return cookie
 }
 
+func loginCookie(t *testing.T, api http.Handler, scheme, contentType string) *http.Cookie {
+	t.Helper()
+	login := authRequest(http.MethodPost, "/api/login", authLoginBody, scheme+"://"+authHost, contentType, nil)
+
+	return authCookie(t, serveAuth(t, api, login, http.StatusNoContent), scheme == "https")
+}
+
 func TestAuthSessionLifecycle(t *testing.T) {
 	for _, scheme := range []string{"https", "http"} {
 		t.Run(scheme, func(t *testing.T) {
 			api, fake := newAuthAPI(scheme)
 			origin := scheme + "://" + authHost
 			secure := scheme == "https"
-			login := authRequest(http.MethodPost, "/api/login", authLoginBody, origin, authJSON, nil)
-			issued := authCookie(t, serveAuth(t, api, login, http.StatusNoContent), secure)
+			issued := loginCookie(t, api, scheme, authJSON)
 			if issued.Value == "" || issued.MaxAge != int(authLifetime/time.Second) || !issued.Expires.Equal(fake.Now().Add(authLifetime)) {
 				t.Fatal("login must issue a nonempty session cookie with a 30-day lifetime")
 			}
@@ -143,8 +149,7 @@ func TestAuthRejectsInvalidSessions(t *testing.T) {
 func TestAuthChecksOriginAndJSONForMutations(t *testing.T) {
 	api, _ := newAuthAPI("https")
 	origin := "https://" + authHost
-	login := authRequest(http.MethodPost, "/api/login", authLoginBody, origin, authJSON+"; charset=utf-8", nil)
-	issued := authCookie(t, serveAuth(t, api, login, http.StatusNoContent), true)
+	issued := loginCookie(t, api, "https", authJSON+"; charset=utf-8")
 	for _, route := range []struct{ path, body string }{
 		{"/api/login", authLoginBody},
 		{"/api/logout", ""},

@@ -303,6 +303,11 @@ func publishRSS(t *testing.T, f routeFixture, id, xml string) string {
 func TestTrialWireContract(t *testing.T) {
 	timeout, memory := 90, 64
 	want := runner.TrialRequest{ScriptID: "script", Code: "return {}", FeedIDs: []string{"one", "two"}, TimeoutSec: &timeout, MemoryMiB: &memory}
+	const channelDescription = `<p onclick="x()">channel description</p>`
+	const itemDescription = `<p onclick="x()">item description</p>`
+	feed := &rss.Channel{Title: "Channel", Link: "link", Description: channelDescription, Items: []rss.Item{{
+		GUID: "guid", Title: "Item", Link: "item link", Description: itemDescription,
+	}}}
 	f := newRouteFixture(t, trialFunc(func(ctx context.Context, got runner.TrialRequest) (runner.TrialResult, error) {
 		if _, ok := ctx.Deadline(); ok || !reflect.DeepEqual(got, want) {
 			t.Fatalf("unexpected trial context or request: %#v", got)
@@ -310,11 +315,14 @@ func TestTrialWireContract(t *testing.T) {
 
 		return runner.TrialResult{
 			OK: true, Logs: []string{"started"}, XML: "<rss/>", ElapsedMS: 456,
-			Feed: &rss.Channel{Title: "Channel", Link: "link", Description: "channel description", Items: []rss.Item{{GUID: "guid", Title: "Item", Link: "item link", Description: "item description", PubDate: 0}}},
+			Feed: feed,
 		}, nil
 	}))
 	rec := f.request(t, "POST", "/api/trial", `{"script_id":"script","code":"return {}","feed_ids":["one","two"],"timeout_sec":90,"memory_mib":64}`, http.StatusOK)
-	assertJSON(t, rec, `{"ok":true,"error":"","logs":["started"],"xml":"<rss/>","elapsed_ms":456,"feed":{"title":"Channel","link":"link","description":"channel description","items":[{"guid":"guid","title":"Item","link":"item link","description":"item description","pub_date":0}]}}`)
+	assertJSON(t, rec, `{"ok":true,"error":"","logs":["started"],"xml":"<rss/>","elapsed_ms":456,"feed":{"title":"Channel","link":"link","description":"<p>channel description</p>","items":[{"guid":"guid","title":"Item","link":"item link","description":"<p>item description</p>","pub_date":0}]}}`)
+	if feed.Description != channelDescription || feed.Items[0].Description != itemDescription {
+		t.Fatal("trial preview modified the runner's feed")
+	}
 }
 
 func TestTrialValidation(t *testing.T) {
@@ -327,6 +335,56 @@ func TestTrialValidation(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			assertJSON(t, f.request(t, "POST", "/api/trial", test.body, http.StatusBadRequest), test.want)
 		})
+	}
+}
+
+func TestTrialRequiredFields(t *testing.T) {
+	calls := 0
+	f := newRouteFixture(t, trialFunc(func(_ context.Context, req runner.TrialRequest) (runner.TrialResult, error) {
+		calls++
+		if !reflect.DeepEqual(req, runner.TrialRequest{FeedIDs: []string{}}) {
+			t.Errorf("unexpected trial request: %#v", req)
+		}
+
+		return runner.TrialResult{OK: true, Feed: &rss.Channel{}}, nil
+	}))
+	token, err := f.tokens.Create(t.Context(), apitoken.CreateInput{Name: "Trial test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/api/trial", "/external/api/v1/trial"} {
+		for _, test := range []struct{ name, body, field string }{
+			{"missing code", `{"feed_ids":[]}`, "code"},
+			{"null code", `{"code":null,"feed_ids":[]}`, "code"},
+			{"missing feeds", `{"code":""}`, "feed_ids"},
+			{"null feeds", `{"code":"","feed_ids":null}`, "feed_ids"},
+			{"empty values", `{"code":"","feed_ids":[]}`, ""},
+		} {
+			t.Run(path+"/"+test.name, func(t *testing.T) {
+				req := authRequest(http.MethodPost, path, test.body, testOrigin, authJSON, f.cookie)
+				if path == "/external/api/v1/trial" {
+					req = authRequest(http.MethodPost, path, test.body, "", authJSON, nil)
+					req.Header.Set("Authorization", "Bearer "+token.Secret)
+				}
+
+				before := calls
+				if test.field != "" {
+					rec := serveAuth(t, f.api, req, http.StatusBadRequest)
+					assertJSON(t, rec, `{"error":{"code":"validation","field":"`+test.field+`","message":"is required"}}`)
+					if calls != before {
+						t.Fatal("invalid request reached the trial runner")
+					}
+
+					return
+				}
+
+				rec := serveAuth(t, f.api, req, http.StatusOK)
+				if calls != before+1 || !reflect.DeepEqual(jsonBody[trialResponse](t, rec).Feed, &trialFeed{Items: []trialItem{}}) {
+					t.Fatalf("expected one trial with an empty preview, got %s", rec.Body)
+				}
+			})
+		}
 	}
 }
 

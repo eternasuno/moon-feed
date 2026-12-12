@@ -121,8 +121,8 @@ func (s *Scheduler) poll(ctx context.Context, cancel context.CancelCauseFunc, ac
 	}
 
 	for _, id := range due {
-		if err := s.Runner.Gate.Acquire(ctx); err != nil {
-			return err
+		if !s.Runner.Gate.TryAcquire() {
+			return nil
 		}
 
 		claim, err := s.claim(ctx, id)

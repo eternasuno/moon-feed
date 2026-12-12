@@ -173,10 +173,10 @@ test('shows a save validation error and marks the syntax error line', async () =
   expect(lines[1]).not.toHaveClass('bg-error/20!');
 });
 
-test('restores an autosaved draft with an unsaved notice', async () => {
+test('flushes a draft on unmount and restores it with an unsaved notice', async () => {
   renderApp(route);
   replaceCode(await findEditor(), changedCode);
-  fireEvent(window, new Event('pagehide'));
+  expect(localStorage.getItem(draftKey)).toBeNull();
   cleanupApp();
 
   expect(localStorage.getItem(draftKey)).toBe(changedCode);
@@ -193,7 +193,11 @@ const expectTrialItems = async (user: ReturnType<typeof renderApp>['user']) => {
   expect(mail).toBeVisible();
   const time = headline.closest('li')?.querySelector('time');
   expect(time).toHaveAttribute('datetime', new Date(now).toISOString());
-  expect(time).toHaveAttribute('title', expect.stringContaining('Dec 1, 2026'));
+  const localDateTime = new Intl.DateTimeFormat('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(now);
+  expect(time).toHaveAttribute('title', localDateTime);
   const preview = screen.getByText('Preview', { selector: 'strong' });
   expect(preview).not.toBeVisible();
 

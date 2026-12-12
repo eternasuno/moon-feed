@@ -147,7 +147,12 @@ func TestClientPipeCancelsFetch(t *testing.T) {
 	go func() {
 		result <- client.Run(ctx, &pipeHost{}, pipeScript(`ctx.http.fetch("https://192.0.2.1/"); return {}`))
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case got := <-result:
+		t.Fatalf("worker returned before entering the fetch transport: %+v", got)
+	}
+
 	cancel(cause)
 	if got := <-result; !errors.Is(got.Err, cause) {
 		t.Fatalf("Run error = %v, want %v", got.Err, cause)

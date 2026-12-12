@@ -13,7 +13,7 @@ This document lists what the admin frontend must do. For frontend layout, visual
 - **Theme preference.** System, light or dark; saved in `localStorage['moonfeed.theme']`; system follows the OS preference.
 - **Session.** Every page except sign-in requires a session (`GET /api/session`). Without one the user is sent to sign-in. Any request answered with 401 (other than sign-in and the session check) sends the user to sign-in.
 - **Requests.** Mutations send JSON (`Content-Type: application/json`, which the server's CSRF check requires). Requests started by a page are cancelled when the user leaves it; late answers never update a page the user has left.
-- **Errors.** Server errors have the form `{error: {code, message, field?}}`. Users see a translated message per `code` (`validation`, `not_found`, `upstream`, `script`, `unauthorized`, `rate_limited`, `forbidden`, `internal`, `network` for connection failures); for `validation`, `upstream` and `script` the server message is appended (e.g. "请检查输入。 must be at least 15"); unknown codes show the server message. When `field` names an input of the form being submitted, the error is attached to that input (and announced to assistive technology); otherwise it is shown for the whole form. Editing the form clears the error.
+- **Errors.** Server errors have the form `{error: {code, message, field?}}`. Users see a translated message per `code` (`validation`, `not_found`, `unauthorized`, `rate_limited`, `forbidden`, `internal`, `network` for connection failures); for `validation` the server message is appended (e.g. "请检查输入。 must be at least 15"); unknown codes show the server message. When `field` names an input of the form being submitted, the error is attached to that input (and announced to assistive technology); otherwise it is shown for the whole form. Editing the form clears the error.
 - **Loading.** Each page indicates loading. If loading fails it shows the error and offers a retry.
 - **Feedback.** Successful saves and deletions, and copy actions, produce a short confirmation; failures of background actions (e.g. logout) produce an error notice.
 - **Times** are shown relative ("2 minutes ago", locale-aware, refreshing at least every 30 s) with the absolute date-time available; a missing time reads "Never".
@@ -38,7 +38,7 @@ This document lists what the admin frontend must do. For frontend layout, visual
 
 Data: `GET /api/stats`, `GET /api/scripts`.
 
-- **Overview numbers**: total scripts, scripts whose last run succeeded, scripts whose last run failed, feeds, paused scripts, running now, and today's LLM tokens as "used / limit" (limit 0 → "unlimited"; numbers locale-formatted).
+- **Overview numbers**: total scripts, scripts whose last run succeeded, scripts whose last run failed, feeds, paused scripts, running now, and today's LLM tokens as "used / limit" (limit 0 → "unlimited"; token counts in K/M/B with K as the smallest unit and at most one decimal, e.g. 1.2K, 3.4M; other numbers locale-formatted).
 - **Failed filter**: the user can toggle a filter that shows only scripts whose last run failed; the toggle state is exposed; an empty filtered result says there are no failed scripts.
 - **Script list** (server order), per script: name (opens the script), run status (running while `state=running`; otherwise succeeded/failed from `last_run`; otherwise "never run"), paused status when `status=paused`, a lock badge when `auth_required` is true, last run time (`started_at` while running, else `last_run.started_at`), last success time, last error if any, an action to copy its output URL (`output_url`), and an action to duplicate it (opens `/scripts/new?from={id}`).
 - No scripts → an empty-state message. Action: create a new script (`/scripts/new`).
@@ -59,7 +59,7 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 - **Scheduling and defaults**: concurrent workers (1–8), default run interval (15–525600 min), default maximum items (1–500), default run timeout (30–3600 s), default memory limit (16–1024 MiB), default cache limit (1–1024 MiB).
 - **Fetching**: user agent (required).
 - **Browserless**: endpoint URL (optional, empty disables), token (secret).
-- **LLM**: base URL (optional, empty disables), API key (secret), default model, request timeout (5–600 s), daily token limit (≥ 0, 0 = unlimited).
+- **LLM**: base URL (optional, empty disables), API key (secret), default model, request timeout (5–600 s), daily token limit entered in K tokens (≥ 0, at most one decimal, 0 = unlimited). When the base URL is set, the default model and an API key (a saved one counts unless it is being deleted) are required.
 - **Output authentication**. RSS username (`rss_auth_username`, optional, no colon or ASCII control characters) and RSS password (`rss_auth_password`, secret, empty or at least 16 Unicode code points, no ASCII control characters). Protected outputs accept only HTTP Basic with both credentials.
 - Values are prefilled; numbers show their unit and enforce their ranges before submit.
 - **Secrets** are never displayed: the input starts empty and its description says "Not set." or "Set (••••3456); leave empty to keep it."; when a secret is set the user can choose to clear it. Payload: clear chosen → `""`; blank → `null` (unchanged); otherwise the typed value. Endpoint, base URL and model are trimmed.

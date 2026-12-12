@@ -168,6 +168,26 @@ func TestDecodeDropsArrayNulls(t *testing.T) {
 	}
 }
 
+func TestDecodeDepth(t *testing.T) {
+	withinLimit := strings.Repeat("[", 64) + `"\"\\` + strings.Repeat("[{", 65) + `"` + strings.Repeat("]", 64)
+	tooDeep := "[" + withinLimit + "]"
+	if _, err := luavalue.Decode([]byte(withinLimit)); err != nil {
+		t.Fatalf("Decode at depth 64: %v", err)
+	}
+
+	for name, input := range map[string]string{
+		"depth 65":      tooDeep,
+		"duplicate key": `{"a":` + tooDeep + `,"a":1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := luavalue.Decode([]byte(input))
+			if err == nil || err.Error() != "nesting depth exceeds 64" {
+				t.Fatalf("Decode error = %v, want nesting depth exceeds 64", err)
+			}
+		})
+	}
+}
+
 func TestJSONErrors(t *testing.T) {
 	for _, input := range []string{"1 true", "{", "1e500"} {
 		if _, err := luavalue.Decode([]byte(input)); err == nil {
