@@ -104,6 +104,7 @@ func TestCreateToken(t *testing.T) {
 }
 
 func TestCreateValidatesName(t *testing.T) {
+	service, _ := newService(t)
 	for _, tc := range []struct {
 		label, name, message string
 	}{
@@ -115,7 +116,6 @@ func TestCreateValidatesName(t *testing.T) {
 		{"delete control", "a\x7fb", "must not contain control characters"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			service, _ := newService(t)
 			created, err := service.Create(t.Context(), apitoken.CreateInput{Name: tc.name})
 			if tc.message != "" {
 				requireValidation(t, err, "name", tc.message)

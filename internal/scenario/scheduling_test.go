@@ -11,8 +11,8 @@ import (
 
 func TestSchedulingRuns_FirstRunRightAfterCreation(t *testing.T) {
 	f := newFixture(t)
-	f.startScheduler(t)
-	<-f.clock.ready
+	run := f.startScheduler(t)
+	run.wait(t, f.clock.ready)
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	feed := f.createFeed(t, "S", rssURL, nil)
 	p := f.createScript(t, "Has selection", feedTitle, feed.ID)
@@ -24,7 +24,7 @@ func TestSchedulingRuns_FirstRunRightAfterCreation(t *testing.T) {
 	}
 
 	f.clock.Advance(pollInterval)
-	<-f.clock.ready
+	run.wait(t, f.clock.ready)
 	f.drainRuns(t)
 	f.published(t, p, "RSS channel")
 	f.published(t, q, "Empty")
@@ -40,10 +40,10 @@ func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 	id := f.createScript(t, "P", feedTitle, feed.ID)
 	started := f.clock.Now()
 	blocked := f.transport.block(rssURL, oneRSS)
-	f.startSchedulerWithBlockedFetch(t, blocked)
+	schedule := f.startSchedulerWithBlockedFetch(t, blocked)
 
 	f.clock.Advance(55 * time.Minute)
-	<-f.clock.ready
+	schedule.wait(t, f.clock.ready)
 	if next := f.script(t, id).NextRunAt; next != nil {
 		t.Fatalf("running script still has a scheduled run at %d", *next)
 	}
@@ -55,7 +55,7 @@ func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 	// The production run deadline tops out at one hour. A 70-minute run
 	// therefore fails, and its interval must still count from finalization.
 	f.clock.Advance(15 * time.Minute)
-	<-f.clock.ready
+	schedule.wait(t, f.clock.ready)
 	close(blocked.release)
 	f.drainRuns(t)
 	run := f.assertFailure(t, id, "run deadline exceeded")
@@ -67,14 +67,14 @@ func TestSchedulingRuns_IntervalCountsFromTheEndOfThePreviousRun(t *testing.T) {
 	f.assertDueAt(t, id, started.Add(130*time.Minute))
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	f.clock.Advance(55 * time.Minute)
-	<-f.clock.ready
+	schedule.wait(t, f.clock.ready)
 	f.drainRuns(t)
 	if got := f.transport.count(rssURL); got != 2 {
 		t.Fatalf("script ran before 12:10, request count %d", got)
 	}
 
 	f.clock.Advance(5 * time.Minute)
-	<-f.clock.ready
+	schedule.wait(t, f.clock.ready)
 	f.drainRuns(t)
 	f.published(t, id, "RSS channel")
 }
@@ -156,8 +156,8 @@ func TestSchedulingRuns_Restart(t *testing.T) {
 	feed := f.createFeed(t, "S", rssURL, nil)
 	id := f.createScript(t, "P", feedTitle, feed.ID)
 	blocked := f.transport.block(rssURL, oneRSS)
-	stop := f.startSchedulerWithBlockedFetch(t, blocked)
-	stop()
+	schedule := f.startSchedulerWithBlockedFetch(t, blocked)
+	schedule.stop()
 	if state := f.script(t, id); state.State != "running" || state.LastRun != nil {
 		t.Fatalf("shutdown did not leave an interrupted claim: %+v", state)
 	}

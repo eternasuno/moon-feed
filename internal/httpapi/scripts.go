@@ -17,11 +17,11 @@ type scriptDetail struct {
 }
 
 func (s *server) toScriptDetail(script catalog.ScriptDetail) scriptDetail {
-	return scriptDetail{ScriptDetail: script, OutputURL: s.outputURL(script.ID)}
+	return scriptDetail{ScriptDetail: script, OutputURL: s.outputURLPrefix() + script.ID + ".xml"}
 }
 
-func (s *server) outputURL(id string) string {
-	return s.Config.AppURL.String() + "/rss/" + id + ".xml"
+func (s *server) outputURLPrefix() string {
+	return s.Config.AppURL.String() + "/rss/"
 }
 
 func (s *server) handleListScripts(w http.ResponseWriter, r *http.Request) {
@@ -32,9 +32,10 @@ func (s *server) handleListScripts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	prefix := s.outputURLPrefix()
 	result := make([]scriptSummary, 0, len(scripts))
 	for _, script := range scripts {
-		result = append(result, scriptSummary{ScriptSummary: script, OutputURL: s.outputURL(script.ID)})
+		result = append(result, scriptSummary{ScriptSummary: script, OutputURL: prefix + script.ID + ".xml"})
 	}
 
 	writeJSON(w, http.StatusOK, result)

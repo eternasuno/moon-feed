@@ -11,7 +11,7 @@ import (
 
 type trialRequest struct {
 	ScriptID   string   `json:"script_id,omitempty"`
-	Code       string   `json:"code"`
+	Code       *string  `json:"code"`
 	FeedIDs    []string `json:"feed_ids"`
 	TimeoutSec *int     `json:"timeout_sec,omitempty"`
 	MemoryMiB  *int     `json:"memory_mib,omitempty"`
@@ -49,7 +49,22 @@ func (s *server) handleTrial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.Trial.Trial(r.Context(), runner.TrialRequest(input))
+	if input.Code == nil {
+		s.writeTrialError(w, r, apperr.Validation("code", "is required"))
+
+		return
+	}
+
+	if input.FeedIDs == nil {
+		s.writeTrialError(w, r, apperr.Validation("feed_ids", "is required"))
+
+		return
+	}
+
+	result, err := s.Trial.Trial(r.Context(), runner.TrialRequest{
+		ScriptID: input.ScriptID, Code: *input.Code, FeedIDs: input.FeedIDs,
+		TimeoutSec: input.TimeoutSec, MemoryMiB: input.MemoryMiB,
+	})
 	if err != nil {
 		s.writeTrialError(w, r, err)
 
@@ -79,11 +94,13 @@ func toTrialFeed(feed *rss.Channel) *trialFeed {
 		return nil
 	}
 
-	channel := rss.Preview(*feed)
-	items := make([]trialItem, 0, len(channel.Items))
-	for _, item := range channel.Items {
-		items = append(items, trialItem(item))
+	items := make([]trialItem, len(feed.Items))
+	for i, item := range feed.Items {
+		item.Description = rss.SanitizePreviewDescription(item.Description)
+		items[i] = trialItem(item)
 	}
 
-	return &trialFeed{Title: channel.Title, Link: channel.Link, Description: channel.Description, Items: items}
+	return &trialFeed{
+		Title: feed.Title, Link: feed.Link, Description: rss.SanitizePreviewDescription(feed.Description), Items: items,
+	}
 }

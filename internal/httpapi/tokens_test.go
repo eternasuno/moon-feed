@@ -33,18 +33,20 @@ func TestTokenManagement(t *testing.T) {
 }
 
 func TestTokenMutationsRequireCSRF(t *testing.T) {
-	f := newRouteFixture(t, nil)
+	api, _ := newAuthAPI("https")
+	cookie := loginCookie(t, api, "https", authJSON)
+	origin := "https://" + authHost
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, "/api/tokens"},
 		{http.MethodDelete, "/api/tokens/unknown"},
 	} {
 		for _, tc := range []struct{ origin, contentType string }{
 			{"https://other.example", authJSON},
-			{testOrigin, ""},
-			{testOrigin, "text/plain"},
+			{origin, ""},
+			{origin, "text/plain"},
 		} {
-			req := authRequest(route.method, route.path, `{"name":"Example"}`, tc.origin, tc.contentType, f.cookie)
-			assertErrorCode(t, serveAuth(t, f.api, req, http.StatusForbidden), "forbidden")
+			req := authRequest(route.method, route.path, `{"name":"Example"}`, tc.origin, tc.contentType, cookie)
+			assertErrorCode(t, serveAuth(t, api, req, http.StatusForbidden), "forbidden")
 		}
 	}
 }
@@ -58,8 +60,10 @@ func TestTokenValidation(t *testing.T) {
 }
 
 func TestAPIDocs(t *testing.T) {
-	f := newRouteFixture(t, nil)
-	rec := f.request(t, http.MethodGet, "/api/api-docs", "", http.StatusOK)
+	api, _ := newAuthAPI("https")
+	cookie := loginCookie(t, api, "https", authJSON)
+	req := authRequest(http.MethodGet, "/api/api-docs", "", "", "", cookie)
+	rec := serveAuth(t, api, req, http.StatusOK)
 	if rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || rec.Body.String() != string(apidocs.Markdown()) {
 		t.Fatal("API docs response differs from the embedded Markdown")
 	}
