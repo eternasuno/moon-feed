@@ -68,7 +68,8 @@ func (h *childHost) fetchFeed(ctx context.Context, config model.Feed, dest *mode
 }
 
 func feedTextBytes(feed model.FeedData) uint64 {
-	size := uint64(len(feed.ID)) + uint64(len(feed.URL)) + optionalTextBytes(feed.Title, feed.Link, feed.Description)
+	size := uint64(len(feed.ID)) + uint64(len(feed.Name)) + uint64(len(feed.URL))
+	size += optionalTextBytes(feed.Title, feed.Link, feed.Description)
 	for _, item := range feed.Items {
 		size += uint64(len(item.ID)) + optionalTextBytes(item.Title, item.Link, item.Description, item.Content)
 	}
