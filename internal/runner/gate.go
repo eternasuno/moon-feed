@@ -29,6 +29,16 @@ func (g *Gate) Acquire(ctx context.Context) error {
 	return nil
 }
 
+// TryAcquire takes a free slot without waiting.
+func (g *Gate) TryAcquire() bool {
+	select {
+	case g.slots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 // Release frees an acquired slot.
 func (g *Gate) Release() {
 	<-g.slots

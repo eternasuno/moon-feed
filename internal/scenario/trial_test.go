@@ -148,12 +148,15 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 }
 
 func TestSchedulingRuns_GlobalConcurrency(t *testing.T) {
-	t.Run("scheduled run waits", func(t *testing.T) { synctest.Test(t, scheduledRunWaitsForSlot) })
+	t.Run("scheduled run defers to next poll", func(t *testing.T) { synctest.Test(t, scheduledRunDefersToNextPoll) })
 	t.Run("trial run waits", func(t *testing.T) { synctest.Test(t, trialRunWaitsForSlot) })
 }
 
-func scheduledRunWaitsForSlot(t *testing.T) {
+func scheduledRunDefersToNextPoll(t *testing.T) {
 	f := newFixture(t)
+	prefs := f.prefs.Get()
+	prefs.DefaultTimeoutSec = 3600
+	f.request(t, http.MethodPut, "/api/settings", prefs, http.StatusOK)
 	const queuedURL = "https://upstream.test/queued"
 	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
 	f.transport.set(atomURL, upstreamResponse{body: oneAtom})
@@ -169,29 +172,10 @@ func scheduledRunWaitsForSlot(t *testing.T) {
 	result := f.startTrial(t, trialInput{Code: feedTitle, FeedIDs: []string{trialFeed.ID}})
 	run.wait(t, trial.entered)
 	queuedID := f.createScript(t, "Waiting", feedTitle, queuedFeed.ID)
+	f.checkFullPoll(t, queuedID, trial, result)
 	f.clock.Advance(pollInterval)
-	synctest.Wait()
-	select {
-	case <-queued.entered:
-		t.Fatal("third run fetched while both slots were occupied")
-	case <-f.clock.ready:
-		t.Fatal("scheduler passed a due script while both slots were occupied")
-	default:
-	}
-
-	if state := f.script(t, queuedID); state.State != "idle" || state.LastRun != nil {
-		t.Fatalf("queued script started before a slot was released: %+v", state)
-	}
-
-	close(trial.release)
 	run.wait(t, queued.entered)
 	run.wait(t, f.clock.ready)
-	rec := <-result
-	if rec.Code != http.StatusOK {
-		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
-	}
-
-	assertPreview(t, decode[trialResult](t, rec), "Atom channel")
 	if state := f.script(t, id); state.State != "running" {
 		t.Fatalf("queued run should start while the first run is still active: %+v", state)
 	}
@@ -201,6 +185,34 @@ func scheduledRunWaitsForSlot(t *testing.T) {
 	f.drainRuns(t)
 	f.published(t, id, "RSS channel")
 	f.published(t, queuedID, "RSS channel")
+}
+
+func (f *fixture) checkFullPoll(t *testing.T, queuedID string, trial *fetchBarrier, result <-chan *httptest.ResponseRecorder) {
+	t.Helper()
+	due := f.clock.Now()
+	f.clock.Advance(pollInterval)
+	synctest.Wait()
+	select {
+	case <-f.clock.ready:
+	default:
+		t.Fatal("scheduler blocked on the full gate")
+	}
+
+	f.assertDueAt(t, queuedID, due)
+
+	if state := f.script(t, queuedID); state.State != "idle" || state.LastRun != nil {
+		t.Fatalf("queued script started before a slot was released: %+v", state)
+	}
+
+	close(trial.release)
+	rec := <-result
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
+	}
+
+	assertPreview(t, decode[trialResult](t, rec), "Atom channel")
+	synctest.Wait()
+	f.assertDueAt(t, queuedID, due)
 }
 
 func trialRunWaitsForSlot(t *testing.T) {
