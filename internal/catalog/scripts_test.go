@@ -48,6 +48,41 @@ func TestScriptCRUD(t *testing.T) {
 	assertScriptDeleted(t, svc, script.ID)
 }
 
+func TestScriptFeedSelectionOrder(t *testing.T) {
+	svc, clock := newService(t)
+	ctx := t.Context()
+	getFeed := require[catalog.Feed](t)
+	getScript := require[catalog.ScriptDetail](t)
+	first := getFeed(svc.CreateFeed(ctx, catalog.FeedInput{Name: "First", URL: feedURL}))
+	second := getFeed(svc.CreateFeed(ctx, catalog.FeedInput{Name: "Second", URL: feedURL + "/second"}))
+	third := getFeed(svc.CreateFeed(ctx, catalog.FeedInput{Name: "Third", URL: feedURL + "/third"}))
+
+	script := getScript(svc.CreateScript(ctx, catalog.ScriptInput{
+		Name: "Script", FeedIDs: []string{third.ID, first.ID, third.ID},
+	}))
+	want := []string{third.ID, first.ID}
+	if !slices.Equal(script.FeedIDs, want) {
+		t.Errorf("created selection = %v, want %v", script.FeedIDs, want)
+	}
+
+	if got := getScript(svc.GetScript(ctx, script.ID)); !slices.Equal(got.FeedIDs, want) {
+		t.Errorf("stored selection = %v, want %v", got.FeedIDs, want)
+	}
+
+	clock.Advance(time.Minute)
+	feeds := []string{second.ID, third.ID, second.ID, first.ID}
+	updated := getScript(svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{FeedIDs: &feeds}))
+	want = []string{second.ID, third.ID, first.ID}
+	if !slices.Equal(updated.FeedIDs, want) {
+		t.Errorf("updated selection = %v, want %v", updated.FeedIDs, want)
+	}
+
+	assertDue(t, svc, script.ID, script.NextRunAt)
+	if !reflect.DeepEqual(updated.NextRunAt, script.NextRunAt) {
+		t.Errorf("updated next_run_at = %v, want %v", updated.NextRunAt, script.NextRunAt)
+	}
+}
+
 func TestScriptAuthRequired(t *testing.T) {
 	svc, clock := newService(t)
 	ctx := t.Context()
@@ -95,6 +130,8 @@ func assertScriptDeleted(t *testing.T, svc *catalog.Service, id string) {
 	assertMissing(t, err)
 	_, err = svc.UpdateScript(ctx, id, catalog.ScriptPatch{})
 	assertMissing(t, err)
+	_, err = svc.UpdateScript(ctx, id, catalog.ScriptPatch{FeedIDs: &[]string{"missing"}})
+	assertMissing(t, err)
 	assertMissing(t, svc.DeleteScript(ctx, id))
 	if got := require[[]catalog.ScriptSummary](t)(svc.ListScripts(ctx)); got == nil || len(got) != 0 {
 		t.Errorf("list after delete = %#v, want empty array", got)
@@ -127,8 +164,11 @@ func TestScriptValidationAndRollback(t *testing.T) {
 	script := get(svc.CreateScript(ctx, catalog.ScriptInput{Name: "Original", Code: "return {}", FeedIDs: []string{feed.ID}}))
 	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Code: new("broken"), IntervalMin: catalog.Some(0)})
 	assertValidation(t, err, "code", syntaxMessage)
-	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{Name: new("Unsaved"), FeedIDs: &[]string{"missing"}})
-	assertValidation(t, err, "feed_ids", `unknown feed "missing"`)
+	other := require[catalog.Feed](t)(svc.CreateFeed(ctx, catalog.FeedInput{URL: feedURL}))
+	_, err = svc.UpdateScript(ctx, script.ID, catalog.ScriptPatch{
+		Name: new("Unsaved"), FeedIDs: &[]string{other.ID, "z-missing", "a-missing", "z-missing"},
+	})
+	assertValidation(t, err, "feed_ids", `unknown feed "z-missing"`)
 	if got := get(svc.GetScript(ctx, script.ID)); !reflect.DeepEqual(got, script) {
 		t.Errorf("script after rejected patches = %+v, want %+v", got, script)
 	}
@@ -165,25 +205,21 @@ func TestChangingIntervalBeforeFirstRun(t *testing.T) {
 	assertDue(t, svc, script.ID, new(clock.Now().UnixMilli()))
 }
 
-func assertDue(t *testing.T, svc *catalog.Service, id string, want *int64) {
+func assertDue(t *testing.T, svc *catalog.Service, id string, due *int64) {
 	t.Helper()
-	var got *int64
+	var got sql.NullInt64
 	if err := svc.DB.Read.QueryRowContext(t.Context(), `SELECT next_run_at FROM jobs WHERE script_id = ?`, id).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("next_run_at = %v, want %v", sql.NullInt64{Int64: dereference(got), Valid: got != nil},
-			sql.NullInt64{Int64: dereference(want), Valid: want != nil})
-	}
-}
-
-func dereference(value *int64) int64 {
-	if value != nil {
-		return *value
+	var want sql.NullInt64
+	if due != nil {
+		want = sql.NullInt64{Int64: *due, Valid: true}
 	}
 
-	return 0
+	if got != want {
+		t.Errorf("next_run_at = %v, want %v", got, want)
+	}
 }
 
 func TestScriptRunDetailsAndCacheLifecycle(t *testing.T) {
