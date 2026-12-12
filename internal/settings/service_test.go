@@ -91,6 +91,32 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 	assertSameRows(t, readSettingsRows(t, db), after)
 }
 
+func TestUpdateAppliesToLatestSavedSettings(t *testing.T) {
+	db := openSettingsStore(t)
+	svc := loadSettings(t, db, ids.Sequence(), "test")
+	first := svc.Get()
+	first.LLMAPIKey = "rotated-key"
+	if err := svc.Save(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.Update(t.Context(), func(current settings.Settings) settings.Settings {
+		current.UserAgent = "updated-agent/1.0"
+
+		return current
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.LLMAPIKey != "rotated-key" || got.UserAgent != "updated-agent/1.0" {
+		t.Fatalf("Update() = %+v, want rotated key kept and user agent changed", got)
+	}
+
+	assertSettings(t, svc.Get(), got)
+	assertStoredSettings(t, readSettingsRows(t, db), got)
+}
+
 func TestSaveRejectsInvalidSettings(t *testing.T) {
 	db := openSettingsStore(t)
 	svc := loadSettings(t, db, ids.Sequence(), "test")

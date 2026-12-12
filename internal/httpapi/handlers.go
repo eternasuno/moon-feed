@@ -45,12 +45,15 @@ func (s *server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v, current := input.Settings, s.Settings.Get()
-	v.BrowserlessToken = keepSecret(input.BrowserlessToken, current.BrowserlessToken)
-	v.LLMAPIKey = keepSecret(input.LLMAPIKey, current.LLMAPIKey)
-	v.RSSAuthPassword = keepSecret(input.RSSAuthPassword, current.RSSAuthPassword)
+	v, err := s.Settings.Update(r.Context(), func(current settings.Settings) settings.Settings {
+		v := input.Settings
+		v.BrowserlessToken = keepSecret(input.BrowserlessToken, current.BrowserlessToken)
+		v.LLMAPIKey = keepSecret(input.LLMAPIKey, current.LLMAPIKey)
+		v.RSSAuthPassword = keepSecret(input.RSSAuthPassword, current.RSSAuthPassword)
 
-	if err := s.Settings.Save(r.Context(), v); err != nil {
+		return v
+	})
+	if err != nil {
 		var validation *settings.ValidationError
 		if errors.As(err, &validation) {
 			err = apperr.Validation(validation.Field, validation.Message)
