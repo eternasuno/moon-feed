@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	rt "github.com/arnodel/golua/runtime"
@@ -27,7 +28,8 @@ func ToGo(v rt.Value, budget int) (any, error) {
 		remaining: budget,
 	}
 
-	converted, err := state.value(v, "", 0)
+	var path [maxDepth]rt.Value
+	converted, err := state.value(v, path[:0])
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +37,7 @@ func ToGo(v rt.Value, budget int) (any, error) {
 	return converted, nil
 }
 
-func (c *conversion) value(v rt.Value, path string, depth int) (any, error) {
+func (c *conversion) value(v rt.Value, path []rt.Value) (any, error) {
 	switch v.Type() {
 	case rt.NilType:
 		return nil, c.spend(4)
@@ -62,14 +64,14 @@ func (c *conversion) value(v rt.Value, path string, depth int) (any, error) {
 		value := v.AsString()
 		return value, c.string(value, path, "invalid UTF-8 string")
 	case rt.TableType:
-		return c.table(v.AsTable(), path, depth)
+		return c.table(v.AsTable(), path)
 	default:
 		return nil, pathError(path, "unsupported "+v.TypeName())
 	}
 }
 
-func (c *conversion) table(table *rt.Table, path string, depth int) (any, error) {
-	if depth == maxDepth {
+func (c *conversion) table(table *rt.Table, path []rt.Value) (any, error) {
+	if len(path) == maxDepth {
 		return nil, pathError(path, "nesting depth exceeds 64")
 	}
 
@@ -90,13 +92,13 @@ func (c *conversion) table(table *rt.Table, path string, depth int) (any, error)
 	}
 
 	if key.Type() == rt.StringType {
-		return c.object(table, key, value, path, depth+1)
+		return c.object(table, key, value, path)
 	}
 
-	return c.array(table, key, value, path, depth+1)
+	return c.array(table, key, value, path)
 }
 
-func (c *conversion) object(table *rt.Table, key, value rt.Value, path string, depth int) (any, error) {
+func (c *conversion) object(table *rt.Table, key, value rt.Value, path []rt.Value) (any, error) {
 	result := make(map[string]any)
 	for ; !key.IsNil(); key, value, _ = table.Next(key) {
 		if err := checkKey(key, rt.StringType, path); err != nil {
@@ -112,7 +114,7 @@ func (c *conversion) object(table *rt.Table, key, value rt.Value, path string, d
 			return nil, err
 		}
 
-		converted, err := c.value(value, path+"."+name, depth)
+		converted, err := c.value(value, append(path, key))
 		if err != nil {
 			return nil, err
 		}
@@ -123,51 +125,63 @@ func (c *conversion) object(table *rt.Table, key, value rt.Value, path string, d
 	return result, nil
 }
 
-func (c *conversion) array(table *rt.Table, key, value rt.Value, path string, depth int) (any, error) {
-	entries := make(map[int64]any)
-
+func (c *conversion) array(table *rt.Table, key, value rt.Value, path []rt.Value) (any, error) {
+	var result []any
+	var entries map[int64]any
 	for ; !key.IsNil(); key, value, _ = table.Next(key) {
 		if err := checkKey(key, rt.IntType, path); err != nil {
 			return nil, err
 		}
 
-		index := key.AsInt()
-		itemPath := indexPath(path, index)
-		if index <= 0 {
-			return nil, pathError(itemPath, "sparse array")
-		}
-
-		if err := c.spendEntry(len(entries), 0); err != nil {
-			return nil, err
-		}
-
-		converted, err := c.value(value, itemPath, depth)
+		converted, err := c.arrayItem(key, value, path, len(result)+len(entries))
 		if err != nil {
 			return nil, err
+		}
+
+		index := key.AsInt()
+		if entries == nil && index == int64(len(result))+1 {
+			result = append(result, converted)
+			continue
+		}
+
+		if entries == nil {
+			entries = make(map[int64]any)
 		}
 
 		entries[index] = converted
 	}
 
-	return orderArray(entries, path)
+	return orderArray(result, entries, path)
 }
 
-func orderArray(entries map[int64]any, path string) ([]any, error) {
-	result := make([]any, len(entries))
-	for offset := range result {
-		index := int64(offset) + 1
+func (c *conversion) arrayItem(key, value rt.Value, path []rt.Value, previousEntries int) (any, error) {
+	path = append(path, key)
+	if key.AsInt() <= 0 {
+		return nil, pathError(path, "sparse array")
+	}
+
+	if err := c.spendEntry(previousEntries, 0); err != nil {
+		return nil, err
+	}
+
+	return c.value(value, path)
+}
+
+func orderArray(result []any, entries map[int64]any, path []rt.Value) ([]any, error) {
+	for range len(entries) {
+		index := int64(len(result)) + 1
 		value, exists := entries[index]
 		if !exists {
-			return nil, pathError(indexPath(path, index), "sparse array")
+			return nil, pathError(append(path, rt.IntValue(index)), "sparse array")
 		}
 
-		result[offset] = value
+		result = append(result, value)
 	}
 
 	return result, nil
 }
 
-func checkKey(key rt.Value, expected rt.ValueType, path string) error {
+func checkKey(key rt.Value, expected rt.ValueType, path []rt.Value) error {
 	switch key.Type() {
 	case expected:
 		return nil
@@ -178,16 +192,25 @@ func checkKey(key rt.Value, expected rt.ValueType, path string) error {
 	}
 }
 
-func indexPath(path string, index int64) string {
-	return path + "[" + strconv.FormatInt(index, 10) + "]"
-}
-
-func pathError(path, reason string) error {
-	if path == "" {
-		path = "$"
+func pathError(path []rt.Value, reason string) error {
+	var text strings.Builder
+	if len(path) == 0 {
+		text.WriteByte('$')
 	}
 
-	return fmt.Errorf("%s: %s", path, reason)
+	for _, key := range path {
+		if key.Type() == rt.StringType {
+			text.WriteByte('.')
+			text.WriteString(key.AsString())
+			continue
+		}
+
+		text.WriteByte('[')
+		text.WriteString(strconv.FormatInt(key.AsInt(), 10))
+		text.WriteByte(']')
+	}
+
+	return fmt.Errorf("%s: %s", text.String(), reason)
 }
 
 func (c *conversion) spend(size int) error {
@@ -209,7 +232,7 @@ func (c *conversion) spendEntry(previousEntries, colonBytes int) error {
 	return c.spend(colonBytes)
 }
 
-func (c *conversion) string(value, path, invalidReason string) error {
+func (c *conversion) string(value string, path []rt.Value, invalidReason string) error {
 	if err := c.spend(len(value)); err != nil {
 		return err
 	}

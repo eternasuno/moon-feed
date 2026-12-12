@@ -29,9 +29,9 @@ func TestJSONDecodesValues(t *testing.T) {
 
 func TestJSONDecodeReturnsOrdinaryFailures(t *testing.T) {
 	cases := map[string]string{
-		`"{bad"`:                       "invalid JSON",
-		`"[1] [2]"`:                    "invalid JSON: trailing data",
-		`string.rep(" ", 5 << 20 + 1)`: "json too large",
+		`"{bad"`:                         "invalid JSON",
+		`"[1] [2]"`:                      "invalid JSON: trailing data",
+		`string.rep(" ", (5 << 20) + 1)`: "json too large",
 	}
 	for arg, want := range cases {
 		t.Run(want, func(t *testing.T) {
@@ -43,6 +43,17 @@ func TestJSONDecodeReturnsOrdinaryFailures(t *testing.T) {
 				t.Fatalf("Run = %+v, want err starting with %q", result, want)
 			}
 		})
+	}
+}
+
+func TestJSONDecodeAcceptsInputAtSizeLimit(t *testing.T) {
+	code := `
+		local value = assert(ctx.json.decode("1" .. string.rep(" ", (5 << 20) - 1)))
+		return {value}`
+	result := sandbox.Run(t.Context(), code, &fakeHost{}, sandbox.DefaultLimits)
+	want := []any{int64(1)}
+	if result.Err != nil || !reflect.DeepEqual(result.Value, want) {
+		t.Fatalf("Run = %+v, want %v", result, want)
 	}
 }
 

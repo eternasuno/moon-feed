@@ -11,21 +11,19 @@ func (run *execution) luaFeeds(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		return nil, err
 	}
 
-	if !run.feedsRead {
-		run.feedsRead = true
-		run.feeds, run.feedsErr = run.host.Feeds(run.ctx)
+	if run.feeds == nil {
+		feeds, err := run.host.Feeds(run.ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		run.feeds = make([]any, len(feeds))
+		for i, feed := range feeds {
+			run.feeds[i] = feedValue(feed)
+		}
 	}
 
-	if run.feedsErr != nil {
-		return nil, run.feedsErr
-	}
-
-	value := make([]any, len(run.feeds))
-	for i, feed := range run.feeds {
-		value[i] = feedValue(feed)
-	}
-
-	return pushValue(t, c, value)
+	return pushValue(t, c, run.feeds)
 }
 
 func feedValue(feed model.FeedData) map[string]any {
