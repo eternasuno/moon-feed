@@ -317,15 +317,12 @@ func TestTrialUsesDefaultsAfterWaitingForGate(t *testing.T) {
 
 func TestTrialAppliesTimeoutOverride(t *testing.T) {
 	r, fake, _ := fixture(t)
-	entered, release := make(chan struct{}), make(chan struct{})
+	entered := make(chan struct{})
 	useFetchers(r, nil, webFunc(func(ctx context.Context, _ model.FetchRequest) (model.FetchResponse, error) {
 		close(entered)
-		select {
-		case <-ctx.Done():
-			return model.FetchResponse{}, ctx.Err()
-		case <-release:
-			return model.FetchResponse{}, nil
-		}
+		<-ctx.Done()
+
+		return model.FetchResponse{}, ctx.Err()
 	}))
 	var result runner.TrialResult
 	done := make(chan error, 1)
@@ -337,8 +334,7 @@ func TestTrialAppliesTimeoutOverride(t *testing.T) {
 		done <- err
 	}()
 	<-entered
-	fake.Advance(31 * time.Second)
-	close(release)
+	fake.Advance(30 * time.Second)
 	if err := <-done; err != nil || result.OK || result.Error != "run deadline exceeded" {
 		t.Fatalf("trial = %+v, error = %v; want run deadline exceeded", result, err)
 	}
