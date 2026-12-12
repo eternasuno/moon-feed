@@ -45,10 +45,6 @@
 @plugin "@tailwindcss/typography";
 
 /* Focus rings follow the brand colour; error states keep their own colour. */
-:is(.input, .select, .textarea):is(:focus, :focus-within):not(
-  .input-error,
-  .select-error,
-  .textarea-error
-) {
+.input:is(:focus, :focus-within):not(.input-error) {
   --input-color: var(--color-primary);
 }

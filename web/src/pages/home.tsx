@@ -37,8 +37,10 @@ const filters = ['all', 'failed', 'paused'] as const;
 
 type Filter = (typeof filters)[number];
 
-const matches: Record<Filter, (script: ScriptSummary) => boolean> = {
-  all: () => true,
+const matches: Record<
+  Exclude<Filter, 'all'>,
+  (script: ScriptSummary) => boolean
+> = {
   failed: (script) => script.last_run?.status === 'failed',
   paused: (script) => script.status === 'paused',
 };
@@ -49,9 +51,15 @@ const Dashboard = () => {
   const [filter, setFilter] = createSignal<Filter>('all', {
     name: 'script filter',
   });
-  const visible = createMemo(() => scripts().filter(matches[filter()]), {
-    name: 'visible scripts',
-  });
+  const visible = createMemo(
+    () => {
+      const selected = filter();
+      const all = scripts();
+
+      return selected === 'all' ? all : all.filter(matches[selected]);
+    },
+    { name: 'visible scripts' }
+  );
 
   return (
     <>
@@ -144,8 +152,19 @@ const ScriptFilter = (props: {
   onFilter: (filter: Filter) => void;
 }) => {
   const { t, locale } = useI18n();
-  const count = (filter: Filter) =>
-    props.scripts.filter(matches[filter]).length.toLocaleString(locale());
+  const counts = createMemo(
+    () => {
+      const scripts = props.scripts;
+      const result = { all: scripts.length, failed: 0, paused: 0 };
+      for (const script of scripts) {
+        if (matches.failed(script)) result.failed++;
+        if (matches.paused(script)) result.paused++;
+      }
+
+      return result;
+    },
+    { name: 'script filter counts' }
+  );
 
   return (
     <fieldset class="join" aria-label={t('home.filter')}>
@@ -161,7 +180,9 @@ const ScriptFilter = (props: {
             onClick={() => props.onFilter(filter)}
           >
             {t(`home.filter.${filter}`)}
-            <span class="tabular-nums opacity-70">{count(filter)}</span>
+            <span class="tabular-nums opacity-70">
+              {counts()[filter].toLocaleString(locale())}
+            </span>
           </button>
         )}
       </For>

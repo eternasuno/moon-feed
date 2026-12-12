@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import {
+  type Accessor,
   createContext,
   createSignal,
   onSettled,
@@ -21,7 +22,9 @@ const Never = () => {
   return <>{t('time.never')}</>;
 };
 
-const createClock = () => {
+const ClockContext = createContext<Accessor<number>>();
+
+export const ClockProvider = (props: { children: JSX.Element }) => {
   const [now, setNow] = createSignal(Date.now(), { name: 'relative time now' });
   onSettled(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -29,18 +32,10 @@ const createClock = () => {
     return () => window.clearInterval(timer);
   });
 
-  return now;
+  return <ClockContext value={now}>{props.children}</ClockContext>;
 };
 
-const ClockContext = createContext(createClock);
-
-export const ClockProvider = (props: { children: JSX.Element }) => {
-  const now = createClock();
-
-  return <ClockContext value={() => now}>{props.children}</ClockContext>;
-};
-
-export const useNow = () => useContext(ClockContext)();
+export const useNow = () => useContext(ClockContext);
 
 const Timestamp = (props: { value: number }) => {
   const { locale } = useI18n();

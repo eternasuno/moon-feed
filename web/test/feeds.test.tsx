@@ -43,19 +43,23 @@ const exerciseInheritedLimit = async (
   await user.click(useGlobal(editor));
 };
 
-test('adds a feed with a server-provided name', async () => {
-  const feed = makeFeed({ max_items: 12 });
+const openAddFeed = async (feed: ReturnType<typeof makeFeed>) => {
   vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([feed]);
   vi.mocked(create).mockResolvedValue(feed);
   const { user } = renderApp('/feeds');
 
   expect(await screen.findByText('No feeds yet')).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Add feed' }));
-  const dialog = await screen.findByRole('dialog', {
-    name: 'Add feed',
-  });
+  const dialog = await screen.findByRole('dialog', { name: 'Add feed' });
   const editor = within(dialog);
   await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
+
+  return { user, dialog, editor };
+};
+
+test('adds a feed with a server-provided name', async () => {
+  const feed = makeFeed({ max_items: 12 });
+  const { user, dialog, editor } = await openAddFeed(feed);
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
   expect(maxItems).toBeDisabled();
   await user.click(useGlobal(editor));
@@ -77,14 +81,7 @@ test('adds a feed with a server-provided name', async () => {
 
 test('requires a value while the item limit is custom', async () => {
   const feed = makeFeed({ max_items: null });
-  vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([feed]);
-  vi.mocked(create).mockResolvedValue(feed);
-  const { user } = renderApp('/feeds');
-  await user.click(await screen.findByRole('button', { name: 'Add feed' }));
-  const editor = within(
-    await screen.findByRole('dialog', { name: 'Add feed' })
-  );
-  await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
+  const { user, editor } = await openAddFeed(feed);
   const maxItems = editor.getByRole('spinbutton', { name: 'Maximum items' });
   const save = editor.getByRole('button', { name: /^Save feed/ });
 
@@ -156,15 +153,7 @@ test('adds a feed using the global item limit after editing a custom draft', asy
     ...makeSettings(),
     default_max_items: globalMaxItems,
   });
-  vi.mocked(list).mockResolvedValueOnce([]).mockResolvedValue([feed]);
-  vi.mocked(create).mockResolvedValue(feed);
-  const { user } = renderApp('/feeds');
-
-  await user.click(await screen.findByRole('button', { name: 'Add feed' }));
-  const editor = within(
-    await screen.findByRole('dialog', { name: 'Add feed' })
-  );
-  await user.type(editor.getByRole('textbox', { name: 'Feed URL' }), feed.url);
+  const { user, editor } = await openAddFeed(feed);
   await exerciseInheritedLimit(editor, user);
   await user.click(editor.getByRole('button', { name: /^Save feed/ }));
 
