@@ -34,7 +34,6 @@ export const zh = {
   'login.pending': '正在登录…',
   'errors.validation': '请检查输入。',
   'errors.not_found': '找不到请求的资源。',
-  'errors.upstream': '无法读取上游订阅源。',
   'errors.script': '脚本执行失败。',
   'errors.unauthorized': '验证失败，请检查密码或重新登录。',
   'errors.rate_limited': '请求过于频繁，请稍后重试。',
@@ -80,7 +79,6 @@ export const en = {
   'login.pending': 'Signing in…',
   'errors.validation': 'Check the information you entered.',
   'errors.not_found': 'The requested resource was not found.',
-  'errors.upstream': 'Could not read the upstream feed.',
   'errors.script': 'The script failed.',
   'errors.unauthorized':
     'Authentication failed. Check your password or sign in again.',
