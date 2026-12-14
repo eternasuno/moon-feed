@@ -1,5 +1,7 @@
 import { request } from './client';
 import type {
+  CacheEntryDetail,
+  CachePage,
   RunDetail,
   RunSummary,
   ScriptDetail,
@@ -53,6 +55,42 @@ export const trial = (input: TrialRequest, signal?: AbortSignal) =>
 
 export const getScriptDocs = (signal?: AbortSignal) =>
   request<string>('/api/script-docs', { signal });
+
+export const listCache = (
+  id: string,
+  prefix: string,
+  after: string | null,
+  signal?: AbortSignal
+) => {
+  const query = new URLSearchParams();
+  if (prefix) query.set('prefix', prefix);
+  if (after !== null) query.set('after', after);
+
+  const suffix = query.size ? `?${query}` : '';
+
+  return request<CachePage>(`${scriptPath(id)}/cache${suffix}`, { signal });
+};
+
+export const getCacheEntry = (
+  id: string,
+  entryId: string,
+  signal?: AbortSignal
+) =>
+  request<CacheEntryDetail>(
+    `${scriptPath(id)}/cache/${encodeURIComponent(entryId)}`,
+    { signal }
+  );
+
+export const deleteCacheEntries = (
+  id: string,
+  entryIds: Array<string>,
+  signal?: AbortSignal
+) =>
+  request<{ deleted: number }>(`${scriptPath(id)}/cache/delete`, {
+    method: 'POST',
+    body: JSON.stringify({ entry_ids: entryIds }),
+    signal,
+  });
 
 export const listRuns = (id: string, signal?: AbortSignal) =>
   request<Array<RunSummary>>(`${scriptPath(id)}/runs`, { signal });
