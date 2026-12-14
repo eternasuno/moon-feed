@@ -88,6 +88,16 @@ func (s *server) handleUpdateScript(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.toScriptDetail(script))
 }
 
+func (s *server) handleRunScript(w http.ResponseWriter, r *http.Request) {
+	if err := s.Scripts.RunNow(r.Context(), r.PathValue("id")); err != nil {
+		s.writeError(w, r, err)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *server) handleDeleteScript(w http.ResponseWriter, r *http.Request) {
 	if err := s.Scripts.DeleteScript(r.Context(), r.PathValue("id")); err != nil {
 		s.writeError(w, r, err)

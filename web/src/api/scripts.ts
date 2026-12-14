@@ -38,6 +38,9 @@ export const update = (id: string, patch: ScriptPatch, signal?: AbortSignal) =>
 export const remove = (id: string, signal?: AbortSignal) =>
   request<void>(scriptPath(id), { method: 'DELETE', signal });
 
+export const runNow = (id: string, signal?: AbortSignal) =>
+  request<void>(`${scriptPath(id)}/run`, { method: 'POST', signal });
+
 export const stats = (signal?: AbortSignal) =>
   request<Stats>('/api/stats', { signal });
 

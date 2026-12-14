@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { translateError } from '../src/i18n';
+import { en } from '../src/i18n/messages/common';
 import { makeFeed, makeSettings, stubFetch } from './fixtures';
 
 const { ApiError, getSession, login, request, updateSettings } =
@@ -10,7 +11,7 @@ const { ApiError, getSession, login, request, updateSettings } =
 const feeds =
   await vi.importActual<typeof import('../src/api/feeds')>('../src/api/feeds');
 
-const { getScriptDocs, trial } =
+const { getScriptDocs, runNow, trial } =
   await vi.importActual<typeof import('../src/api/scripts')>(
     '../src/api/scripts'
   );
@@ -228,6 +229,34 @@ test('lists and updates feeds through the feeds API', async () => {
     '/api/feeds/feed%2F1',
     expect.objectContaining({ method: 'PATCH', body: JSON.stringify(patch) })
   );
+});
+
+test('posts an encoded run request without a body and translates conflicts', async () => {
+  const id = 'a/b +?';
+  const fetchMock = stubFetch()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(
+      json({ error: { code: 'conflict', message: 'Changed' } }, 409)
+    );
+
+  await expect(runNow(id)).resolves.toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    '/api/scripts/a%2Fb%20%2B%3F/run',
+    expect.objectContaining({ method: 'POST' })
+  );
+  const options = fetchMock.mock.calls[0]?.[1];
+  expect(options?.body).toBeUndefined();
+  expect(new Headers(options?.headers).get('Content-Type')).toBe(
+    'application/json'
+  );
+
+  const conflict = await runNow(id).catch((error: unknown) => error);
+  expect(conflict).toMatchObject({ code: 'conflict', status: 409 });
+  expect(
+    translateError(conflict, (key) =>
+      key === 'errors.conflict' ? en[key] : key
+    )
+  ).toBe('The script’s state changed (paused or running).');
 });
 
 test('posts the trial wire payload and reads the trial envelope', async () => {
