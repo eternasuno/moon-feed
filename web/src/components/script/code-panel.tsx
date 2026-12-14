@@ -1,10 +1,11 @@
 import { createEffect, createUniqueId, Show } from 'solid-js';
+import { getScriptDocs } from '../../api/scripts';
 import { useI18n } from '../../i18n';
+import { DocsButton } from '../docs-dialog';
 import { ErrorAlert } from '../feedback';
 import { fieldError } from '../form-fields';
 import { Icon } from '../icons';
 import { scriptErrorLine } from './code-mirror';
-import { ScriptDocs } from './script-docs';
 import { ScriptLogs } from './script-logs';
 import { TrialOutput } from './script-trial';
 import type { Workspace } from './use-workspace';
@@ -185,7 +186,13 @@ const CodeActions = (props: {
   return (
     <div class="flex flex-wrap items-center justify-end gap-2 border-base-300 border-b px-3 py-2">
       <div class="me-auto">
-        <ScriptDocs disabled={props.workspace.blocked()} />
+        <DocsButton
+          label={t('script.docs')}
+          closeLabel={t('script.closeDocs')}
+          copyLabel={t('script.copyDocs')}
+          load={getScriptDocs}
+          disabled={props.workspace.blocked()}
+        />
       </div>
       <span role="status" class="text-sm text-base-content/80 empty:sr-only">
         <Show when={pending()}>{t('script.trialPending')}</Show>

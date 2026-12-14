@@ -1,4 +1,3 @@
-import type { JSX } from '@solidjs/web';
 import { createSignal, createUniqueId, onSettled, Show } from 'solid-js';
 import { create } from '../api/tokens';
 import type { ApiTokenInput } from '../api/types';
@@ -13,7 +12,7 @@ import {
 } from '../components/form-fields';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
-import { usePageSignal } from '../resources';
+import { useSubmission } from './submission';
 
 const hourMs = 3_600_000;
 
@@ -22,42 +21,23 @@ const dayMs = 86_400_000;
 const useCreateToken = () => {
   const { t } = useI18n();
   const { show } = useToast();
-  const signal = usePageSignal();
-  const [pending, setPending] = createSignal(false, { name: 'creating token' });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'create token error',
-  });
   const [token, setToken] = createSignal<string | null>(null, {
     name: 'created token',
   });
-  const save = async (input: ApiTokenInput) => {
-    setPending(true);
-    setError(null);
-    try {
-      const created = await create(input, signal);
-      signal.throwIfAborted();
-      setToken(created.token);
-      show(() => t('tokens.created'));
-    } catch (failure) {
-      if (!signal.aborted) setError(failure);
-    } finally {
-      if (!signal.aborted) setPending(false);
-    }
-  };
-
-  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
-    event.preventDefault();
-    if (pending()) return;
-
-    const data = new FormData(event.currentTarget);
+  const readInput = (data: FormData): ApiTokenInput => {
     const expiry = data.get('expires_at');
-    void save({
+
+    return {
       name: String(data.get('name')).trim(),
       expires_at: expiry === 'never' ? null : Date.now() + Number(expiry),
-    });
+    };
   };
+  const submission = useSubmission(readInput, create, (created) => {
+    setToken(created.token);
+    show(() => t('tokens.created'));
+  });
 
-  return { token, pending, error, submit, clearError: () => setError(null) };
+  return { token, ...submission };
 };
 
 export const TokenCreate = (props: {

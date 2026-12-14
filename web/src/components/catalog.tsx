@@ -37,9 +37,9 @@ export const useCatalog = <Action, Item>(
   return { active, items, open, close, reload, setCreateButton };
 };
 
-export const useConfirmedDelete = (
-  remove: (signal: AbortSignal) => Promise<void>,
-  onSuccess: () => void
+export const useConfirmedDelete = <T,>(
+  remove: (signal: AbortSignal) => Promise<T>,
+  onSuccess: (result: T) => void
 ) => {
   const signal = usePageSignal();
   const [pending, setPending] = createSignal(false, { name: 'deleting' });
@@ -52,9 +52,9 @@ export const useConfirmedDelete = (
     setPending(true);
     setError(null);
     try {
-      await remove(signal);
+      const result = await remove(signal);
       signal.throwIfAborted();
-      onSuccess();
+      onSuccess(result);
     } catch (failure) {
       if (!signal.aborted) setError(failure);
     } finally {

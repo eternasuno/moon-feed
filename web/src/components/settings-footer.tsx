@@ -18,21 +18,35 @@ export const SaveFooter = (props: {
   pending: boolean;
   secret?: SecretName;
   settings: Settings;
-}) => (
-  <>
-    <Show when={props.error}>{(error) => <ErrorAlert error={error()} />}</Show>
-    <div class="flex flex-wrap items-center gap-3">
-      <Show
-        when={
-          props.secret && props.settings[props.secret] ? props.secret : null
-        }
-      >
-        {(secret) => <DeleteSecret name={secret()} />}
+}) => {
+  const { t } = useI18n();
+
+  return (
+    <>
+      <Show when={props.error}>
+        {(error) => <ErrorAlert error={error()} />}
       </Show>
-      <SaveButton pending={props.pending} />
-    </div>
-  </>
-);
+      <div class="flex flex-wrap items-center gap-3">
+        <Show
+          when={
+            props.secret && props.settings[props.secret] ? props.secret : null
+          }
+        >
+          {(secret) => <DeleteSecret name={secret()} />}
+        </Show>
+        <div class="ms-auto">
+          <button class="btn btn-primary" type="submit">
+            <SaveButtonContent
+              idleLabel={t('settings.save')}
+              pendingLabel={t('settings.saving')}
+              pending={props.pending}
+            />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+};
 
 const DeleteSecret = (props: { name: SecretName }) => {
   const { t } = useI18n();
@@ -46,21 +60,5 @@ const DeleteSecret = (props: { name: SecretName }) => {
     >
       {t(`settings.${props.name}Clear`)}
     </button>
-  );
-};
-
-const SaveButton = (props: { pending: boolean }) => {
-  const { t } = useI18n();
-
-  return (
-    <div class="ms-auto">
-      <button class="btn btn-primary" type="submit">
-        <SaveButtonContent
-          idleLabel={t('settings.save')}
-          pendingLabel={t('settings.saving')}
-          pending={props.pending}
-        />
-      </button>
-    </div>
   );
 };

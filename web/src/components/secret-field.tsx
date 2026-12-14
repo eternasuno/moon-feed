@@ -25,7 +25,6 @@ export const readSecret = (data: FormData, name: SecretName): string | null => {
  */
 export const SecretField = (props: {
   name: SecretName;
-  label: string;
   mask: string;
   hint?: string;
   onInput?: JSX.InputHTMLAttributes<HTMLInputElement>['onInput'];
@@ -39,7 +38,7 @@ export const SecretField = (props: {
       onInput={props.onInput}
       type="password"
       autocomplete="new-password"
-      label={props.label}
+      label={t(`settings.${props.name}`)}
       hint={props.hint}
       placeholder={props.mask ? t(`settings.${props.name}Keep`) : undefined}
       value=""
