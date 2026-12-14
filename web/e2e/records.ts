@@ -1,6 +1,43 @@
-import { type APIRequestContext, expect, type Page } from '@playwright/test';
+import {
+  type APIRequestContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import type { ScriptInput } from '../src/api/types';
 import { appURL, fixtureURL } from './env';
+
+export const test = base.extend<{ reader: APIRequestContext }>({
+  reader: async ({ playwright }, use) => {
+    const reader = await playwright.request.newContext({
+      baseURL: appURL,
+      storageState: { cookies: [], origins: [] },
+      maxRedirects: 0,
+    });
+    try {
+      expect((await reader.storageState()).cookies).toEqual([]);
+      await use(reader);
+    } finally {
+      await reader.dispose();
+    }
+  },
+});
+
+export const openDeleteDialog = async (page: Page, name: string) => {
+  await page
+    .getByRole('button', { name: `删除「${name}」`, exact: true })
+    .click();
+  return page.getByRole('dialog', {
+    name: `删除“${name}”？`,
+    exact: true,
+  });
+};
+
+export const confirmDelete = async (dialog: Locator) => {
+  await dialog.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(dialog).toBeHidden();
+};
 
 const hasCreatedID = (record: unknown): record is { id: string } =>
   typeof record === 'object' &&

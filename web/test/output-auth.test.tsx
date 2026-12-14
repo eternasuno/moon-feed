@@ -10,6 +10,7 @@ import {
   makeScriptDetail,
   makeSettings,
   mockScriptDetail,
+  unchangedSettings,
 } from './fixtures';
 import { renderApp } from './render';
 
@@ -142,10 +143,7 @@ test('saves output username and password and shows the returned mask', async () 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
     {
-      ...makeSettings(),
-      browserless_token: null,
-      llm_api_key: null,
-      decision_api_key: null,
+      ...unchangedSettings(makeSettings()),
       ...credentials,
       rss_auth_password: raw,
     },
@@ -183,10 +181,7 @@ test.each([false, true])(
     expect(await screen.findByText('Settings saved.')).toBeVisible();
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
       {
-        ...initial,
-        browserless_token: null,
-        llm_api_key: null,
-        decision_api_key: null,
+        ...unchangedSettings(initial),
         rss_auth_password: clear ? '' : null,
       },
       expect.any(AbortSignal)

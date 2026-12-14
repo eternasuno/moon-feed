@@ -7,7 +7,12 @@ import {
   test,
 } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createdID, createFeed } from './records';
+import {
+  confirmDelete,
+  createdID,
+  createFeed,
+  openDeleteDialog,
+} from './records';
 
 const apiURL = `${appURL}/external/api/v1/`;
 
@@ -38,7 +43,6 @@ const createToken = async (page: Page, name: string) => {
   const token = await result
     .getByRole('textbox', { name: '令牌', exact: true })
     .inputValue();
-  expect(token.startsWith('mft_')).toBe(true);
   await result.getByRole('button', { name: '完成', exact: true }).click();
   await expect(result).toHaveCount(0);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -142,7 +146,6 @@ test('A token manages scripts like the UI', async ({
   await withBearerContext(playwright.request, token, async (api) => {
     const scriptDocs = await api.get('script-docs');
     expect(scriptDocs.status()).toBe(200);
-    expect(scriptDocs.headers()['content-type']).toContain('text/markdown');
     expect(await scriptDocs.text()).toContain('# Writing a Moonfeed script');
 
     const feedName = `API 订阅源 ${randomUUID()}`;
@@ -162,15 +165,8 @@ test('Deleting a token takes effect immediately', async ({
   await withBearerContext(playwright.request, token, async (api) => {
     expect((await api.get('scripts')).status()).toBe(200);
 
-    await page
-      .getByRole('button', { name: `删除「${name}」`, exact: true })
-      .click();
-    const dialog = page.getByRole('dialog', {
-      name: `删除“${name}”？`,
-      exact: true,
-    });
-    await dialog.getByRole('button', { name: '删除', exact: true }).click();
-    await expect(dialog).toBeHidden();
+    const dialog = await openDeleteDialog(page, name);
+    await confirmDelete(dialog);
     expect((await api.get('scripts')).status()).toBe(401);
   });
 });

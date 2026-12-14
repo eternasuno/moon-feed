@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createScript } from './records';
+import { createScript, test } from './records';
 
 test('One listener serves outputs, the API and the UI', async ({
   page,
-  playwright,
+  reader,
   request,
 }) => {
   // Scheduled publication is covered by the scenario tests; a protected,
@@ -16,20 +16,11 @@ test('One listener serves outputs, the API and the UI', async ({
     status: 'paused',
     auth_required: true,
   });
-  const anonymous = await playwright.request.newContext({
-    baseURL: appURL,
-    storageState: { cookies: [], origins: [] },
-    maxRedirects: 0,
-  });
-  try {
-    expect((await anonymous.get('/api/session')).status()).toBe(401);
-    const output = await anonymous.get(`/rss/${id}.xml`);
-    expect(output.status()).toBe(401);
-    expect(output.headers()['www-authenticate']).toContain('Basic');
-    expect((await anonymous.get('/healthz')).status()).toBe(200);
-  } finally {
-    await anonymous.dispose();
-  }
+  expect((await reader.get('/api/session')).status()).toBe(401);
+  const output = await reader.get(`/rss/${id}.xml`);
+  expect(output.status()).toBe(401);
+  expect(output.headers()['www-authenticate']).toContain('Basic');
+  expect((await reader.get('/healthz')).status()).toBe(200);
 
   const home = await page.goto('/');
   expect(home?.status()).toBe(200);

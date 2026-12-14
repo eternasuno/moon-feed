@@ -3,12 +3,11 @@ import { randomUUID } from 'node:crypto';
 import {
   type APIRequestContext,
   type APIResponse,
-  test as base,
   expect,
   type Page,
 } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createScript } from './records';
+import { test as base, createScript } from './records';
 
 const username = 'reader';
 const initialPassword = 'e2e-rss-reader-password';
@@ -53,23 +52,7 @@ const createProtectedScript = async (
   return scriptID;
 };
 
-const test = base.extend<{
-  reader: APIRequestContext;
-  outputURL: string;
-}>({
-  reader: async ({ playwright }, use) => {
-    const reader = await playwright.request.newContext({
-      baseURL: appURL,
-      storageState: { cookies: [], origins: [] },
-      maxRedirects: 0,
-    });
-    try {
-      expect((await reader.storageState()).cookies).toEqual([]);
-      await use(reader);
-    } finally {
-      await reader.dispose();
-    }
-  },
+const test = base.extend<{ outputURL: string }>({
   outputURL: async ({ page, request }, use) => {
     await page.goto('/');
     await saveCredentials(page, initialPassword);

@@ -34,6 +34,25 @@ const expectNextTrialToSucceed = async (page: Page) => {
   await expect(page.getByRole('alert')).toHaveCount(0);
 };
 
+const expectMergedDraft = async (page: Page) => {
+  const draft = trialCode.replace(
+    'ctx.log(feed.title',
+    'ctx.log("草稿", feed.title'
+  );
+  await runDraft(page, draft);
+  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'RSS 新闻条目' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Atom 期刊条目' })
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: '试运行日志' })).toBeVisible();
+  await expect(
+    page.getByText('草稿 新闻 RSS 1\n草稿 期刊 Atom 1', { exact: true })
+  ).toBeVisible();
+};
+
 test('Trial-run a draft', async ({ page, request }) => {
   const rss = `新闻 ${randomUUID()}`;
   const atom = `期刊 ${randomUUID()}`;
@@ -54,22 +73,22 @@ test('Trial-run a draft', async ({ page, request }) => {
     page.getByRole('checkbox', { name: atom, exact: true })
   ).toBeChecked();
 
-  const draft = trialCode.replace(
-    'ctx.log(feed.title',
-    'ctx.log("草稿", feed.title'
-  );
-  await runDraft(page, draft);
-  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'RSS 新闻条目' })
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Atom 期刊条目' })
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { name: '试运行日志' })).toBeVisible();
-  await expect(
-    page.getByText('草稿 新闻 RSS 1\n草稿 期刊 Atom 1', { exact: true })
-  ).toBeVisible();
+  await test.step('Show both feeds and the draft log', () =>
+    expectMergedDraft(page));
+
+  await test.step('An invalid return value fails the whole run', async () => {
+    await runDraft(page, invalidReturn);
+    await expect(page.getByRole('alert')).toContainText('items[1].pubDate');
+    await expect(
+      page.getByRole('heading', { name: '无效条目', level: 4 })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'RSS 新闻条目' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Atom 期刊条目' })
+    ).toHaveCount(0);
+  });
 });
 
 test('Pause and resume a saved script', async ({ page }) => {
@@ -94,16 +113,6 @@ test('Pause and resume a saved script', async ({ page }) => {
   await page.reload();
   await expect(pause).toBeVisible();
   await expect(paused).toHaveCount(0);
-});
-
-test('An invalid return value fails the whole run', async ({ page }) => {
-  await openNewScript(page, `字段错误 ${randomUUID()}`);
-  await runDraft(page, invalidReturn);
-  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('items[1].pubDate');
-  await expect(
-    page.getByRole('heading', { name: '无效条目', level: 4 })
-  ).toHaveCount(0);
 });
 
 test('A trial reaches its deadline and the next trial succeeds', async ({

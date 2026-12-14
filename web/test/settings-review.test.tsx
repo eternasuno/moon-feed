@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { getSettings, updateSettings } from '../src/api/client';
 import { readValidSettings } from '../src/pages/settings-data';
-import { makeSettings, stubFetch } from './fixtures';
+import { makeSettings, stubFetch, unchangedSettings } from './fixtures';
 import { renderApp } from './render';
 
 const maxInt64 = 9223372036854775807n;
@@ -160,11 +160,7 @@ test('saves LLM settings while retaining the API key', async () => {
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...configured,
-    browserless_token: null,
-    llm_api_key: null,
-    decision_api_key: null,
-    rss_auth_password: null,
+    ...unchangedSettings(configured),
     llm_daily_token_limit: 50000,
   });
   expect(
