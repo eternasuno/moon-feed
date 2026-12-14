@@ -90,20 +90,18 @@ const Stat = (props: {
   const { locale } = useI18n();
 
   return (
-    <div
-      class={['grid min-w-0 content-start gap-1 bg-base-100 p-4', props.class]}
-    >
+    <div class={['grid min-w-0 content-start gap-1', props.class]}>
       <div class="text-sm text-base-content/70">{props.label}</div>
       <div
         class={[
-          'text-2xl font-semibold tabular-nums wrap-anywhere',
+          'text-xl font-semibold tracking-tight tabular-nums wrap-anywhere @2xl:text-2xl',
           { 'text-error': props.tone === 'error' },
         ]}
       >
         {props.value.toLocaleString(locale())}
       </div>
       <Show when={props.detail}>
-        <div class="text-xs text-base-content/60">{props.detail}</div>
+        <div class="text-xs text-base-content/70">{props.detail}</div>
       </Show>
     </div>
   );
@@ -123,7 +121,7 @@ const Overview = (props: { counts: Stats }) => {
   return (
     <section
       aria-label={t('home.stats')}
-      class="grid grid-cols-2 gap-px overflow-hidden rounded-box border border-base-300 bg-base-300 @2xl:grid-cols-5"
+      class="grid grid-cols-2 gap-x-6 gap-y-4 @2xl:grid-cols-5"
     >
       <Stat
         label={t('home.total')}
@@ -227,7 +225,7 @@ const ScriptList = (props: {
           />
         }
       >
-        <ul class="grid min-w-0 gap-2">
+        <ul class="min-w-0 divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100">
           <For each={props.scripts} keyed={(script) => script.id}>
             {(script) => (
               <ScriptRow
@@ -253,21 +251,19 @@ const EmptyScripts = (props: { filter: Filter; onReset: () => void }) => {
   const { t } = useI18n();
 
   return (
-    <div class="grid justify-items-center rounded-box border border-dashed border-base-300 bg-base-100 pb-6">
-      <EmptyState title={t(emptyMessages[props.filter])} />
-      <Show
-        when={props.filter === 'all'}
-        fallback={
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            onClick={() => props.onReset()}
-          >
-            {t('home.filter.showAll')}
-          </button>
-        }
-      >
-        <NewScript />
+    <div class="grid justify-items-center rounded-box border border-base-300 bg-base-100 pb-6">
+      <EmptyState
+        title={t(emptyMessages[props.filter])}
+        hint={props.filter === 'all' ? t('scripts.emptyHint') : undefined}
+      />
+      <Show when={props.filter !== 'all'}>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          onClick={() => props.onReset()}
+        >
+          {t('home.filter.showAll')}
+        </button>
       </Show>
     </div>
   );

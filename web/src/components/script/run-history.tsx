@@ -29,7 +29,7 @@ const RunList = (props: { scriptId: string }) => {
     <Show
       when={runs().length}
       fallback={
-        <p class="rounded-box border border-dashed border-base-300 bg-base-100 p-6 text-center text-sm text-base-content/70">
+        <p class="rounded-box border border-base-300 bg-base-100 p-6 text-center text-sm text-base-content/70">
           {t('script.noRuns')}
         </p>
       }

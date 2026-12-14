@@ -66,6 +66,7 @@ export const useConfirmedDelete = (
 };
 
 export const CreateButton = (props: {
+  secondary?: boolean;
   label: string;
   ref?: (element: HTMLButtonElement) => void;
   onOpen: (opener: HTMLButtonElement) => void;
@@ -74,7 +75,7 @@ export const CreateButton = (props: {
     ref={props.ref}
     type="button"
     aria-haspopup="dialog"
-    class="btn btn-primary"
+    class={props.secondary ? 'btn btn-link mt-2' : 'btn btn-primary'}
     onClick={(event) => props.onOpen(event.currentTarget)}
   >
     <Icon name="plus" />

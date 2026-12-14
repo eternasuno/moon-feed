@@ -60,9 +60,9 @@ const themeHighlight = HighlightStyle.define([
 
 const activeLine = 'color-mix(in oklab, var(--color-primary) 7%, transparent)';
 
-// A fixed height keeps the actions and trial results right below the editor;
-// long scripts scroll inside it.
-const editorHeight = 'min(28rem, 60dvh)';
+// The code panel sets --editor-height to match the editor and output pane
+// heights side by side. Long scripts scroll inside the editor.
+const editorHeight = 'var(--editor-height, min(28rem, 60dvh))';
 
 const editorTheme = EditorView.theme({
   '&': { height: editorHeight, fontSize: '0.875rem' },

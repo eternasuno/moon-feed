@@ -68,12 +68,15 @@ const FeedList = (props: {
     <Show
       when={props.feeds.length}
       fallback={
-        <div class="rounded-box border border-dashed border-base-300 bg-base-100">
-          <EmptyState title={t('feeds.empty')} />
+        <div class="grid justify-items-center rounded-box border border-base-300 bg-base-100 pb-6">
+          <EmptyState title={t('feeds.empty')} hint={t('feeds.emptyHint')} />
         </div>
       }
     >
-      <ul class="grid min-w-0 gap-2" aria-label={t('feeds.list')}>
+      <ul
+        class="min-w-0 divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100"
+        aria-label={t('feeds.list')}
+      >
         <For each={props.feeds} keyed={(feed) => feed.id}>
           {(feed) => (
             <FeedRow
@@ -97,7 +100,7 @@ const FeedRow = (props: {
   const count = () => props.feed.max_items ?? props.defaultMaxItems;
 
   return (
-    <li class="grid min-w-0 gap-3 rounded-box border border-base-300 bg-base-100 px-4 py-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-start">
+    <li class="grid min-w-0 gap-3 px-4 py-3 sm:px-5 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-start">
       <div class="grid min-w-0 gap-1">
         <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <h3 class="wrap-anywhere font-semibold">{props.feed.name}</h3>
@@ -110,11 +113,11 @@ const FeedRow = (props: {
               : t('feeds.itemCount', { count: count() })}
           </span>
         </div>
-        <p class="font-mono text-xs wrap-anywhere text-base-content/60">
+        <p class="font-mono text-xs wrap-anywhere text-base-content/70">
           {props.feed.url}
         </p>
         <div class="mt-1">
-          <UsedBy scripts={props.feed.used_by} />
+          <UsedBy scripts={props.feed.used_by} compact />
         </div>
       </div>
       <FeedActions feed={props.feed} onAction={props.onAction} />
@@ -161,16 +164,36 @@ const FeedActions = (
   );
 };
 
-const UsedBy = (props: { scripts: Feed['used_by']; plainText?: boolean }) => {
+const UsedBy = (props: {
+  scripts: Feed['used_by'];
+  plainText?: boolean;
+  compact?: boolean;
+}) => {
   const { t } = useI18n();
 
   return (
     <Show
       when={props.scripts.length}
-      fallback={<p class="text-sm text-base-content/60">{t('feeds.unused')}</p>}
+      fallback={
+        <p
+          class={
+            props.compact
+              ? 'text-sm text-base-content/70'
+              : 'text-sm text-base-content/60'
+          }
+        >
+          {t('feeds.unused')}
+        </p>
+      }
     >
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-        <span class="text-base-content/60">{t('feeds.usedBy')}</span>
+        <span
+          class={
+            props.compact ? 'text-base-content/70' : 'text-base-content/60'
+          }
+        >
+          {props.compact ? t('feeds.usedByShort') : t('feeds.usedBy')}
+        </span>
         <ul
           class="flex min-w-0 flex-wrap gap-x-3 gap-y-1"
           aria-label={t('feeds.usedBy')}

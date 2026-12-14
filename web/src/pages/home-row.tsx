@@ -64,16 +64,18 @@ export const ScriptRow = (props: RowProps) => {
   const { t } = useI18n();
 
   return (
-    <li class="relative min-w-0 rounded-box border border-base-300 bg-base-100 px-4 py-3 transition-colors hover:border-primary/40 hover:bg-primary/5">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+    <li class="relative min-w-0 px-4 py-3 transition-colors hover:bg-base-200/60 sm:px-5">
+      <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @lg:flex @lg:items-start @lg:justify-between">
+        <div class="contents min-w-0 flex-wrap items-center gap-x-3 gap-y-2 @lg:flex">
           <a
-            class="font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-box focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-primary"
+            class="col-span-full font-semibold wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
             href={`/scripts/${encodeURIComponent(props.script.id)}`}
           >
             {props.script.name}
           </a>
-          <ScriptStatus script={props.script} showQueuedAt={props.now} />
+          <div class="flex min-w-0 flex-wrap items-center gap-2 @lg:contents">
+            <ScriptStatus script={props.script} showQueuedAt={props.now} />
+          </div>
         </div>
         <div class="flex items-center gap-2">
           <Show when={props.script.auth_required}>
@@ -114,15 +116,15 @@ const RunDetails = (props: { script: ScriptSummary }) => {
 
   return (
     <Show when={lastRun() !== null}>
-      <dl class="mt-2 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
+      <dl class="mt-1 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
         <div class="flex flex-wrap gap-x-2">
-          <dt class="text-base-content/60">{t('scripts.lastRun')}</dt>
+          <dt class="text-base-content/70">{t('scripts.lastRun')}</dt>
           <dd>
             <RelativeTime value={lastRun()} />
           </dd>
         </div>
         <div class="flex flex-wrap gap-x-2">
-          <dt class="text-base-content/60">{t('scripts.lastSuccess')}</dt>
+          <dt class="text-base-content/70">{t('scripts.lastSuccess')}</dt>
           <dd>
             <RelativeTime value={props.script.last_success_at} />
           </dd>

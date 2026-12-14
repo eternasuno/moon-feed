@@ -16,6 +16,8 @@ import {
 } from './fixtures';
 import { cleanupApp, renderApp } from './render';
 
+type User = ReturnType<typeof renderApp>['user'];
+
 const detail = makeScriptDetail();
 const route = `/scripts/${detail.id}`;
 const draftKey = `moonfeed.draft.${detail.id}`;
@@ -36,18 +38,23 @@ const expectLineTwoMarked = (editor: EditorView) => {
   expect(lines[1]).toHaveClass('bg-error/20!');
 };
 
-const overrideGlobalInterval = async (
-  user: ReturnType<typeof renderApp>['user'],
-  value: string
-) => {
+const draft = {
+  name: detail.name,
+  code: changedCode,
+  interval_min: detail.interval_min,
+  timeout_sec: null,
+  memory_mib: null,
+  cache_mib: null,
+  auth_required: false,
+  feed_ids: ['feed-1'],
+};
+
+const overrideGlobalInterval = async (user: User, value: string) => {
   const interval = screen.getByRole('spinbutton', { name: 'Run interval' });
   expect(interval).toBeDisabled();
   expect(interval).toHaveValue(60);
-  await user.click(
-    screen.getByRole('switch', {
-      name: 'Use global default for Run interval',
-    })
-  );
+  const name = 'Use global default for Run interval';
+  await user.click(screen.getByRole('switch', { name }));
   expect(interval).toHaveValue(60);
   await user.clear(interval);
   await user.type(interval, value);
@@ -86,16 +93,7 @@ test.each([
     ).toBeVisible();
     expect(window.location.pathname).toBe(route);
     expect(scripts.create).toHaveBeenCalledExactlyOnceWith(
-      {
-        name: created.name,
-        code: changedCode,
-        interval_min: interval,
-        timeout_sec: null,
-        memory_mib: null,
-        cache_mib: null,
-        auth_required: false,
-        feed_ids: ['feed-1'],
-      },
+      { ...draft, name: created.name, interval_min: interval },
       expect.any(AbortSignal)
     );
     expect(scripts.get).toHaveBeenCalledExactlyOnceWith(
@@ -131,16 +129,7 @@ test.each(['button', 'Ctrl+S'])(
     expect(await screen.findByText('Script saved.')).toBeVisible();
     expect(scripts.update).toHaveBeenCalledExactlyOnceWith(
       detail.id,
-      {
-        name: detail.name,
-        code: changedCode,
-        interval_min: detail.interval_min,
-        timeout_sec: null,
-        memory_mib: null,
-        cache_mib: null,
-        auth_required: false,
-        feed_ids: ['feed-1'],
-      },
+      draft,
       expect.any(AbortSignal)
     );
     await user.click(screen.getByRole('tab', { name: 'Code' }));
@@ -186,7 +175,7 @@ test('flushes a draft on unmount and restores it with an unsaved notice', async 
   expect(scripts.update).not.toHaveBeenCalled();
 });
 
-const expectTrialItems = async (user: ReturnType<typeof renderApp>['user']) => {
+const expectTrialItems = async (user: User) => {
   const headline = screen.getByRole('heading', { name: 'Headline', level: 4 });
   const mail = screen.getByRole('heading', { name: 'Mail item', level: 4 });
   expect(headline).toBeVisible();
@@ -215,9 +204,7 @@ const expectTrialItems = async (user: ReturnType<typeof renderApp>['user']) => {
   expect(screen.getByText('No content')).toBeVisible();
 };
 
-const expectTrialResult = async (
-  user: ReturnType<typeof renderApp>['user']
-) => {
+const expectTrialResult = async (user: User) => {
   const heading = await screen.findByText('Trial result', { selector: 'h2' });
   expect(heading).toBeVisible();
   const status = heading.closest('section')?.querySelector('p[role="status"]');
@@ -238,9 +225,7 @@ const expectTrialResult = async (
   expect(logs).toHaveTextContent('trial log');
 };
 
-const overrideDraftLimits = async (
-  user: ReturnType<typeof renderApp>['user']
-) => {
+const overrideDraftLimits = async (user: User) => {
   for (const [label, override] of [
     ['Run timeout', '90'],
     ['Memory limit', '64'],
@@ -286,23 +271,42 @@ test('trials the draft limits and feed selection and renders the result', async 
   expect(scripts.update).not.toHaveBeenCalled();
 });
 
-test('shows the invalid-return error from a new script trial', async () => {
-  const message = 'script:2: invalid return value: expected a table';
-  vi.mocked(scripts.trial).mockResolvedValue({
-    ...trialSuccess,
-    ok: false,
-    error: message,
-    feed: null,
-    xml: '',
-  });
+const code = '-- invalid result\nreturn nil';
+const error = 'script:2: invalid return value: expected a table';
+const failure = { ...trialSuccess, ok: false, error, feed: null, xml: '' };
+
+const trialInvalidCode = async () => {
   const { user } = renderApp('/scripts/new');
   const editor = await findEditor();
-  const code = '-- invalid result\nreturn nil';
   replaceCode(editor, code);
   await user.click(screen.getByRole('button', { name: 'Trial run' }));
+  return editor;
+};
+
+test('scrolls to the result for a stale error', async ({ onTestFinished }) => {
+  const run = deferred<TrialResult>();
+  vi.mocked(scripts.trial).mockReturnValue(run.promise);
+  const editor = await trialInvalidCode();
+  expect(await screen.findByText('Running trial…')).toBeVisible();
+  replaceCode(editor, changedCode);
+
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+  onTestFinished(() => scroll.mockRestore());
+  run.resolve(failure);
+  expect(await screen.findByRole('alert')).toHaveTextContent(error);
+  const heading = screen.getByRole('heading', { name: 'Trial result' });
+  await vi.waitFor(() => expect(scroll.mock.contexts).toContain(heading));
+  const lines = editor.contentDOM.querySelectorAll('.cm-line');
+  expect(lines).toHaveLength(2);
+  for (const line of lines) expect(line).not.toHaveClass('bg-error/20!');
+});
+
+test('shows the invalid-return error from a new script trial', async () => {
+  vi.mocked(scripts.trial).mockResolvedValue(failure);
+  const editor = await trialInvalidCode();
 
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent(message);
+  expect(alert).toHaveTextContent(error);
   expect(scripts.trial).toHaveBeenCalledExactlyOnceWith(
     { code, feed_ids: [] },
     expect.any(AbortSignal)

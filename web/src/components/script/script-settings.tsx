@@ -15,7 +15,7 @@ type SettingsProps = {
 type LimitsProps = Pick<SettingsProps, 'initial' | 'defaults' | 'error'>;
 
 export const ScriptSettings = (props: SettingsProps) => (
-  <div class="grid w-full gap-5">
+  <div class="grid w-full divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
     <ScriptName
       initial={props.initial?.name ?? ''}
       error={fieldError(props.error, 'name')}
@@ -38,19 +38,17 @@ export const ScriptSettings = (props: SettingsProps) => (
   </div>
 );
 
-const SettingsCard = (props: {
+const SettingsGroup = (props: {
   title: string;
   aside?: JSX.Element;
   children: JSX.Element;
 }) => (
-  <section class="card card-border bg-base-100">
-    <div class="card-body gap-4 p-6">
-      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 class="card-title text-base">{props.title}</h2>
-        {props.aside}
-      </div>
-      {props.children}
+  <section class="grid min-w-0 gap-4 p-5 sm:p-6">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <h2 class="text-base font-semibold">{props.title}</h2>
+      {props.aside}
     </div>
+    {props.children}
   </section>
 );
 
@@ -58,7 +56,7 @@ const ScriptName = (props: { initial: string; error: unknown }) => {
   const { t } = useI18n();
 
   return (
-    <SettingsCard title={t('script.basics')}>
+    <SettingsGroup title={t('script.basics')}>
       <TextField
         name="name"
         label={t('script.name')}
@@ -67,7 +65,7 @@ const ScriptName = (props: { initial: string; error: unknown }) => {
         required
         error={props.error}
       />
-    </SettingsCard>
+    </SettingsGroup>
   );
 };
 
@@ -85,7 +83,7 @@ const OutputAuthentication = (props: {
     (!props.defaults.rss_auth_username || !props.defaults.rss_auth_password);
 
   return (
-    <SettingsCard title={t('settings.outputAuth')}>
+    <SettingsGroup title={t('settings.outputAuth')}>
       <label class="flex cursor-pointer items-center gap-3 text-sm font-medium">
         <input
           type="checkbox"
@@ -111,7 +109,7 @@ const OutputAuthentication = (props: {
           </a>
         </div>
       </Show>
-    </SettingsCard>
+    </SettingsGroup>
   );
 };
 
@@ -142,7 +140,7 @@ const FeedSelection = (props: FeedSelectionProps) => {
     });
 
   return (
-    <SettingsCard
+    <SettingsGroup
       title={t('script.selection')}
       aside={
         <Show when={props.feeds.length}>
@@ -185,7 +183,7 @@ const FeedSelection = (props: FeedSelectionProps) => {
         </Show>
         <FieldError id={id} error={props.error} />
       </fieldset>
-    </SettingsCard>
+    </SettingsGroup>
   );
 };
 
@@ -240,7 +238,7 @@ const RunLimits = (props: LimitsProps) => {
   const { t } = useI18n();
 
   return (
-    <SettingsCard title={t('script.limits')}>
+    <SettingsGroup title={t('script.limits')}>
       <p class="-mt-2 text-sm text-base-content/60">
         {t('script.limits.hint')}
       </p>
@@ -269,7 +267,7 @@ const RunLimits = (props: LimitsProps) => {
         />
         <StorageLimits {...props} />
       </div>
-    </SettingsCard>
+    </SettingsGroup>
   );
 };
 

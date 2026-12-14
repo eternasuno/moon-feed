@@ -57,8 +57,21 @@ export const AsyncBoundary = (props: ParentProps) => (
   </Errored>
 );
 
-export const EmptyState = (props: { title: string }) => (
-  <p class="p-6 text-center font-medium text-base-content/70">{props.title}</p>
+export const EmptyState = (props: { title: string; hint?: string }) => (
+  <>
+    <p
+      class={
+        props.hint
+          ? 'px-6 pt-6 pb-2 text-center font-medium text-base-content'
+          : 'p-6 text-center font-medium text-base-content/70'
+      }
+    >
+      {props.title}
+    </p>
+    <Show when={props.hint}>
+      <p class="px-4 text-center text-sm text-base-content/75">{props.hint}</p>
+    </Show>
+  </>
 );
 
 const copiedResetMs = 2000;
