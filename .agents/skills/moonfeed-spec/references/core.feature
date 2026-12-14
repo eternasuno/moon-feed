@@ -258,6 +258,19 @@ Feature: Moonfeed core business
       When the user saves new code for P
       Then P's cache is kept and the next run can read it
 
+    Scenario: The user deletes selected cache entries
+      Given P's cache holds k1, k2 and k3, and Q's cache holds k1
+      When the user deletes P's entries k1 and k2
+      Then only k3 remains in P's cache and Q's k1 is untouched
+      When a later run of P calls ctx.cache(k1, fn)
+      Then fn runs and its result is stored again
+
+    Scenario: Deleting entries while a run is in progress
+      Given a run of P is in progress and has already read k1
+      When the user deletes k1
+      Then k1 is gone and the run still finishes normally
+      And a value the run writes to k1 afterwards is stored again
+
   Rule: Return value and output
 
     Scenario: A valid return value publishes a complete feed

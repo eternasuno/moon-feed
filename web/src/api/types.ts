@@ -95,6 +95,25 @@ export type RunSummary = {
 
 export type RunDetail = RunSummary & { logs: Array<string> };
 
+export type CacheEntry = {
+  id: string;
+  key: string;
+  size_bytes: number;
+  created_at: number;
+};
+
+export type CachePage = {
+  total_count: number;
+  total_bytes: number;
+  entries: Array<CacheEntry>;
+  next_after: string | null;
+};
+
+export type CacheEntryDetail = CacheEntry & {
+  value: string;
+  truncated: boolean;
+};
+
 export type TrialRequest = {
   script_id?: string;
   code: string;

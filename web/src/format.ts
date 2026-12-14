@@ -28,6 +28,15 @@ export const formatTokens = (value: number, locale: string): string => {
   return `${format.format(value / 1_000_000_000)}B`;
 };
 
+export const formatBytes = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} B`;
+
+  const kib = bytes / 1024;
+  if (kib < 1024) return `${Math.round(kib * 10) / 10} KiB`;
+
+  return `${Math.round((kib / 1024) * 10) / 10} MiB`;
+};
+
 export const formatRelative = (value: number, now: number, locale: string) => {
   let format = relativeTimeFormats.get(locale);
   if (!format) {

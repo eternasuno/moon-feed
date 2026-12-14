@@ -9,6 +9,7 @@ import { fieldError } from '../components/form-fields';
 import { Icon } from '../components/icons';
 import { DeleteScript } from '../components/script/delete-script';
 import { RunHistory } from '../components/script/run-history';
+import { ScriptCache } from '../components/script/script-cache';
 import { ScriptDocs } from '../components/script/script-docs';
 import { ScriptHeader } from '../components/script/script-header';
 import { ScriptLogs } from '../components/script/script-logs';
@@ -22,6 +23,7 @@ import {
 import {
   useWorkspaceTabs,
   WorkspacePanel,
+  type WorkspaceTab,
   WorkspaceTabs,
 } from '../components/script/workspace-tabs';
 import { useI18n } from '../i18n';
@@ -121,41 +123,51 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
       <WorkspaceTabs
         {...tabs}
         selected={errors.tab()}
-        hasHistory={Boolean(workspace.saved())}
+        saved={Boolean(workspace.saved())}
         onSelect={errors.setTab}
       />
-      <WorkspacePanel {...tabs} tab="code" active={errors.tab() === 'code'}>
+      <WorkspacePanel {...tabs} tab="code" selected={errors.tab()}>
         <CodePanel workspace={workspace} />
       </WorkspacePanel>
-      <WorkspacePanel
-        {...tabs}
-        tab="settings"
-        active={errors.tab() === 'settings'}
-      >
-        <SettingsPanel
-          initial={props.initial}
-          template={props.template}
-          feeds={props.feeds}
-          defaults={props.defaults}
-          workspace={workspace}
-        />
+      <WorkspacePanel {...tabs} tab="settings" selected={errors.tab()}>
+        <SettingsPanel {...props} workspace={workspace} />
       </WorkspacePanel>
-      <Show when={workspace.saved()?.id}>
-        {(id) => (
-          <WorkspacePanel
-            {...tabs}
-            tab="history"
-            active={errors.tab() === 'history'}
-          >
-            <Show when={errors.tab() === 'history'}>
-              <RunHistory scriptId={id()} />
-            </Show>
-          </WorkspacePanel>
+      <Show when={workspace.saved()}>
+        {(script) => (
+          <SavedPanels
+            tabs={tabs}
+            active={errors.tab()}
+            script={script()}
+            defaultLimit={props.defaults.default_cache_mib}
+          />
         )}
       </Show>
     </form>
   );
 };
+
+const SavedPanels = (props: {
+  tabs: ReturnType<typeof useWorkspaceTabs>;
+  active: WorkspaceTab;
+  script: ScriptDetail;
+  defaultLimit: number;
+}) => (
+  <>
+    <WorkspacePanel {...props.tabs} tab="history" selected={props.active}>
+      <Show when={props.active === 'history'}>
+        <RunHistory scriptId={props.script.id} />
+      </Show>
+    </WorkspacePanel>
+    <WorkspacePanel {...props.tabs} tab="cache" selected={props.active}>
+      <Show when={props.active === 'cache'}>
+        <ScriptCache
+          scriptId={props.script.id}
+          limit={props.script.cache_mib ?? props.defaultLimit}
+        />
+      </Show>
+    </WorkspacePanel>
+  </>
+);
 
 const SettingsPanel = (
   props: Omit<WorkspaceProps, 'id'> & { workspace: Workspace }

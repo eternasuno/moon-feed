@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/eternasuno/moon-feed/internal/cache"
 	"github.com/eternasuno/moon-feed/internal/catalog"
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/config"
@@ -38,6 +39,12 @@ type scripts interface {
 	GetRun(context.Context, string, string) (catalog.RunDetail, error)
 }
 
+type cacheEntries interface {
+	List(context.Context, string, cache.ListQuery) (cache.Page, error)
+	Get(context.Context, string, string) (cache.EntryValue, error)
+	DeleteEntries(context.Context, string, []string) (int64, error)
+}
+
 type trialRunner interface {
 	Trial(context.Context, runner.TrialRequest) (runner.TrialResult, error)
 }
@@ -56,6 +63,7 @@ type Deps struct {
 	Config   config.Config
 	Feeds    feeds
 	Scripts  scripts
+	Cache    cacheEntries
 	Tokens   tokens
 	Settings preferences
 	Trial    trialRunner
@@ -128,6 +136,9 @@ func (s *server) apiRoutes(mux *http.ServeMux) {
 	api("POST /api/scripts/{id}/run", s.handleRunScript)
 	api("GET /api/scripts/{id}/runs", s.handleListRuns)
 	api("GET /api/scripts/{id}/runs/{run_id}", s.handleGetRun)
+	api("GET /api/scripts/{id}/cache", s.handleListCache)
+	api("GET /api/scripts/{id}/cache/{entry_id}", s.handleGetCacheEntry)
+	api("POST /api/scripts/{id}/cache/delete", s.handleDeleteCacheEntries)
 	mux.Handle("POST /api/trial", s.requireSession(s.checkCSRF(http.HandlerFunc(s.handleTrial))))
 	api("GET /api/settings", s.handleGetSettings)
 	api("PUT /api/settings", s.handleSaveSettings)

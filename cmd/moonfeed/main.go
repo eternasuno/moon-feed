@@ -121,7 +121,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 
 	tokens := &apitoken.Service{DB: db, Clock: c, NewID: ids.UUIDv7, Rand: rand.Reader}
 	handler := httpapi.New(httpapi.Deps{
-		Tokens: tokens,
+		Tokens: tokens, Cache: caches,
 		Config: cfg, Feeds: catalog, Scripts: catalog, Settings: prefs, Trial: runs,
 		Outputs: db.Read, Clock: c, Static: static, Logger: logger,
 	})

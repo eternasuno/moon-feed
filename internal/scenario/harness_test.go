@@ -122,6 +122,7 @@ func newFixture(t *testing.T) *fixture {
 		},
 		Clock: c.Fake, Feeds: service, Scripts: service, Settings: prefs, Trial: runs, Outputs: db.Read, Logger: logger,
 		Tokens: tokens,
+		Cache:  caches,
 		Static: fstest.MapFS{"index.html": {Data: []byte(indexHTML)}},
 	}
 	f := &fixture{

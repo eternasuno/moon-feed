@@ -146,6 +146,7 @@ Functions are grouped by domain: run primitives (`feeds`, `log`, `cache`, `hash`
 - The script’s effective `cache_mib` caps total stored bytes. If a value would exceed that budget or is too large for SQLite to store, `ctx.cache` returns it without storing it. The scheduler continues.
 - Every read or write marks the entry with the current run id. After a successful run, entries not marked by that run are deleted in the commit. Failed runs delete nothing, and their writes stay.
 - Saving new code keeps the cache. Deleting the script deletes it.
+- The script page lists a saved script's entries (key, size, write time, total usage against `cache_mib`), shows one value on request (the first 1 MiB when larger) and deletes selected entries after confirmation. A run in progress may store a deleted key again.
 
 **Daily token limit**. All scripts and trials share one limit, with 0 disabling the quota. Moonfeed logs every dispatched LLM request (`ctx.llm.generate` and `ctx.llm.decide`), including failures. The daily total sums reported input and output tokens from calls logged since 00:00 UTC. Calls without usage data add zero tokens. Calls already in flight complete, so a day may exceed the limit. The scheduler prunes calls older than 30 days.
 
