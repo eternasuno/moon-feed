@@ -21,20 +21,33 @@ type scriptHost struct {
 	dbErr   error
 }
 
-// LLM enforces the daily quota and records every dispatched call.
 func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {
+	return runLLMCall(ctx, h, func() (string, model.LLMUsage, error) {
+		return h.runner.LLM.Chat(ctx, req)
+	})
+}
+
+func (h *scriptHost) Decide(ctx context.Context, req model.DecisionRequest) ([]byte, error) {
+	return runLLMCall(ctx, h, func() ([]byte, model.LLMUsage, error) {
+		return h.runner.Decider.Decide(ctx, req)
+	})
+}
+
+// runLLMCall enforces the shared daily quota and records every dispatched call.
+func runLLMCall[Reply any](ctx context.Context, h *scriptHost, call func() (Reply, model.LLMUsage, error)) (Reply, error) {
+	var zero Reply
 	exceeded, err := h.runner.LLMCalls.Exceeded(ctx)
 	if err != nil {
 		h.recordDBError(ctx, err)
 
-		return "", err
+		return zero, err
 	}
 
 	if exceeded {
-		return "", errors.New("daily token limit exceeded")
+		return zero, errors.New("daily token limit exceeded")
 	}
 
-	reply, usage, err := h.runner.LLM.Chat(ctx, req)
+	reply, usage, err := call()
 	if usage.Model == "" {
 		return reply, err
 	}
@@ -42,7 +55,7 @@ func (h *scriptHost) LLM(ctx context.Context, req model.LLMRequest) (string, err
 	if recordErr := h.runner.LLMCalls.Record(context.WithoutCancel(ctx), h.claim.ScriptID, usage, err); recordErr != nil {
 		h.dbErr = recordErr
 
-		return "", recordErr
+		return zero, recordErr
 	}
 
 	return reply, err

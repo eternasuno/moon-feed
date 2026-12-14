@@ -31,6 +31,7 @@ type fakeHost struct {
 	fetch     func(context.Context, model.FetchRequest) (model.FetchResponse, error)
 	unblock   func(context.Context, model.UnblockRequest) (string, error)
 	llm       func(context.Context, model.LLMRequest) (string, error)
+	decide    func(context.Context, model.DecisionRequest) ([]byte, error)
 }
 
 func (h *fakeHost) Feeds(context.Context) ([]model.FeedData, error) {
@@ -49,6 +50,10 @@ func (h *fakeHost) Unblock(ctx context.Context, req model.UnblockRequest) (strin
 
 func (h *fakeHost) LLM(ctx context.Context, req model.LLMRequest) (string, error) {
 	return h.llm(ctx, req)
+}
+
+func (h *fakeHost) Decide(ctx context.Context, req model.DecisionRequest) ([]byte, error) {
+	return h.decide(ctx, req)
 }
 
 func (h *fakeHost) CacheGet(_ context.Context, key string) ([]byte, bool, error) {

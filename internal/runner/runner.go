@@ -27,6 +27,11 @@ type LanguageModel interface {
 	Chat(ctx context.Context, req model.LLMRequest) (reply string, usage model.LLMUsage, err error)
 }
 
+// Decider answers ctx.llm.decide questions and reports dispatched calls.
+type Decider interface {
+	Decide(ctx context.Context, req model.DecisionRequest) (answers []byte, usage model.LLMUsage, err error)
+}
+
 // LLMCalls tracks the shared daily token quota and records dispatched calls.
 type LLMCalls interface {
 	Exceeded(ctx context.Context) (bool, error)
@@ -59,6 +64,7 @@ type Runner struct {
 	// AllowPrivate is passed to the worker's egress-guarded HTTP client.
 	AllowPrivate bool
 	LLM          LanguageModel
+	Decider      Decider
 	LLMCalls     LLMCalls
 	Cache        *cache.Store
 	Gate         *Gate
@@ -124,6 +130,7 @@ func (r *Runner) workerStart(ctx context.Context, claim Claim, cfg settings.Sett
 	limits := sandbox.DefaultLimits
 	limits.Memory = claim.Limits.MemoryBytes
 	cfg.LLMAPIKey = ""
+	cfg.DecisionAPIKey = ""
 	cfg.RSSAuthUsername = ""
 	cfg.RSSAuthPassword = ""
 	start := worker.Start{

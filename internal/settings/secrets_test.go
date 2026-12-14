@@ -31,6 +31,11 @@ func TestRedact(t *testing.T) {
 		t.Errorf("Redact() = %q, want every secret occurrence redacted", got)
 	}
 
+	v.DecisionAPIKey = "decision-key"
+	if got := v.Redact("decision-key and decision-key"); got != "[redacted] and [redacted]" {
+		t.Errorf("Redact() = %q, want both decision keys redacted", got)
+	}
+
 	v.RSSAuthUsername, v.RSSAuthPassword = "reader", "rss-test-password"
 	if got := v.Redact("reader rss-test-password rss-test-password"); got != "reader [redacted] [redacted]" {
 		t.Errorf("Redact() = %q, want reader and two redactions", got)

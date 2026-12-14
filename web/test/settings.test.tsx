@@ -60,6 +60,7 @@ test('moves between settings tabs with the keyboard', async () => {
     'Scheduling and defaults',
     'Fetching',
     'LLM',
+    'Decision',
     'Output authentication',
   ]);
   const expectSelected = (name: string) => {
@@ -128,6 +129,7 @@ const unchangedSettings: SettingsUpdate = {
   ...makeSettings(),
   browserless_token: null,
   llm_api_key: null,
+  decision_api_key: null,
   rss_auth_password: null,
 };
 
@@ -304,10 +306,10 @@ test('saves LLM settings while retaining the API key', async () => {
   });
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
-  await selectTab(user, 'LLM');
-  expect(screen.getByLabelText('API key')).toHaveValue('');
-  const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
-  expect(screen.getByLabelText('API key')).toHaveAttribute(
+  const llm = await selectTab(user, 'LLM');
+  expect(llm.getByLabelText('API key')).toHaveValue('');
+  const baseURL = llm.getByRole('textbox', { name: 'Base URL' });
+  expect(llm.getByLabelText('API key')).toHaveAttribute(
     'placeholder',
     'Leave empty to keep the saved API key'
   );

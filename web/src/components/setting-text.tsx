@@ -13,6 +13,7 @@ export const SettingText = (
     name: TextSetting;
     type?: 'url';
     hint?: string;
+    placeholder?: string;
     required?: boolean;
     pattern?: string;
   }
@@ -27,6 +28,7 @@ export const SettingText = (
       error={fieldError(props.error, props.name)}
       type={props.type}
       hint={props.hint}
+      placeholder={props.placeholder}
       required={props.required}
       pattern={props.pattern}
     />

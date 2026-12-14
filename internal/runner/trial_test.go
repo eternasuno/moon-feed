@@ -113,12 +113,14 @@ func TestTrialKeepsRSSCredentialsInParent(t *testing.T) {
 	cfg.RSSAuthUsername = "reader"
 	cfg.RSSAuthPassword = "rss-test-password"
 	cfg.LLMAPIKey = "test-llm-key"
+	cfg.DecisionAPIKey = "test-decision-key"
 	if err := r.Settings.Save(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
 
 	r.Engine = engineFunc(func(_ context.Context, host worker.ParentHost, start worker.Start) worker.Result {
-		if start.Settings.RSSAuthUsername != "" || start.Settings.RSSAuthPassword != "" || start.Settings.LLMAPIKey != "" {
+		if start.Settings.RSSAuthUsername != "" || start.Settings.RSSAuthPassword != "" ||
+			start.Settings.LLMAPIKey != "" || start.Settings.DecisionAPIKey != "" {
 			t.Error("worker Start contains parent credentials")
 		}
 

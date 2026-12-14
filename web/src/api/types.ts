@@ -141,6 +141,10 @@ export type Settings = {
   llm_timeout_sec: number;
   /** Zero means unlimited. Values above Number.MAX_SAFE_INTEGER use bigint. */
   llm_daily_token_limit: number | bigint;
+  decision_url: string;
+  /** Masked; empty when no key is set. */
+  decision_api_key: string;
+  decision_model: string;
   rss_auth_username: string;
   /** Masked; empty when no password is set. */
   rss_auth_password: string;
@@ -149,9 +153,10 @@ export type Settings = {
 /** A null secret keeps the stored one; an empty string clears it. */
 export type SettingsUpdate = Omit<
   Settings,
-  'browserless_token' | 'llm_api_key' | 'rss_auth_password'
+  'browserless_token' | 'llm_api_key' | 'decision_api_key' | 'rss_auth_password'
 > & {
   browserless_token?: string | null;
   llm_api_key?: string | null;
+  decision_api_key?: string | null;
   rss_auth_password?: string | null;
 };

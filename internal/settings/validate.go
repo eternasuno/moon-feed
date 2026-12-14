@@ -46,6 +46,10 @@ func (s Settings) Validate() error {
 		return err
 	}
 
+	if err := s.validateDecision(); err != nil {
+		return err
+	}
+
 	return s.validateRSSAuth()
 }
 
@@ -70,6 +74,17 @@ func (s Settings) validateLLM() error {
 		return &ValidationError{"llm_timeout_sec", "must be between 5 and 600 seconds"}
 	case s.LLMDailyTokenLimit < 0:
 		return &ValidationError{"llm_daily_token_limit", "must not be negative"}
+	}
+
+	return nil
+}
+
+func (s Settings) validateDecision() error {
+	switch {
+	case s.DecisionURL != "" && !isServiceURL(s.DecisionURL):
+		return &ValidationError{"decision_url", "must be an http or https URL without query or fragment"}
+	case strings.ContainsFunc(s.DecisionAPIKey, invalidHeaderChar):
+		return &ValidationError{"decision_api_key", "must not contain control characters other than tab"}
 	}
 
 	return nil

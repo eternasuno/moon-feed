@@ -55,7 +55,7 @@ internal/rss/          return value validation, HTML sanitizing, RSS 2.0 renderi
 internal/catalog/      feeds and scripts: CRUD, selections, syntax check on save
 internal/apitoken/     generate, validate, store and authenticate API tokens
 internal/cache/        per-script cache repository: lookup, insert with quota, mark and sweep
-internal/llm/          ctx.llm.generate: OpenAI-compatible client and per-call logging and the daily token quota
+internal/llm/          ctx.llm.generate (OpenAI-compatible chat) and ctx.llm.decide (native System One) clients, per-call logging and the daily token quota
 internal/worker/       start and supervise one child per run, pipe protocol, worker host, validation, RSS rendering and memory watchdog
 internal/runner/       execution snapshot, parent host, worker client, scheduled publication and trial responses
 internal/scheduler/    due scripts, claim, global concurrency gate, restart recovery
@@ -151,7 +151,7 @@ The composition root injects `apitoken.Service` through the token interface decl
 - Saving a script only compiles it (no execution).
 - Resource limit errors are rewritten as "memory limit exceeded" or "run deadline exceeded".
 - A worker crash, protocol failure or panic in a parent-side cache or LLM call reports `internal script engine error: worker failed` with a cause or exit status. The service logs the redacted worker stderr tail (up to 8 KiB, when available on the error). Only unexpected database errors in background work are fatal to the service.
-- The runner redacts secrets in execution errors and logs via `Settings.Redact` (the Browserless token, LLM API key and `rss_auth_password` become `[redacted]`). Validation and rendering errors retain their original text through the worker protocol and bypass redaction. The runner caps reported errors at 4 KiB.
+- The runner redacts secrets in execution errors and logs via `Settings.Redact` (the Browserless token, LLM API key, decision API key and `rss_auth_password` become `[redacted]`). Validation and rendering errors retain their original text through the worker protocol and bypass redaction. The runner caps reported errors at 4 KiB.
 
 ### 7.3 Limits
 
@@ -179,12 +179,13 @@ type Host interface {
     Sleep(ctx context.Context, d time.Duration) error
     Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error) // implemented by webfetch
     LLM(ctx context.Context, req model.LLMRequest) (string, error) // quota and call log via llm.Usage, call via llm.Client
+    Decide(ctx context.Context, req model.DecisionRequest) ([]byte, error) // same quota and call log; returns the raw answers object
 }
 ```
 
-`ctx.hash`, `ctx.json`, `ctx.time.parse`, `ctx.html.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. For `Sleep` it waits on the injected `clock.After(d)` or returns the run context error on cancellation, including at the deadline. It proxies cache and LLM calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
+`ctx.hash`, `ctx.json`, `ctx.time.parse`, `ctx.html.extract` and `ctx.html.select` execute in `sandbox` inside the worker. The child host handles feeds, page fetches (direct and Browserless) and the clock. For `Sleep` it waits on the injected `clock.After(d)` or returns the run context error on cancellation, including at the deadline. It proxies cache, LLM and decision calls to `worker.ParentHost` and streams log lines so those received by the service survive a kill.
 
-The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, the feed self URL, a flag requesting the validated channel for trials, the egress policy flag and a settings snapshot with the LLM API key removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution. On success, Done carries the XML byte length, item count, build time in Unix milliseconds and, for trials only, the validated channel. Exactly that many raw XML bytes follow Done. On failure, Done carries the error and has no trailer.
+The worker and parent exchange length-prefixed gob frames on stdin/stdout. The parent sends a Start frame with code, limits, deadline, selected feeds, the feed self URL, a flag requesting the validated channel for trials, the egress policy flag and a settings snapshot with the LLM and decision API keys and the RSS credentials removed. The worker can have at most one outstanding Call, answered by a Reply. It sends Log frames during execution. On success, Done carries the XML byte length, item count, build time in Unix milliseconds and, for trials only, the validated channel. Exactly that many raw XML bytes follow Done. On failure, Done carries the error and has no trailer.
 
 ## 8. Values and cache
 
@@ -210,7 +211,7 @@ The worker and parent exchange length-prefixed gob frames on stdin/stdout. The p
 Scheduled runs and trials share the executor. Scheduled runs publish through the job’s Finish path.
 
 1. **Input**. Claim snapshots code, selected feeds (`created_at, id` order) and effective limits. The claim carries `ScriptID`, `RunID`, `Code`, `StartedAt`, `Feeds` and `Limits` (`Timeout`, `MemoryBytes`, `CacheBytes`). Null script overrides use the global defaults. A trial reads its requested feeds in one read transaction and uses its optional timeout and memory values or the global defaults. Trials can execute while the script is paused.
-2. **Execute**. Use the effective run deadline, VM memory limit and total cache byte budget. Start one worker with the run’s limits, the feed self URL, whether the run is a trial, and a snapshot of settings. User-Agent and Browserless settings changes apply from the next run. The service retains the LLM API key and reads live LLM settings per call. It removes both RSS credentials from the worker settings and keeps the RSS password in the parent redaction snapshot.
+2. **Execute**. Use the effective run deadline, VM memory limit and total cache byte budget. Start one worker with the run’s limits, the feed self URL, whether the run is a trial, and a snapshot of settings. User-Agent and Browserless settings changes apply from the next run. The service retains the LLM and decision API keys and reads live LLM and decision settings per call. It removes both RSS credentials from the worker settings and keeps the RSS password in the parent redaction snapshot.
 3. **Validate and render**. The worker converts the returned Lua table using the effective VM memory limit as a byte budget and validates it with `rss.Validate`. After validation it samples its clock and calls `rss.Render` with the self URL and build time (section 10). The parent receives the item count and build time in Done and reads the raw XML trailer into one buffer. Scheduled result transfer costs the parent about one copy of the XML. A trial also decodes the validated channel from gob. The calibration trial used about 300 MiB of additional parent memory for about 59 MiB of XML.
 4. **Finish**. In one write transaction independent of the run deadline, read the current script status and effective interval. Update only the job for this script with `state = 'running' AND run_id = ?`. Set it idle, clear `run_id` and `started_at`, set `next_run_at` to finish time plus interval for an active script or null for a paused script, and update `last_success_at` only on success. If the job update matches zero rows, finish without any other writes.
 5. **Commit the result** in the same transaction. On success, upsert `outputs` and run `cache.MarkAndSweep`. On failure, keep the previous output and all cache entries. If the guarded job update matches no row (script deleted or run no longer owned), write nothing else and log the discarded result at info level. In both cases insert a `runs` row with `id = run_id`, with `item_count` present on success, then prune the script’s history beyond the newest 50 rows by `started_at DESC, id DESC`. If SQLite rejects the rendered RSS as too large, finish the run as a failure with `rendered RSS is too large to store`, keep the previous output and continue scheduling. Other database errors during finalization are fatal.
@@ -285,7 +286,14 @@ Ordinary failures return `nil, err` (a string); wrong argument types raise a Lua
 - `Chat` returns the reply, usage and any error. A dispatched request returns the configured model sent, with prompt and completion counts when reported. An undispatched request returns an empty model. If the model is nonempty, the host calls `Usage.Record` on a context detached from run cancellation, for scheduled and trial calls alike.
 - `Record` inserts one row with the clock’s UTC timestamp. Look up the script ID in `scripts` so an empty or deleted script maps to null. Derive status from whether the call returned an error. Store the redacted error or an empty string, and use null token counts when the API reported no usage. A record database error is fatal. `Prune` deletes rows with `called_at < now - 30 days` on each scheduler poll.
 
-**netguard**: `net.Dialer.Control` checks the dialed IP (covering redirects and DNS rebinding); rejects loopback, RFC 1918, `fc00::/7`, link-local, `100.64.0.0/10`, `0.0.0.0/8`, unspecified, multicast, broadcast, documentation ranges and IPv4-mapped forms; `Transport.Proxy = nil`; `ALLOW_PRIVATE_NETWORK=true` disables the deny list. Used by upstream feed fetches, feed checks and `ctx.http.fetch`; the LLM and Browserless endpoints use a plain client.
+**Decision** (`ctx.llm.decide` arguments in the worker, request and usage in the parent):
+
+- The worker converts `state` (string or table) and `questions` with the `luavalue` codec within min(VM memory, 16 MiB); a conversion over budget returns `nil, "decision request too large"`, other conversion errors and wrong argument types raise a Lua error. `questions` must be a non-empty object of non-empty question objects; question types, criteria and counts are not checked. The only option is `model` (non-empty string).
+- The parent takes one settings snapshot per call. The effective model is `opts.model` or `decision_model`; without `decision_url`, `decision_api_key` or an effective model it returns `nil, "decision not configured"` without dispatch. The body is exactly `{model, state, questions}`; over 16 MiB returns `nil, "decision request too large"` without dispatch.
+- `POST decision_url` as a full endpoint with a plain client, `Authorization: Bearer <key>`, `llm_timeout_sec` and an 8 MiB reply cap. A 2xx reply must be an object whose `answers` is an object; its raw bytes are decoded in the worker into the returned table. Non-2xx returns `nil, "decision returned HTTP <code>[: <text>]"`, where text comes from `detail` (string; validation array rendered as `loc: msg` for up to 3 entries; or object `message`) or `error.message`, truncated to 1000 bytes. Errors are redacted.
+- Quota and logging follow the LLM rules above: `Usage.Exceeded` before dispatch, `Usage.Record` for dispatched calls with the model sent and `usage.input_tokens` / `usage.output_tokens` (null when absent).
+
+**netguard**: `net.Dialer.Control` checks the dialed IP (covering redirects and DNS rebinding); rejects loopback, RFC 1918, `fc00::/7`, link-local, `100.64.0.0/10`, `0.0.0.0/8`, unspecified, multicast, broadcast, documentation ranges and IPv4-mapped forms; `Transport.Proxy = nil`; `ALLOW_PRIVATE_NETWORK=true` disables the deny list. Used by upstream feed fetches, feed checks and `ctx.http.fetch`; the LLM, decision and Browserless endpoints use a plain client.
 
 ## 13. HTTP API (internal/httpapi)
 
@@ -385,6 +393,9 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | | `llm_model` | empty | No additional validation |
 | | `llm_timeout_sec` | 120 | 5–600 seconds |
 | | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
+| Decision | `decision_url` | empty | Empty or an absolute HTTP(S) endpoint URL without query or fragment |
+| | `decision_api_key` (secret) | empty | No ASCII control characters other than tab |
+| | `decision_model` | empty | Any string |
 | Output authentication | `rss_auth_username` | empty | Empty or a username with no colon or ASCII control characters |
 | | `rss_auth_password` (secret) | empty | Empty or at least 16 Unicode code points, with no ASCII control characters |
 
@@ -406,7 +417,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | `/` | Stat cards, then the script list. Cards: scripts (total, paused, last run succeeded, last run failed; the failed count filters the list), feeds, running now, today's LLM tokens / daily limit. List: name, run and pause badges, a lock badge for protected output, last run and last success time, last error, copy output URL; create |
 | `/scripts/new`, `/scripts/:id` | Script page (below) |
 | `/feeds` | Feed list with `used_by`; add and edit in a modal (URL, name, N with a "use the global setting" toggle showing the current default); delete with a confirmation listing affected scripts and noting outputs change only after their next successful run |
-| `/settings` | The 16 settings in section 13.3, grouped as scheduling defaults, fetching, Browserless, LLM and Output authentication |
+| `/settings` | The 19 settings in section 13.3, grouped as scheduling defaults, fetching, Browserless, LLM, Decision and Output authentication |
 | `/tokens` | List token metadata, create a token, confirm deletion and open API documentation |
 
 The shell has a sidebar (a modal menu on small screens) with language, light/dark/system theme and logout; success feedback uses toasts.

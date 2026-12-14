@@ -96,6 +96,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	direct := netguard.NewClient(cfg.AllowPrivate)
 	fetcher := &upstream.Fetcher{Client: direct, Settings: prefs}
 	plain := &http.Client{}
+	llmClient := &llm.Client{HTTP: plain, Settings: prefs}
 	usage := &llm.Usage{DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs}
 	catalog := &catalog.Service{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Compiler: scriptCompiler{}, Checker: fetcher,
@@ -105,7 +106,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	runs := &runner.Runner{
 		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Cache: caches,
 		Engine: &worker.Client{Spawner: worker.ExecSpawner{}}, AllowPrivate: cfg.AllowPrivate,
-		LLM: &llm.Client{HTTP: plain, Settings: prefs}, LLMCalls: usage,
+		LLM: llmClient, Decider: llmClient, LLMCalls: usage,
 		Gate: gate, RSSURL: cfg.AppURL.String(),
 	}
 	schedule := &scheduler.Scheduler{DB: db, Clock: c, Runner: runs, LLMCalls: usage}

@@ -4,6 +4,7 @@ import { fieldError, TextField } from './form-fields';
 export type SecretName =
   | 'browserless_token'
   | 'llm_api_key'
+  | 'decision_api_key'
   | 'rss_auth_password';
 
 /** The form field a delete button submits to clear a saved secret. */

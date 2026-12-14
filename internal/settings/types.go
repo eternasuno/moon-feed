@@ -21,6 +21,10 @@ type Settings struct {
 	LLMTimeoutSec      int    `json:"llm_timeout_sec"`
 	LLMDailyTokenLimit int64  `json:"llm_daily_token_limit"`
 
+	DecisionURL    string `json:"decision_url"`
+	DecisionAPIKey string `json:"decision_api_key"`
+	DecisionModel  string `json:"decision_model"`
+
 	RSSAuthUsername string `json:"rss_auth_username"`
 	RSSAuthPassword string `json:"rss_auth_password"`
 }

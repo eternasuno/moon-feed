@@ -20,6 +20,8 @@ func dispatch(ctx context.Context, host ParentHost, req call) (response reply, l
 		response.Stored, err = host.CachePut(ctx, req.Key, req.Data)
 	case methodLLM:
 		response.Text, err = host.LLM(ctx, req.LLM)
+	case methodDecide:
+		response.Data, err = host.Decide(ctx, req.Decide)
 	default:
 		return reply{}, fmt.Errorf("unknown worker method %d", req.Method)
 	}

@@ -20,6 +20,9 @@ const readSettings = (
   llm_model: String(data.get('llm_model')).trim(),
   llm_timeout_sec: Number(data.get('llm_timeout_sec')),
   llm_daily_token_limit: dailyTokenLimit,
+  decision_url: String(data.get('decision_url')).trim(),
+  decision_api_key: readSecret(data, 'decision_api_key'),
+  decision_model: String(data.get('decision_model')).trim(),
   rss_auth_username: String(data.get('rss_auth_username')),
   rss_auth_password: readSecret(data, 'rss_auth_password'),
 });

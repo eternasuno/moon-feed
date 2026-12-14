@@ -145,6 +145,7 @@ test('saves output username and password and shows the returned mask', async () 
       ...makeSettings(),
       browserless_token: null,
       llm_api_key: null,
+      decision_api_key: null,
       ...credentials,
       rss_auth_password: raw,
     },
@@ -185,6 +186,7 @@ test.each([false, true])(
         ...initial,
         browserless_token: null,
         llm_api_key: null,
+        decision_api_key: null,
         rss_auth_password: clear ? '' : null,
       },
       expect.any(AbortSignal)

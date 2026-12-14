@@ -46,6 +46,13 @@ type LLMRequest struct {
 	JSON           bool
 }
 
+// DecisionRequest is a validated ctx.llm.decide call. State and Questions are encoded JSON values;
+// Model overrides the configured decision model when non-empty.
+type DecisionRequest struct {
+	State, Questions []byte
+	Model            string
+}
+
 // LLMUsage describes one dispatched LLM request: the effective model and the token counts the API
 // reported. Token counts are nil when the API reported no usage.
 type LLMUsage struct {

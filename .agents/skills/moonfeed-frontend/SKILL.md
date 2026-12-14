@@ -60,6 +60,7 @@ Data: `GET /api/settings`; saved together with `PUT /api/settings`.
 - **Fetching**: user agent (required).
 - **Browserless**: endpoint URL (optional, empty disables), token (secret).
 - **LLM**: base URL (optional, empty disables), API key (secret), default model, request timeout (5–600 s), daily token limit (≥ 0, 0 = unlimited).
+- **Decision** (`ctx.llm.decide`, System One API): endpoint URL (optional, full endpoint, placeholder `https://api.typesafe.ai/v1/systemone`), API key (secret), model (placeholder `jev-latest`); no defaults. Timeout and daily token limit follow the LLM settings.
 - **Output authentication**. RSS username (`rss_auth_username`, optional, no colon or ASCII control characters) and RSS password (`rss_auth_password`, secret, empty or at least 16 Unicode code points, no ASCII control characters). Protected outputs accept only HTTP Basic with both credentials.
 - Values are prefilled; numbers show their unit and enforce their ranges before submit.
 - **Secrets** are never displayed: the input starts empty and its description says "Not set." or "Set (••••3456); leave empty to keep it."; when a secret is set the user can choose to clear it. Payload: clear chosen → `""`; blank → `null` (unchanged); otherwise the typed value. Endpoint, base URL and model are trimmed.

@@ -16,7 +16,8 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   await page
     .getByRole('textbox', { name: '接口地址' })
     .fill(`${fixtureURL}/llm`);
-  await page.getByLabel('API 密钥', { exact: true }).fill('e2e-key');
+  const panel = page.getByRole('tabpanel', { name: 'LLM' });
+  await panel.getByLabel('API 密钥', { exact: true }).fill('e2e-key');
   await page.getByRole('textbox', { name: '默认模型' }).fill('fixture-model');
   await page.getByRole('button', { name: '保存设置' }).click();
   await expect(page.getByText('设置已保存。')).toBeVisible();
@@ -31,4 +32,34 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   await page.goto('/');
   const usage = page.getByText('今日 LLM token', { exact: true }).locator('..');
   await expect(usage.getByText('30 / 不限', { exact: true })).toBeVisible();
+});
+
+const decisionCode = `local answers = assert(ctx.llm.decide('Sponsored laptop review', {
+  ad = {type = 'noul', instructions = 'Is this an ad?'},
+  topic = {type = 'choice', instructions = 'Select a topic',
+    criteria = {tech = 'Technology', other = 'Other'}}
+}))
+ctx.log('ad', answers.ad.noul, 'topic', answers.topic.choice, answers.topic.confidence)
+return {title = 'Decision', link = '${fixtureURL}', description = '', items = {}}`;
+
+test('Configure Decision and trial-run noul and choice questions', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: '决策模型' }).click();
+  const panel = page.getByRole('tabpanel', { name: '决策模型' });
+  await panel
+    .getByRole('textbox', { name: '接口地址' })
+    .fill(`${fixtureURL}/decide`);
+  await panel.getByLabel('API 密钥', { exact: true }).fill('e2e-decision-key');
+  await panel.getByRole('textbox', { name: '模型' }).fill('fixture-decider');
+  await page.getByRole('button', { name: '保存设置' }).click();
+  await expect(page.getByText('设置已保存。')).toBeVisible();
+
+  await openNewScript(page, `Decision ${randomUUID()}`);
+  await runDraft(page, decisionCode);
+  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
+  await expect(
+    page.getByText('ad 0.9 topic tech 0.8', { exact: true })
+  ).toBeVisible();
 });
