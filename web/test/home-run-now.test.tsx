@@ -10,7 +10,7 @@ import {
   mockScriptDetail,
   now,
 } from './fixtures';
-import { renderApp } from './render';
+import { expectAbortOnFeedsNavigation, renderApp } from './render';
 
 const script = makeScript();
 const button = { name: `Run ${script.name} now` };
@@ -106,10 +106,7 @@ test('ignores a run that completes after leaving Home', async () => {
   await user.click(await screen.findByRole('button', button));
   expect(runNow).toHaveBeenCalledTimes(1);
   const signal = vi.mocked(runNow).mock.calls[0][1];
-  expect(signal?.aborted).toBe(false);
-  await user.click(screen.getByRole('link', { name: 'Feeds' }));
-  expect(await screen.findByText('No feeds yet')).toBeVisible();
-  expect(signal?.aborted).toBe(true);
+  await expectAbortOnFeedsNavigation(user, signal);
   post.resolve();
   await post.promise;
   flush();

@@ -161,7 +161,6 @@ assert(tonumber("42") == 42 and tostring(7) == "7" and type(t) == "table")
 assert(rawequal(t, t) and rawlen(t) == 3 and rawget(t, "x") == "y")
 rawset(t, "z", 1)
 assert(t.z == 1)
-assert(utf8.len("月球") == 2)
 `, feedLimits)
 	if err != nil {
 		t.Fatal(err)

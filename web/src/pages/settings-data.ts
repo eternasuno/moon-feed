@@ -1,4 +1,4 @@
-import { ApiError } from '../api/client';
+import { ApiError, parseDailyTokenLimit } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { clearField, readSecret } from '../components/secret-field';
 
@@ -51,12 +51,11 @@ const parseLimitInThousands = (input: string) => {
 
   const [whole, fraction = '0'] = value.split('.');
   const tokens = BigInt(whole) * 1000n + BigInt(fraction) * 100n;
-  if (tokens > 9_223_372_036_854_775_807n) return;
 
-  return tokens <= Number.MAX_SAFE_INTEGER ? Number(tokens) : tokens;
+  return parseDailyTokenLimit(String(tokens));
 };
 
-export type Service = {
+type Service = {
   url: 'llm_base_url' | 'decision_url';
   model: 'llm_model' | 'decision_model';
   key: 'llm_api_key' | 'decision_api_key';

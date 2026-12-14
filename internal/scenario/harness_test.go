@@ -43,10 +43,6 @@ const (
 	pollInterval  = 5 * time.Minute
 )
 
-type compiler struct{}
-
-func (compiler) Check(code string) error { return sandbox.Check(code) }
-
 type pollClock struct {
 	*clock.Fake
 	ready chan struct{}
@@ -97,8 +93,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	client := netguard.NewClient(false)
 	client.Transport = transport
-	fetcher := &upstream.Fetcher{Client: client, Settings: prefs}
-	service := &catalog.Service{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: fetcher}
+	fetcher := &upstream.Fetcher{Client: client, UserAgent: func() string { return prefs.Get().UserAgent }}
+	service := &catalog.Service{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs, Compiler: sandbox.Check, Checker: fetcher}
 	caches := &cache.Store{DB: db, NewID: newID, Clock: c.Fake}
 	usage := &llm.Usage{DB: db, Clock: c.Fake, NewID: newID, Settings: prefs}
 	logger := slog.New(slog.DiscardHandler)
@@ -252,6 +248,15 @@ func (f *fixture) createFeed(t *testing.T, name, address string, maxItems *int) 
 	return decode[catalog.Feed](t, f.request(t, http.MethodPost, feedsPath, input, http.StatusCreated))
 }
 
+func (f *fixture) outputURL(t *testing.T, id string) string {
+	t.Helper()
+	detail := decode[struct {
+		OutputURL string `json:"output_url"`
+	}](t, f.request(t, http.MethodGet, scriptsPath+"/"+id, nil, http.StatusOK))
+
+	return detail.OutputURL
+}
+
 func (f *fixture) output(t *testing.T, id string, status int) *httptest.ResponseRecorder {
 	t.Helper()
 
@@ -332,6 +337,16 @@ func (run *schedulerRun) wait(t *testing.T, ready <-chan struct{}) {
 
 		t.FailNow()
 	}
+}
+
+func (f *fixture) startBlockedFeedRun(t *testing.T) (string, *fetchBarrier, *schedulerRun) {
+	t.Helper()
+	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
+	feed := f.createFeed(t, "S", rssURL, nil)
+	id := f.createScript(t, "P", feedTitle, feed.ID)
+	blocked := f.transport.block(rssURL, oneRSS)
+
+	return id, blocked, f.startSchedulerWithBlockedFetch(t, blocked)
 }
 
 func (f *fixture) startSchedulerWithBlockedFetch(t *testing.T, fetch *fetchBarrier) *schedulerRun {

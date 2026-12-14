@@ -50,18 +50,11 @@ export const DeleteSelection = (props: SelectionProps) => {
 const useDeleteSelection = (props: SelectionProps) => {
   const { t } = useI18n();
   const toast = useToast();
-  let deleted = 0;
 
   return useConfirmedDelete(
-    async (signal) => {
-      const result = await deleteCacheEntries(
-        props.scriptId,
-        Array.from(props.selected),
-        signal
-      );
-      deleted = result.deleted;
-    },
-    () => {
+    (signal) =>
+      deleteCacheEntries(props.scriptId, Array.from(props.selected), signal),
+    ({ deleted }) => {
       toast.show(
         t(deleted === 1 ? 'script.cacheDeletedOne' : 'script.cacheDeleted', {
           count: deleted,

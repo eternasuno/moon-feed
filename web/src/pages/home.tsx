@@ -72,7 +72,7 @@ const Dashboard = () => {
         scripts={visible()}
         all={scripts()}
         actions={actions}
-        now={Math.max(clock?.() ?? 0, loadedAt())}
+        now={Math.max(clock(), loadedAt())}
         filter={filter()}
         onFilter={setFilter}
       />

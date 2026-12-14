@@ -1,6 +1,7 @@
 import { render } from '@solidjs/web';
+import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { afterEach } from 'vitest';
+import { afterEach, expect } from 'vitest';
 import { App } from '../src/app';
 
 let disposeApp: (() => void) | undefined;
@@ -14,6 +15,16 @@ export const renderApp = (path: string) => {
   disposeApp = render(() => <App />, root);
 
   return { user };
+};
+
+export const expectAbortOnFeedsNavigation = async (
+  user: ReturnType<typeof renderApp>['user'],
+  signal: AbortSignal | undefined
+) => {
+  expect(signal?.aborted).toBe(false);
+  await user.click(screen.getByRole('link', { name: 'Feeds' }));
+  expect(await screen.findByText('No feeds yet')).toBeVisible();
+  expect(signal?.aborted).toBe(true);
 };
 
 export const cleanupApp = () => {

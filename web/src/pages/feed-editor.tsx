@@ -1,5 +1,4 @@
-import type { JSX } from '@solidjs/web';
-import { createSignal, Show } from 'solid-js';
+import { Show } from 'solid-js';
 import { create, update } from '../api/feeds';
 import type { Feed, FeedInput } from '../api/types';
 import { ModalDialog } from '../components/confirm-dialog';
@@ -14,7 +13,7 @@ import {
 import { InheritableNumberField } from '../components/inheritable-number-field';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
-import { usePageSignal } from '../resources';
+import { useSubmission } from './submission';
 
 type EditorProps = {
   feed?: Feed;
@@ -36,36 +35,16 @@ const readInput = (data: FormData): FeedInput => {
 const useSaveFeed = (props: EditorProps) => {
   const { t } = useI18n();
   const { show } = useToast();
-  const signal = usePageSignal();
-  const [pending, setPending] = createSignal(false, { name: 'saving feed' });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'save feed error',
+  const save = (input: FeedInput, signal: AbortSignal) => {
+    const feed = props.feed;
+
+    return feed ? update(feed.id, input, signal) : create(input, signal);
+  };
+
+  return useSubmission(readInput, save, () => {
+    show(() => t('feeds.saved'));
+    props.onSaved();
   });
-  const save = async (input: FeedInput) => {
-    setPending(true);
-    setError(null);
-    try {
-      const feed = props.feed;
-      if (feed) await update(feed.id, input, signal);
-      else await create(input, signal);
-      if (signal.aborted) return;
-
-      show(() => t('feeds.saved'));
-      props.onSaved();
-    } catch (failure) {
-      if (!signal.aborted) setError(failure);
-    } finally {
-      if (!signal.aborted) setPending(false);
-    }
-  };
-  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
-    event.preventDefault();
-    if (pending()) return;
-
-    void save(readInput(new FormData(event.currentTarget)));
-  };
-
-  return { pending, error, submit, clearError: () => setError(null) };
 };
 
 export const FeedEditor = (props: EditorProps) => {

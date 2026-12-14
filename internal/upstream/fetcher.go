@@ -18,14 +18,10 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
-type settingsSource interface {
-	Get() settings.Settings
-}
-
 // Fetcher reads upstream feeds. Client must enforce the netguard egress policy.
 type Fetcher struct {
-	Client   *http.Client
-	Settings settingsSource
+	Client    *http.Client
+	UserAgent func() string
 }
 
 // Fetch reads a configured feed and maps the first MaxItems entries, keeping the first of each item ID.
@@ -112,7 +108,7 @@ func (f *Fetcher) get(ctx context.Context, feedURL string) ([]byte, error) {
 		return nil, errors.New("invalid feed URL")
 	}
 
-	req.Header.Set("User-Agent", f.Settings.Get().UserAgent)
+	req.Header.Set("User-Agent", f.UserAgent())
 	res, err := f.Client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch feed: %w", netguard.StripURL(err))

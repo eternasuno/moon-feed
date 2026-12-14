@@ -37,7 +37,7 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result worker.R
 	} else {
 		run.ItemCount = new(result.ItemCount)
 		publication = runPublication{
-			xml: string(result.XML), etag: rss.ETag(result.XML), builtAt: result.Built.UnixMilli(),
+			xml: string(result.XML), etag: rss.ETag(result.XML), builtAt: result.BuiltUnixMilli,
 			touched: slices.Collect(maps.Keys(host.touched)),
 		}
 	}

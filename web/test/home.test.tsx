@@ -3,7 +3,7 @@ import { flush } from 'solid-js';
 import { expect, test, vi } from 'vitest';
 import { list, stats } from '../src/api/scripts';
 import { deferred, makeRun, makeScript, makeStats, now } from './fixtures';
-import { renderApp } from './render';
+import { expectAbortOnFeedsNavigation, renderApp } from './render';
 
 const failed = makeScript({
   id: 'broken',
@@ -168,11 +168,7 @@ test('aborts a loading Home request on navigation and discards its late response
   expect(await screen.findByText('Loading…')).toBeVisible();
   await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
   const signal = vi.mocked(list).mock.calls[0]?.[0];
-  expect(signal?.aborted).toBe(false);
-
-  await user.click(screen.getByRole('link', { name: 'Feeds' }));
-  expect(await screen.findByText('No feeds yet')).toBeVisible();
-  expect(signal?.aborted).toBe(true);
+  await expectAbortOnFeedsNavigation(user, signal);
 
   pending.resolve([failed]);
   await pending.promise;

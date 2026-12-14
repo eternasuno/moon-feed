@@ -28,11 +28,7 @@ func TestPausingScripts_PausingAnIdleScriptStopsScheduledRuns(t *testing.T) {
 
 func TestPausingScripts_PausingDuringARunLetsItFinishWithoutSchedulingAnother(t *testing.T) {
 	f := newFixture(t)
-	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-	feed := f.createFeed(t, "S", rssURL, nil)
-	id := f.createScript(t, "P", feedTitle, feed.ID)
-	blocked := f.transport.block(rssURL, oneRSS)
-	f.startSchedulerWithBlockedFetch(t, blocked)
+	id, blocked, _ := f.startBlockedFeedRun(t)
 	f.patchScript(t, id, catalog.ScriptPatch{Status: new("paused")})
 	if state := f.script(t, id); state.Status != "paused" || state.State != "running" || state.NextRunAt != nil || state.LastRun != nil {
 		t.Fatalf("script after pausing in flight = %+v, want paused and still running", state)

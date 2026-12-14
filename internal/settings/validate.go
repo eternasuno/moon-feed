@@ -38,7 +38,7 @@ func (s Settings) Validate() error {
 		return &ValidationError{"user_agent", "must not contain control characters other than tab"}
 	}
 
-	if err := s.validateBrowserless(); err != nil {
+	if err := validateService("browserless_endpoint", s.BrowserlessEndpoint, "browserless_token", s.BrowserlessToken); err != nil {
 		return err
 	}
 
@@ -46,30 +46,30 @@ func (s Settings) Validate() error {
 		return err
 	}
 
-	if err := s.validateDecision(); err != nil {
+	if err := validateService("decision_url", s.DecisionURL, "decision_api_key", s.DecisionAPIKey); err != nil {
 		return err
 	}
 
 	return s.validateRSSAuth()
 }
 
-func (s Settings) validateBrowserless() error {
+func validateService(urlField, url, keyField, key string) error {
 	switch {
-	case s.BrowserlessEndpoint != "" && !isServiceURL(s.BrowserlessEndpoint):
-		return &ValidationError{"browserless_endpoint", "must be an http or https URL without query or fragment"}
-	case strings.ContainsFunc(s.BrowserlessToken, invalidHeaderChar):
-		return &ValidationError{"browserless_token", "must not contain control characters other than tab"}
+	case url != "" && !isServiceURL(url):
+		return &ValidationError{urlField, "must be an http or https URL without query or fragment"}
+	case strings.ContainsFunc(key, invalidHeaderChar):
+		return &ValidationError{keyField, "must not contain control characters other than tab"}
 	}
 
 	return nil
 }
 
 func (s Settings) validateLLM() error {
+	if err := validateService("llm_base_url", s.LLMBaseURL, "llm_api_key", s.LLMAPIKey); err != nil {
+		return err
+	}
+
 	switch {
-	case s.LLMBaseURL != "" && !isServiceURL(s.LLMBaseURL):
-		return &ValidationError{"llm_base_url", "must be an http or https URL without query or fragment"}
-	case strings.ContainsFunc(s.LLMAPIKey, invalidHeaderChar):
-		return &ValidationError{"llm_api_key", "must not contain control characters other than tab"}
 	case s.LLMTimeoutSec < 5 || s.LLMTimeoutSec > 600:
 		return &ValidationError{"llm_timeout_sec", "must be between 5 and 600 seconds"}
 	case s.LLMDailyTokenLimit < 0:
@@ -97,17 +97,6 @@ func requireService(urlField, url, modelField, model, keyField, key string) erro
 		return &ValidationError{modelField, "required when " + urlField + " is set"}
 	case key == "":
 		return &ValidationError{keyField, "required when " + urlField + " is set"}
-	}
-
-	return nil
-}
-
-func (s Settings) validateDecision() error {
-	switch {
-	case s.DecisionURL != "" && !isServiceURL(s.DecisionURL):
-		return &ValidationError{"decision_url", "must be an http or https URL without query or fragment"}
-	case strings.ContainsFunc(s.DecisionAPIKey, invalidHeaderChar):
-		return &ValidationError{"decision_api_key", "must not contain control characters other than tab"}
 	}
 
 	return nil

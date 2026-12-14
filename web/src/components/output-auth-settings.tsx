@@ -25,7 +25,6 @@ export const OutputAuthSection = (props: SectionProps) => {
       <SettingsRow>
         <SecretField
           name="rss_auth_password"
-          label={t('settings.rss_auth_password')}
           mask={props.settings.rss_auth_password}
           hint={passwordHint()}
           error={props.error}

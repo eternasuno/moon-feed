@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"time"
 
 	"github.com/eternasuno/moon-feed/internal/rss"
 )
@@ -153,7 +152,7 @@ func workerResult(p Process, result *done, xml []byte, localErr error, exit int,
 		return Result{Err: errors.New(result.Err)}
 	}
 
-	run := Result{XML: xml, ItemCount: result.ItemCount, Built: time.UnixMilli(result.BuiltUnixMilli).UTC()}
+	run := Result{XML: xml, ItemCount: result.ItemCount, BuiltUnixMilli: result.BuiltUnixMilli}
 	if wantFeed {
 		// Gob drops empty slices. Validated channels always have an items array.
 		if result.Feed.Items == nil {

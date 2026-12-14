@@ -7,7 +7,6 @@ import (
 	"context"
 	"io"
 	"strconv"
-	"time"
 
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/model"
@@ -34,14 +33,14 @@ type Start struct {
 	WantFeed          bool
 }
 
-// Result is the outcome of a run. On success XML, ItemCount and Built are set.
+// Result is the outcome of a run. On success XML, ItemCount and BuiltUnixMilli are set.
 // Feed is set only when Start.WantFeed is true.
 type Result struct {
-	Feed      *rss.Channel
-	XML       []byte
-	ItemCount int
-	Built     time.Time
-	Err       error
+	Feed           *rss.Channel
+	XML            []byte
+	ItemCount      int
+	BuiltUnixMilli int64
+	Err            error
 }
 
 // ParentHost is the part of sandbox.Host that stays in the parent process.

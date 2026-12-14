@@ -20,14 +20,7 @@ import (
 // Decide returns the raw answers object and usage for every dispatched call.
 func (c *Client) Decide(ctx context.Context, req model.DecisionRequest) (answers []byte, usage model.LLMUsage, err error) {
 	cfg := c.Settings.Get()
-	defer func() {
-		if err != nil {
-			text := err.Error()
-			if redacted := cfg.Redact(text); redacted != text {
-				err = errors.New(redacted)
-			}
-		}
-	}()
+	defer redactErr(cfg, &err)
 
 	if req.Model == "" {
 		req.Model = cfg.DecisionModel

@@ -6,6 +6,7 @@ import type {
   ScriptDetail,
   ScriptSummary,
   Settings,
+  SettingsUpdate,
   Stats,
   TrialResult,
 } from '../src/api/types';
@@ -89,6 +90,14 @@ export const makeSettings = (): Settings => ({
   rss_auth_username: '',
   rss_auth_password: '',
   llm_daily_token_limit: 0,
+});
+
+export const unchangedSettings = (settings: Settings): SettingsUpdate => ({
+  ...settings,
+  browserless_token: null,
+  llm_api_key: null,
+  decision_api_key: null,
+  rss_auth_password: null,
 });
 
 export const trialSuccess: TrialResult = {

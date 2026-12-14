@@ -108,13 +108,7 @@ func openMigrationDB(t *testing.T) *sql.DB {
 
 func upTo(t *testing.T, conn *sql.DB, all []*goose.Migration) {
 	t.Helper()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, nil,
-		goose.WithDisableGlobalRegistry(true), goose.WithLogger(goose.NopLogger()), goose.WithGoMigrations(all...))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := provider.Up(t.Context()); err != nil {
+	if err := runMigrations(t.Context(), conn, all); err != nil {
 		t.Fatal(err)
 	}
 }

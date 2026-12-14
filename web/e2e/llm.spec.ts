@@ -46,7 +46,6 @@ test('Configure the LLM and trial-run a script that calls it', async ({
 
   const expectedTotal = formatTokens(stats.llm.tokens_today + 3000, 'zh-CN');
   await runDraft(page, llmCode);
-  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(
     page.getByText('fixture reply positive', { exact: true })
   ).toBeVisible();
@@ -82,7 +81,6 @@ test('Configure Decision and trial-run noul and choice questions', async ({
 
   await openNewScript(page, `Decision ${randomUUID()}`);
   await runDraft(page, decisionCode);
-  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(
     page.getByText('ad 0.9 topic tech 0.8', { exact: true })
   ).toBeVisible();

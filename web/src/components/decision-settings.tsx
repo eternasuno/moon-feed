@@ -21,7 +21,6 @@ export const DecisionSection = (props: SectionProps) => {
       <SettingsRow>
         <SecretField
           name="decision_api_key"
-          label={t('settings.decision_api_key')}
           mask={props.settings.decision_api_key}
           onInput={(event) => event.currentTarget.setCustomValidity('')}
           error={props.error}

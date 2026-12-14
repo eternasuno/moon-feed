@@ -21,7 +21,6 @@ export const LLMSection = (props: SectionProps) => {
       <SettingsRow>
         <SecretField
           name="llm_api_key"
-          label={t('settings.llm_api_key')}
           mask={props.settings.llm_api_key}
           onInput={(event) => event.currentTarget.setCustomValidity('')}
           error={props.error}

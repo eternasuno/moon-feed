@@ -172,7 +172,7 @@ func TestProcessKillsStuckWorker(t *testing.T) {
 		t.Fatalf("ctx.time.now() returned %d, want milliseconds in [%d, %d]", now, before, after)
 	}
 
-	if built := result.Built.UnixMilli(); built < now || built > after || !strings.Contains(string(result.XML), "process-item") {
+	if built := result.BuiltUnixMilli; built < now || built > after || !strings.Contains(string(result.XML), "process-item") {
 		t.Fatalf("worker built = %d, XML = %s, want build within [%d, %d] containing process-item", built, result.XML, now, after)
 	}
 

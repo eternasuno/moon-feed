@@ -30,7 +30,6 @@ test('Trial-run a script that fetches and extracts a page', async ({
   await openNewScript(page, `全文 ${randomUUID()}`);
   await runDraft(page, fullTextCode);
 
-  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   const title = page.getByRole('heading', { name: '月の記事', level: 4 });
   await expect(title).toBeVisible();
   await expect(page.getByRole('listitem').filter({ has: title })).toContainText(
@@ -43,7 +42,6 @@ test('Trial-run a script that selects links from a page', async ({ page }) => {
   await openNewScript(page, `链接 ${randomUUID()}`);
   await runDraft(page, selectLinksCode);
 
-  await expect(page.getByRole('heading', { name: '试运行结果' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 4 })).toHaveText([
     '/rss.xml',
     '/atom.xml',

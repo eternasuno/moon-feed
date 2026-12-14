@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	lua "github.com/arnodel/golua/runtime"
-	"github.com/eternasuno/moon-feed/internal/luavalue"
 	"github.com/eternasuno/moon-feed/internal/model"
 )
 
@@ -39,12 +38,7 @@ func (run *execution) luaLLM(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 		return c.PushingNext1(t.Runtime, lua.StringValue(reply)), nil
 	}
 
-	value, err := luavalue.Decode([]byte(stripCodeFence(reply)))
-	if err != nil {
-		return failure(t, c, fmt.Errorf("invalid JSON reply: %w", err)), nil
-	}
-
-	return pushValue(t, c, value)
+	return pushDecoded(t, c, []byte(stripCodeFence(reply)), "invalid JSON reply")
 }
 
 func llmRequest(promptArg, optsArg lua.Value) (model.LLMRequest, error) {

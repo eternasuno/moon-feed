@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { ApiError, getSettings, updateSettings } from '../src/api/client';
 import type { Settings, SettingsUpdate } from '../src/api/types';
-import { deferred, makeSettings } from './fixtures';
+import { deferred, makeSettings, unchangedSettings } from './fixtures';
 import { renderApp } from './render';
 
 const selectTab = async (
@@ -125,16 +125,10 @@ test('saves all settings and displays the server response', async () => {
   ).toHaveValue(4);
 });
 
-const unchangedSettings: SettingsUpdate = {
-  ...makeSettings(),
-  browserless_token: null,
-  llm_api_key: null,
-  decision_api_key: null,
-  rss_auth_password: null,
-};
+const unchanged = unchangedSettings(makeSettings());
 
 const submittedSettings: SettingsUpdate = {
-  ...unchangedSettings,
+  ...unchanged,
   concurrency: 3,
   user_agent: 'Moonfeed/custom',
 };
@@ -166,7 +160,7 @@ test('sets the Browserless endpoint and token', async () => {
     )
   ).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...unchangedSettings,
+    ...unchanged,
     browserless_endpoint: 'https://chrome.example',
     browserless_token: 'token-123456',
   });
@@ -190,7 +184,7 @@ test('deletes a saved Browserless token from the section footer', async () => {
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
-    ...unchangedSettings,
+    ...unchanged,
     browserless_token: '',
   });
   expect(

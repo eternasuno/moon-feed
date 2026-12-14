@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { ApiError, getSettings, updateSettings } from '../src/api/client';
-import { makeSettings } from './fixtures';
+import { makeSettings, unchangedSettings } from './fixtures';
 import { renderApp } from './render';
 
 const openDecision = async () => {
@@ -25,13 +25,7 @@ const saved = {
   decision_api_key: '••••abcd',
 };
 
-const unchanged = {
-  ...saved,
-  browserless_token: null,
-  llm_api_key: null,
-  rss_auth_password: null,
-  decision_api_key: null,
-};
+const unchanged = unchangedSettings(saved);
 
 test('shows Decision defaults as placeholders and saves trimmed settings', async () => {
   vi.mocked(updateSettings).mockResolvedValue(saved);

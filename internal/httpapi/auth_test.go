@@ -146,9 +146,14 @@ func TestAuthRejectsInvalidSessions(t *testing.T) {
 	serveAuth(t, api, authRequest(http.MethodPost, "/api/logout", "", "", authJSON, issued), http.StatusUnauthorized)
 }
 
+var csrfRejections = []struct{ name, origin, contentType string }{
+	{"foreign origin", "https://other.example", authJSON},
+	{"missing content type", testOrigin, ""},
+	{"non-JSON content type", testOrigin, "text/plain"},
+}
+
 func TestAuthChecksOriginAndJSONForMutations(t *testing.T) {
 	api, _ := newAuthAPI("https")
-	origin := "https://" + authHost
 	issued := loginCookie(t, api, "https", authJSON+"; charset=utf-8")
 	for _, route := range []struct{ path, body string }{
 		{"/api/login", authLoginBody},
@@ -156,11 +161,7 @@ func TestAuthChecksOriginAndJSONForMutations(t *testing.T) {
 		{"/api/scripts", `{}`},
 	} {
 		t.Run(route.path, func(t *testing.T) {
-			for _, tc := range []struct{ name, origin, contentType string }{
-				{"foreign origin", "https://other.example", authJSON},
-				{"missing content type", origin, ""},
-				{"non-JSON content type", origin, "text/plain"},
-			} {
+			for _, tc := range csrfRejections {
 				t.Run(tc.name, func(t *testing.T) {
 					req := authRequest(http.MethodPost, route.path, route.body, tc.origin, tc.contentType, issued)
 					serveAuth(t, api, req, http.StatusForbidden)
@@ -169,7 +170,7 @@ func TestAuthChecksOriginAndJSONForMutations(t *testing.T) {
 		})
 	}
 
-	valid := authRequest(http.MethodPost, "/api/scripts", `{`, origin, authJSON, issued)
+	valid := authRequest(http.MethodPost, "/api/scripts", `{`, testOrigin, authJSON, issued)
 	serveAuth(t, api, valid, http.StatusUnprocessableEntity)
 }
 

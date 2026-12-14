@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { fixtureURL } from './env';
-import { createFeed, createScript } from './records';
+import {
+  confirmDelete,
+  createFeed,
+  createScript,
+  openDeleteDialog,
+} from './records';
 
 const openFeedEditor = async (page: Page, name: string, url: string) => {
   await page.goto('/');
@@ -67,13 +72,7 @@ test('Delete a feed selected by scripts', async ({ page, request }) => {
   }
 
   await page.goto('/feeds');
-  await page
-    .getByRole('button', { name: `删除「${name}」`, exact: true })
-    .click();
-  const dialog = page.getByRole('dialog', {
-    name: `删除“${name}”？`,
-    exact: true,
-  });
+  const dialog = await openDeleteDialog(page, name);
   const listedScripts = dialog
     .getByRole('list', { name: '使用此订阅源的脚本', exact: true })
     .getByRole('listitem');
@@ -84,7 +83,6 @@ test('Delete a feed selected by scripts', async ({ page, request }) => {
     ).toBeVisible();
   }
 
-  await dialog.getByRole('button', { name: '删除', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await confirmDelete(dialog);
   await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
 });
