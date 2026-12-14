@@ -23,6 +23,7 @@ export const DecisionSection = (props: SectionProps) => {
           name="decision_api_key"
           label={t('settings.decision_api_key')}
           mask={props.settings.decision_api_key}
+          onInput={(event) => event.currentTarget.setCustomValidity('')}
           error={props.error}
         />
       </SettingsRow>
@@ -31,6 +32,7 @@ export const DecisionSection = (props: SectionProps) => {
           {...props}
           name="decision_model"
           placeholder="jev-latest"
+          onInput={(event) => event.currentTarget.setCustomValidity('')}
         />
       </SettingsRow>
     </>

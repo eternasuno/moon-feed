@@ -172,7 +172,7 @@ Functions are grouped by domain: run primitives (`feeds`, `log`, `cache`, `hash`
 | Fetching | `user_agent` |
 | Browserless | `browserless_endpoint`, `browserless_token` |
 | LLM | `llm_base_url`, `llm_api_key`, `llm_model`, `llm_timeout_sec`, `llm_daily_token_limit` |
-| Decision | `decision_url` (full endpoint, e.g. `https://api.typesafe.ai/v1/systemone`), `decision_api_key` (secret), `decision_model` (e.g. `jev-latest`); no defaults |
+| Decision | `decision_url` (full endpoint, e.g. `https://api.typesafe.ai/v1/systemone`), `decision_api_key` (secret), `decision_model` (e.g. `jev-latest`); no defaults; when the URL is set, a model and an API key are required on save |
 | Output authentication | `rss_auth_username`, `rss_auth_password` (secret) |
 
 Each script can override its interval, timeout, VM memory and total cache size. The initial global defaults are 60 minutes, 600 seconds, 128 MiB and 100 MiB, respectively. Each feed can override the global maximum item count (initially 20). Validation ranges are in section 13 of the [detailed design](design.md).

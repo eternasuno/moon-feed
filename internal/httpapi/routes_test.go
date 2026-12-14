@@ -400,7 +400,9 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 		`"decision_url":""`, `"decision_url":"https://api.example/decide"`,
 		`"decision_model":""`, `"decision_model":"decision-model"`,
 	).Replace(defaultSettingsJSON)
-	updated := f.request(t, "PUT", "/api/settings", changed, http.StatusOK)
+	keyed := strings.Replace(changed, `"decision_api_key":""`, `"decision_api_key":"decision-secret-1234"`, 1)
+	changed = strings.Replace(changed, `"decision_api_key":""`, `"decision_api_key":"••••1234"`, 1)
+	updated := f.request(t, "PUT", "/api/settings", keyed, http.StatusOK)
 	assertJSON(t, updated, changed)
 	assertJSON(t, f.request(t, "GET", "/api/settings", "", http.StatusOK), changed)
 	invalid := strings.Replace(changed, `"concurrency":3`, `"concurrency":0`, 1)

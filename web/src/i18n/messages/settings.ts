@@ -40,6 +40,7 @@ export const zh = {
   'settings.decision_api_keyClear': '删除 API 密钥',
   'settings.decision_api_keyKeep': '留空则保持已保存的 API 密钥',
   'settings.decision_model': '模型',
+  'settings.decisionRequired': '填写接口地址时必填。',
   'settings.outputAuth': '输出访问验证',
   'settings.outputAuthHint': '需要验证的 RSS 输出共用这组凭据。',
   'settings.rss_auth_username': '用户名',
@@ -106,6 +107,7 @@ export const en = {
   'settings.decision_api_keyClear': 'Delete API key',
   'settings.decision_api_keyKeep': 'Leave empty to keep the saved API key',
   'settings.decision_model': 'Model',
+  'settings.decisionRequired': 'Required when the endpoint URL is set.',
   'settings.outputAuth': 'Output authentication',
   'settings.outputAuthHint':
     'RSS outputs that require authentication share these credentials.',

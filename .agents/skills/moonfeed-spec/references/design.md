@@ -394,8 +394,8 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 | | `llm_timeout_sec` | 120 | 5–600 seconds |
 | | `llm_daily_token_limit` | 0 (unlimited) | ≥ 0 |
 | Decision | `decision_url` | empty | Empty or an absolute HTTP(S) endpoint URL without query or fragment |
-| | `decision_api_key` (secret) | empty | No ASCII control characters other than tab |
-| | `decision_model` | empty | Any string |
+| | `decision_api_key` (secret) | empty | No ASCII control characters other than tab; required on save when `decision_url` is set |
+| | `decision_model` | empty | Nonblank on save when `decision_url` is set (save-only like the LLM rules; incomplete settings act as "decision not configured") |
 | Output authentication | `rss_auth_username` | empty | Empty or a username with no colon or ASCII control characters |
 | | `rss_auth_password` (secret) | empty | Empty or at least 16 Unicode code points, with no ASCII control characters |
 

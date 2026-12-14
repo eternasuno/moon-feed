@@ -116,7 +116,7 @@ test.each([
   input.value = value;
   form.append(input);
 
-  const settings = readValidSettings(form, 'Invalid', 'Required', false, null);
+  const settings = readValidSettings(form, 'Invalid', [], null);
   expect(settings?.llm_daily_token_limit).toBe(expected);
   expect(input.validationMessage).toBe(expected === undefined ? 'Invalid' : '');
 });

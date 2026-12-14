@@ -70,13 +70,16 @@ test.each([false, true])(
       'placeholder',
       'Leave empty to keep the saved API key'
     );
+    if (remove) await user.clear(url);
     await user.click(
       remove ? screen.getByRole('button', { name: 'Delete API key' }) : save
     );
 
     expect(await screen.findByText('Settings saved.')).toBeVisible();
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
-      { ...unchanged, decision_api_key: remove ? '' : null },
+      remove
+        ? { ...unchanged, decision_url: '', decision_api_key: '' }
+        : unchanged,
       expect.any(AbortSignal)
     );
   }
@@ -86,8 +89,10 @@ test('attaches a decision_url validation error to the Decision endpoint', async 
   vi.mocked(updateSettings).mockRejectedValue(
     new ApiError('validation', 'invalid endpoint', 400, 'decision_url')
   );
-  const { user, url, save } = await openDecision();
+  const { user, url, model, key, save } = await openDecision();
   await user.type(url, 'https://invalid.example');
+  await user.type(model, 'm');
+  await user.type(key, 'k');
   await user.click(save);
 
   const message = 'Check the information you entered. invalid endpoint';
@@ -95,4 +100,31 @@ test('attaches a decision_url validation error to the Decision endpoint', async 
   expect(url).toHaveAttribute('aria-invalid', 'true');
   expect(url).toHaveAccessibleDescription(/invalid endpoint/);
   expect(url).toHaveFocus();
+});
+
+const required = 'Required when the endpoint URL is set.';
+
+test('requires a model and an API key when the endpoint URL is set', async () => {
+  const { user, url, model, key, save } = await openDecision();
+  await user.type(url, saved.decision_url);
+  await user.click(save);
+
+  expect(model).toHaveProperty('validationMessage', required);
+  expect(key).toHaveProperty('validationMessage', required);
+  expect(updateSettings).not.toHaveBeenCalled();
+
+  await user.type(model, 'm');
+  await user.type(key, 'k');
+  await user.click(save);
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+});
+
+test('blocks deleting the saved Decision key while the endpoint URL is set', async () => {
+  vi.mocked(getSettings).mockResolvedValue(saved);
+  const { user, key } = await openDecision();
+  const panel = within(screen.getByRole('tabpanel', { name: 'Decision' }));
+  await user.click(panel.getByRole('button', { name: 'Delete API key' }));
+
+  expect(key).toHaveProperty('validationMessage', required);
+  expect(updateSettings).not.toHaveBeenCalled();
 });

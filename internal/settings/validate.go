@@ -79,17 +79,24 @@ func (s Settings) validateLLM() error {
 	return nil
 }
 
-func (s Settings) validateLLMComplete() error {
-	if s.LLMBaseURL == "" {
+// validateComplete applies the save-only rule that a configured service URL
+// needs a model and an API key.
+func (s Settings) validateComplete() error {
+	if err := requireService("llm_base_url", s.LLMBaseURL, "llm_model", s.LLMModel, "llm_api_key", s.LLMAPIKey); err != nil {
+		return err
+	}
+
+	return requireService("decision_url", s.DecisionURL, "decision_model", s.DecisionModel, "decision_api_key", s.DecisionAPIKey)
+}
+
+func requireService(urlField, url, modelField, model, keyField, key string) error {
+	switch {
+	case url == "":
 		return nil
-	}
-
-	if strings.TrimSpace(s.LLMModel) == "" {
-		return &ValidationError{"llm_model", "required when llm_base_url is set"}
-	}
-
-	if s.LLMAPIKey == "" {
-		return &ValidationError{"llm_api_key", "required when llm_base_url is set"}
+	case strings.TrimSpace(model) == "":
+		return &ValidationError{modelField, "required when " + urlField + " is set"}
+	case key == "":
+		return &ValidationError{keyField, "required when " + urlField + " is set"}
 	}
 
 	return nil

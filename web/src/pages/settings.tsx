@@ -23,7 +23,11 @@ import { TabList } from '../components/tab-list';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
-import { readValidSettings, rejectedInput } from './settings-data';
+import {
+  readValidSettings,
+  rejectedInput,
+  requiredServices,
+} from './settings-data';
 
 const tabs = ['global', 'fetch', 'llm', 'decision', 'outputAuth'] as const;
 
@@ -122,8 +126,10 @@ const useSettingsSave = (
     const settings = readValidSettings(
       form,
       t('errors.validation'),
-      t('settings.llmRequired'),
-      Boolean((saved() ?? initial()).llm_api_key),
+      requiredServices(saved() ?? initial(), {
+        llm: t('settings.llmRequired'),
+        decision: t('settings.decisionRequired'),
+      }),
       event.submitter
     );
     if (settings) return void save(form, settings);
