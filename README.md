@@ -1,6 +1,8 @@
 # Moonfeed
 
-Moonfeed is a self-hosted, single-user RSS post-processing service. Configure upstream RSS/Atom feeds and write Lua scripts that read the selected feeds, fetch pages, extract articles or call an LLM. Each script publishes its result as RSS at `/rss/<script-id>.xml`. Active scripts run on an interval in a resource-limited worker process. The editor documents every `ctx` function and can trial-run a draft without publishing, even while the script is paused.
+Moonfeed is a self-hosted, single-user RSS post-processing service. Configure upstream RSS/Atom feeds and write Lua scripts that read the selected feeds, fetch pages, extract articles or call an LLM. Each script publishes its result as RSS at `/rss/<script-id>.xml`. Active scripts run on an interval in a resource-limited worker process.
+
+Above the editor, open **Script documentation** for details on every `ctx` function or choose **Trial run** to test your draft without publishing, even while the script is paused. Results appear in the output preview beside the editor on wide screens and below it on narrow ones, followed by the latest scheduled run's logs. You can expand items individually or all at once.
 
 ## Run with Docker
 
