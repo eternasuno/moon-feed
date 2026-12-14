@@ -49,6 +49,7 @@ type ParentHost interface {
 	CacheGet(ctx context.Context, key string) ([]byte, bool, error)
 	CachePut(ctx context.Context, key string, data []byte) (bool, error)
 	LLM(ctx context.Context, req model.LLMRequest) (string, error)
+	Decide(ctx context.Context, req model.DecisionRequest) ([]byte, error)
 	Log(line string)
 }
 
@@ -129,6 +130,7 @@ const (
 	methodCacheGet method = iota + 1
 	methodCachePut
 	methodLLM
+	methodDecide
 )
 
 // frame is the single wire message. Only the field matching Kind is meaningful; fields are values,
@@ -147,6 +149,7 @@ type call struct {
 	Key    string
 	Data   []byte
 	LLM    model.LLMRequest
+	Decide model.DecisionRequest
 }
 
 type reply struct {

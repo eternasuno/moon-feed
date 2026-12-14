@@ -57,6 +57,7 @@ func (run *execution) luaContext(r *lua.Runtime) *lua.Table {
 		r.SetEnvGoFunc(timeLib, "now", run.luaNow, 0, false),
 		r.SetEnvGoFunc(timeLib, "parse", run.luaTimeParse, 3, false),
 		r.SetEnvGoFunc(llm, "generate", run.luaLLM, 2, false),
+		r.SetEnvGoFunc(llm, "decide", run.luaDecide, 3, false),
 	)
 	r.SetEnv(ctx, "http", lua.TableValue(http))
 	r.SetEnv(ctx, "html", lua.TableValue(html))

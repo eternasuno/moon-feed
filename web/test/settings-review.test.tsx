@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/dom';
+import { screen, within } from '@testing-library/dom';
 import { expect, test, vi } from 'vitest';
 import { getSettings, updateSettings } from '../src/api/client';
 import { readValidSettings } from '../src/pages/settings-data';
@@ -116,10 +116,12 @@ test.each([
   input.value = value;
   form.append(input);
 
-  const settings = readValidSettings(form, 'Invalid', 'Required', false, null);
+  const settings = readValidSettings(form, 'Invalid', [], null);
   expect(settings?.llm_daily_token_limit).toBe(expected);
   expect(input.validationMessage).toBe(expected === undefined ? 'Invalid' : '');
 });
+
+const llmPanel = () => within(screen.getByRole('tabpanel', { name: 'LLM' }));
 
 const openLLM = async (settings = makeSettings()) => {
   vi.mocked(getSettings).mockResolvedValue(settings);
@@ -142,9 +144,9 @@ test('saves LLM settings while retaining the API key', async () => {
     ...configured,
     llm_daily_token_limit: 50000,
   });
-  expect(screen.getByLabelText('API key')).toHaveValue('');
+  expect(llmPanel().getByLabelText('API key')).toHaveValue('');
   const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
-  expect(screen.getByLabelText('API key')).toHaveAttribute(
+  expect(llmPanel().getByLabelText('API key')).toHaveAttribute(
     'placeholder',
     'Leave empty to keep the saved API key'
   );
@@ -161,6 +163,7 @@ test('saves LLM settings while retaining the API key', async () => {
     ...configured,
     browserless_token: null,
     llm_api_key: null,
+    decision_api_key: null,
     rss_auth_password: null,
     llm_daily_token_limit: 50000,
   });
@@ -180,18 +183,18 @@ test('requires a model when the base URL is set', async () => {
 
 test('blocks deletion of a saved key while the base URL is set', async () => {
   const user = await openLLM(configured);
-  await user.click(screen.getByRole('button', { name: 'Delete API key' }));
+  await user.click(llmPanel().getByRole('button', { name: 'Delete API key' }));
 
-  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  const key = llmPanel().getByLabelText<HTMLInputElement>('API key');
   expect(key.validationMessage).toBe('Required when the base URL is set.');
   expect(updateSettings).not.toHaveBeenCalled();
 });
 
 test('blocks deletion of a saved key even with a replacement typed', async () => {
   const user = await openLLM(configured);
-  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  const key = llmPanel().getByLabelText<HTMLInputElement>('API key');
   await user.type(key, 'replacement-key');
-  await user.click(screen.getByRole('button', { name: 'Delete API key' }));
+  await user.click(llmPanel().getByRole('button', { name: 'Delete API key' }));
 
   expect(key.validationMessage).toBe('Required when the base URL is set.');
   expect(updateSettings).not.toHaveBeenCalled();
@@ -203,7 +206,7 @@ test('allows empty model and key after removing the base URL', async () => {
   const save = screen.getByRole('button', { name: /^Save settings/ });
   await user.type(url, configured.llm_base_url);
   await user.click(save);
-  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  const key = llmPanel().getByLabelText<HTMLInputElement>('API key');
   expect(key.validationMessage).toBe('Required when the base URL is set.');
   expect(updateSettings).not.toHaveBeenCalled();
 

@@ -20,6 +20,9 @@ const readSettings = (
   llm_model: String(data.get('llm_model')).trim(),
   llm_timeout_sec: Number(data.get('llm_timeout_sec')),
   llm_daily_token_limit: dailyTokenLimit,
+  decision_url: String(data.get('decision_url')).trim(),
+  decision_api_key: readSecret(data, 'decision_api_key'),
+  decision_model: String(data.get('decision_model')).trim(),
   rss_auth_username: String(data.get('rss_auth_username')),
   rss_auth_password: readSecret(data, 'rss_auth_password'),
 });
@@ -53,14 +56,43 @@ const parseLimitInThousands = (input: string) => {
   return tokens <= Number.MAX_SAFE_INTEGER ? Number(tokens) : tokens;
 };
 
-const validateLLM = (
+export type Service = {
+  url: 'llm_base_url' | 'decision_url';
+  model: 'llm_model' | 'decision_model';
+  key: 'llm_api_key' | 'decision_api_key';
+  hasSavedKey: boolean;
+  message: string;
+};
+
+export const requiredServices = (
+  current: Settings,
+  messages: { llm: string; decision: string }
+): Array<Service> => [
+  {
+    url: 'llm_base_url',
+    model: 'llm_model',
+    key: 'llm_api_key',
+    hasSavedKey: Boolean(current.llm_api_key),
+    message: messages.llm,
+  },
+  {
+    url: 'decision_url',
+    model: 'decision_model',
+    key: 'decision_api_key',
+    hasSavedKey: Boolean(current.decision_api_key),
+    message: messages.decision,
+  },
+];
+
+// A configured service URL requires a model and an API key; a saved key
+// counts unless it is being deleted.
+const validateService = (
   form: HTMLFormElement,
   data: FormData,
-  hasSavedKey: boolean,
-  message: string
+  service: Service
 ) => {
-  const model = form.elements.namedItem('llm_model');
-  const key = form.elements.namedItem('llm_api_key');
+  const model = form.elements.namedItem(service.model);
+  const key = form.elements.namedItem(service.key);
   if (
     !(model instanceof HTMLInputElement) ||
     !(key instanceof HTMLInputElement)
@@ -68,9 +100,10 @@ const validateLLM = (
     return;
   }
 
-  const required = String(data.get('llm_base_url')).trim() !== '';
-  const deleting = data.has(clearField('llm_api_key'));
-  const missingKey = deleting || (!key.value && !hasSavedKey);
+  const required = String(data.get(service.url) ?? '').trim() !== '';
+  const deleting = data.has(clearField(service.key));
+  const missingKey = deleting || (!key.value && !service.hasSavedKey);
+  const message = service.message;
   model.setCustomValidity(required && !model.value.trim() ? message : '');
   key.setCustomValidity(required && missingKey ? message : '');
 };
@@ -78,15 +111,14 @@ const validateLLM = (
 export const readValidSettings = (
   form: HTMLFormElement,
   validationMessage: string,
-  requiredMessage: string,
-  hasSavedKey: boolean,
+  services: Array<Service>,
   submitter: unknown
 ) => {
   const limit = form.elements.namedItem('llm_daily_token_limit');
   if (!(limit instanceof HTMLInputElement)) return;
 
   const data = submittedData(form, submitter);
-  validateLLM(form, data, hasSavedKey, requiredMessage);
+  for (const service of services) validateService(form, data, service);
   const value = parseLimitInThousands(limit.value);
   limit.setCustomValidity(value === undefined ? validationMessage : '');
   const valid = form.checkValidity();

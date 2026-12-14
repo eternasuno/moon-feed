@@ -14,12 +14,14 @@ type settingsInput struct {
 	settings.Settings
 	BrowserlessToken *string `json:"browserless_token"`
 	LLMAPIKey        *string `json:"llm_api_key"`
+	DecisionAPIKey   *string `json:"decision_api_key"`
 	RSSAuthPassword  *string `json:"rss_auth_password"`
 }
 
 func maskSettings(v settings.Settings) settings.Settings {
 	v.BrowserlessToken = settings.Mask(v.BrowserlessToken)
 	v.LLMAPIKey = settings.Mask(v.LLMAPIKey)
+	v.DecisionAPIKey = settings.Mask(v.DecisionAPIKey)
 	v.RSSAuthPassword = settings.Mask(v.RSSAuthPassword)
 
 	return v
@@ -49,6 +51,7 @@ func (s *server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		v := input.Settings
 		v.BrowserlessToken = keepSecret(input.BrowserlessToken, current.BrowserlessToken)
 		v.LLMAPIKey = keepSecret(input.LLMAPIKey, current.LLMAPIKey)
+		v.DecisionAPIKey = keepSecret(input.DecisionAPIKey, current.DecisionAPIKey)
 		v.RSSAuthPassword = keepSecret(input.RSSAuthPassword, current.RSSAuthPassword)
 
 		return v

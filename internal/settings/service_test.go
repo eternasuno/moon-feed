@@ -143,6 +143,33 @@ func TestSaveLLMRequirements(t *testing.T) {
 	}
 }
 
+func TestSaveDecisionRequirements(t *testing.T) {
+	svc := loadSettings(t, openSettingsStore(t), ids.Sequence(), "test")
+	v := svc.Get()
+	for _, tc := range []struct{ name, model, key, field string }{
+		{"missing model and key", "", "", "decision_model"},
+		{"blank model", " \t ", "decision-key", "decision_model"},
+		{"missing key", "jev-latest", "", "decision_api_key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalid := v
+			invalid.DecisionURL = "https://api.example/decide"
+			invalid.DecisionModel = tc.model
+			invalid.DecisionAPIKey = tc.key
+			assertValidationField(t, svc.Save(t.Context(), invalid), tc.field)
+			assertSettings(t, svc.Get(), v)
+		})
+	}
+
+	complete := v
+	complete.DecisionURL = "https://api.example/decide"
+	complete.DecisionModel = "jev-latest"
+	complete.DecisionAPIKey = "decision-key"
+	if err := svc.Save(t.Context(), complete); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSaveRejectsInvalidSettings(t *testing.T) {
 	db := openSettingsStore(t)
 	svc := loadSettings(t, db, ids.Sequence(), "test")

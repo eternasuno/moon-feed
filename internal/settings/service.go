@@ -131,7 +131,7 @@ func (s *Service) Update(ctx context.Context, apply func(current Settings) Setti
 		return Settings{}, err
 	}
 
-	if err := v.validateLLMComplete(); err != nil {
+	if err := v.validateComplete(); err != nil {
 		return Settings{}, err
 	}
 

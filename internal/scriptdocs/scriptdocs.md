@@ -11,7 +11,7 @@ Functions are grouped by domain:
 - `ctx.html`: parsing HTML you already have, without requests (`extract`, `select`)
 - `ctx.json`: `decode`, `encode`
 - `ctx.time`: `now`, `parse`
-- `ctx.llm`: the configured language model (`generate`)
+- `ctx.llm`: the configured language model (`generate`) and decision model (`decide`)
 
 ## Input: `ctx.feeds()`
 
@@ -120,6 +120,29 @@ local summary = ctx.cache("summary:" .. item.id, function()
   if not text then ctx.log("llm failed", err) end
   return text
 end)
+```
+
+`ctx.llm.decide(state, questions, opts?)` asks the configured decision model (System One API) typed questions about `state` and returns a table of answers keyed by question name. `state` is a string or a table (encoded as JSON). `questions` is a non-empty table mapping each non-empty name to a non-empty question table:
+
+- `{type = "noul", instructions = "..."}`: yes/no; the answer's `noul` is the probability of yes (0 to 1). Optional `criteria = {["true"] = "...", ["false"] = "..."}`.
+- `{type = "choice", instructions = "...", criteria = {name = "description", ...}}`: the answer has `choice` (most likely name), `probabilities` (per name) and `confidence`.
+- `{type = "score", instructions = "...", criteria = {"lowest", ..., "highest"}}`: the answer has `score` (expected level from 0), `probabilities` and `legend` keyed by `"0"`, `"1"`, ... and `confidence`.
+
+The only option is `model`, overriding the configured model. Questions are passed to the API unchecked; ordinary failures return `nil, err`, for example `"decision not configured"`, `"daily token limit exceeded"`, `"decision request too large"` or `"decision returned HTTP 400: ..."`. Answers are probabilities: the script chooses its own thresholds (re-check them after changing the model). The model answers the question literally, so describe both sides in `criteria`; for example, if product-launch promotions count as ads, say so in the `true` description and keep them out of the `false` one. Calls share the LLM timeout and daily token limit.
+
+```lua
+local answers, err = ctx.llm.decide(
+  {title = item.title, summary = item.description},
+  {
+    ad = {type = "noul", instructions = "Is this an advertisement or sponsored content?"},
+    topic = {type = "choice", instructions = "What is the main topic?",
+      criteria = {tech = "Technology", business = "Business", other = "Anything else"}},
+    quality = {type = "score", instructions = "How informative is this item?",
+      criteria = {"Low", "Medium", "High"}},
+  }
+)
+if not answers then ctx.log("decide failed", err) end
+-- answers.ad.noul, answers.topic.choice, answers.quality.score
 ```
 
 ## Return value

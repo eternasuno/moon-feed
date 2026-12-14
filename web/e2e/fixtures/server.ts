@@ -3,6 +3,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import { fixturePort, fixtureURL, host } from '../env.ts';
 
 const rss = `<?xml version="1.0"?>
@@ -89,6 +90,67 @@ const chat = (request: IncomingMessage, response: ServerResponse) => {
   });
 };
 
+const decisionRequest = {
+  model: 'fixture-decider',
+  state: 'Sponsored laptop review',
+  questions: {
+    ad: { type: 'noul', instructions: 'Is this an ad?' },
+    topic: {
+      type: 'choice',
+      instructions: 'Select a topic',
+      criteria: { tech: 'Technology', other: 'Other' },
+    },
+  },
+};
+
+const decisionResponse = {
+  model: 'fixture-decider',
+  answers: {
+    ad: { type: 'noul', noul: 0.9 },
+    topic: {
+      type: 'choice',
+      choice: 'tech',
+      confidence: 0.8,
+      probabilities: { tech: 0.9, other: 0.1 },
+    },
+  },
+  usage: { input_tokens: 7, output_tokens: 1 },
+};
+
+const decide = (request: IncomingMessage, response: ServerResponse) => {
+  if (request.method !== 'POST') {
+    response.writeHead(405).end();
+    return;
+  }
+
+  if (request.headers.authorization !== 'Bearer e2e-decision-key') {
+    response.writeHead(401).end();
+    return;
+  }
+
+  let body = '';
+  request.on('data', (chunk) => {
+    body += chunk;
+  });
+  request.on('end', () => {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(body);
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
+
+    if (!isDeepStrictEqual(payload, decisionRequest)) {
+      response.writeHead(400).end();
+      return;
+    }
+
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify(decisionResponse));
+  });
+};
+
 const server = createServer((request, response) => {
   switch (request.url) {
     case '/rss.xml':
@@ -109,6 +171,9 @@ const server = createServer((request, response) => {
       break;
     case '/llm/chat/completions':
       chat(request, response);
+      break;
+    case '/decide':
+      decide(request, response);
       break;
     case '/unavailable.xml':
       response.writeHead(503).end();

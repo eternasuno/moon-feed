@@ -40,7 +40,7 @@ func (c *secretCursor) advance(text string, from int) {
 // longer secret survives a shorter one.
 func (s Settings) Redact(text string) string {
 	var cursors []secretCursor
-	for _, secret := range [...]string{s.BrowserlessToken, s.LLMAPIKey, s.RSSAuthPassword} {
+	for _, secret := range [...]string{s.BrowserlessToken, s.LLMAPIKey, s.DecisionAPIKey, s.RSSAuthPassword} {
 		if secret != "" {
 			cursors = append(cursors, secretCursor{secret, strings.Index(text, secret)})
 		}

@@ -60,6 +60,7 @@ test('moves between settings tabs with the keyboard', async () => {
     'Scheduling and defaults',
     'Fetching',
     'LLM',
+    'Decision',
     'Output authentication',
   ]);
   const expectSelected = (name: string) => {
@@ -128,6 +129,7 @@ const unchangedSettings: SettingsUpdate = {
   ...makeSettings(),
   browserless_token: null,
   llm_api_key: null,
+  decision_api_key: null,
   rss_auth_password: null,
 };
 

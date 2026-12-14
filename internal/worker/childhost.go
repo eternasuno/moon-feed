@@ -58,6 +58,16 @@ func (h *childHost) LLM(_ context.Context, req model.LLMRequest) (string, error)
 	return reply.Text, err
 }
 
+func (h *childHost) Decide(_ context.Context, req model.DecisionRequest) ([]byte, error) {
+	if len(req.State)+len(req.Questions)+len(req.Model) > maxLLMRequestBytes {
+		return nil, errors.New("decision request too large")
+	}
+
+	reply, err := h.conn.call(call{Method: methodDecide, Decide: req})
+
+	return reply.Data, err
+}
+
 func (h *childHost) Log(line string) {
 	_ = h.conn.write(&frame{Kind: kindLog, Log: line})
 }

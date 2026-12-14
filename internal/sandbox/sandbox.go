@@ -20,6 +20,7 @@ type Host interface {
 	Fetch(ctx context.Context, req model.FetchRequest) (model.FetchResponse, error)
 	Unblock(ctx context.Context, req model.UnblockRequest) (string, error)
 	LLM(ctx context.Context, req model.LLMRequest) (string, error)
+	Decide(ctx context.Context, req model.DecisionRequest) ([]byte, error)
 	CacheGet(ctx context.Context, key string) (data []byte, found bool, err error)
 	CachePut(ctx context.Context, key string, data []byte) (stored bool, err error)
 	Log(line string)

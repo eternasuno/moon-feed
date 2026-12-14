@@ -17,9 +17,11 @@ import (
 )
 
 type pipeHost struct {
-	events []string
-	cache  map[string][]byte
-	llmErr error
+	events    []string
+	cache     map[string][]byte
+	llmErr    error
+	decisions []model.DecisionRequest
+	decideErr error
 }
 
 func (h *pipeHost) CacheGet(_ context.Context, key string) ([]byte, bool, error) {
@@ -44,6 +46,12 @@ func (h *pipeHost) LLM(_ context.Context, req model.LLMRequest) (string, error) 
 	h.events = append(h.events, "llm "+req.Prompt+" "+req.System)
 
 	return "answer", h.llmErr
+}
+
+func (h *pipeHost) Decide(_ context.Context, req model.DecisionRequest) ([]byte, error) {
+	h.decisions = append(h.decisions, req)
+
+	return []byte(`{"topic":{"choice":"science"}}`), h.decideErr
 }
 
 func (h *pipeHost) Log(line string) { h.events = append(h.events, "log "+line) }
@@ -129,6 +137,35 @@ func TestClientPipeLLMError(t *testing.T) {
 		return channel(err)
 	`))
 	assertPipeTitle(t, result, "llm unavailable", 0)
+}
+
+func TestClientPipeDecide(t *testing.T) {
+	client := pipeClient(nil)
+	host := &pipeHost{}
+	result := client.Run(t.Context(), host, pipeScript(pipeChannel+`
+		local answers = ctx.llm.decide({title = "Post"}, {topic = {type = "choice"}}, {model = "custom"})
+		return channel(answers.topic.choice)
+	`))
+	assertPipeTitle(t, result, "science", 0)
+	want := []model.DecisionRequest{{
+		State:     []byte(`{"title":"Post"}`),
+		Questions: []byte(`{"topic":{"type":"choice"}}`),
+		Model:     "custom",
+	}}
+	if !reflect.DeepEqual(host.decisions, want) {
+		t.Fatalf("requests = %q, want %q", host.decisions, want)
+	}
+}
+
+func TestClientPipeDecideError(t *testing.T) {
+	client := pipeClient(nil)
+	host := &pipeHost{decideErr: errors.New("decision unavailable")}
+	result := client.Run(t.Context(), host, pipeScript(pipeChannel+`
+		local value, err = ctx.llm.decide("Post", {ad = {type = "noul"}})
+		assert(value == nil)
+		return channel(err)
+	`))
+	assertPipeTitle(t, result, "decision unavailable", 0)
 }
 
 func TestClientPipeCancelsFetch(t *testing.T) {

@@ -9,6 +9,7 @@ import {
 import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { BrowserlessSection } from '../components/browserless-settings';
+import { DecisionSection } from '../components/decision-settings';
 import { AsyncBoundary } from '../components/feedback';
 import { formError } from '../components/form-fields';
 import { LLMSection } from '../components/llm-settings';
@@ -22,9 +23,13 @@ import { TabList } from '../components/tab-list';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
-import { readValidSettings, rejectedInput } from './settings-data';
+import {
+  readValidSettings,
+  rejectedInput,
+  requiredServices,
+} from './settings-data';
 
-const tabs = ['global', 'fetch', 'llm', 'outputAuth'] as const;
+const tabs = ['global', 'fetch', 'llm', 'decision', 'outputAuth'] as const;
 
 type Tab = (typeof tabs)[number];
 
@@ -121,8 +126,10 @@ const useSettingsSave = (
     const settings = readValidSettings(
       form,
       t('errors.validation'),
-      t('settings.llmRequired'),
-      Boolean((saved() ?? initial()).llm_api_key),
+      requiredServices(saved() ?? initial(), {
+        llm: t('settings.llmRequired'),
+        decision: t('settings.decisionRequired'),
+      }),
       event.submitter
     );
     if (settings) return void save(form, settings);
@@ -239,6 +246,9 @@ const SettingsPanels = (props: PanelsProps) => (
     </Panel>
     <Panel {...props} tab="llm">
       <LLMSection settings={props.settings} error={props.error} />
+    </Panel>
+    <Panel {...props} tab="decision">
+      <DecisionSection settings={props.settings} error={props.error} />
     </Panel>
     <Panel {...props} tab="outputAuth">
       <OutputAuthSection settings={props.settings} error={props.error} />

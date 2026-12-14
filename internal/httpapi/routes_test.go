@@ -397,8 +397,12 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 		`"default_timeout_sec":600`, `"default_timeout_sec":90`,
 		`"default_memory_mib":128`, `"default_memory_mib":64`,
 		`"default_cache_mib":100`, `"default_cache_mib":20`,
+		`"decision_url":""`, `"decision_url":"https://api.example/decide"`,
+		`"decision_model":""`, `"decision_model":"decision-model"`,
 	).Replace(defaultSettingsJSON)
-	updated := f.request(t, "PUT", "/api/settings", changed, http.StatusOK)
+	keyed := strings.Replace(changed, `"decision_api_key":""`, `"decision_api_key":"decision-secret-1234"`, 1)
+	changed = strings.Replace(changed, `"decision_api_key":""`, `"decision_api_key":"••••1234"`, 1)
+	updated := f.request(t, "PUT", "/api/settings", keyed, http.StatusOK)
 	assertJSON(t, updated, changed)
 	assertJSON(t, f.request(t, "GET", "/api/settings", "", http.StatusOK), changed)
 	invalid := strings.Replace(changed, `"concurrency":3`, `"concurrency":0`, 1)
@@ -413,10 +417,11 @@ func TestSettingsAndScriptDocs(t *testing.T) {
 const defaultSettingsJSON = `{"concurrency":2,"default_interval_min":60,"default_max_items":20,` +
 	`"default_timeout_sec":600,"default_memory_mib":128,"default_cache_mib":100,"user_agent":"Moonfeed/test",` +
 	`"browserless_endpoint":"","browserless_token":"","llm_base_url":"","llm_api_key":"","llm_model":"",` +
+	`"decision_url":"","decision_api_key":"","decision_model":"",` +
 	`"llm_timeout_sec":120,"llm_daily_token_limit":0,"rss_auth_username":"","rss_auth_password":""}`
 
 func TestSettingsMaskAndKeepSecrets(t *testing.T) {
-	for _, field := range []string{"browserless_token", "llm_api_key", "rss_auth_password"} {
+	for _, field := range []string{"browserless_token", "llm_api_key", "decision_api_key", "rss_auth_password"} {
 		t.Run(field, func(t *testing.T) {
 			f := newRouteFixture(t, nil)
 			defaults := defaultSettingsJSON
