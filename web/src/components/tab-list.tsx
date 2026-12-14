@@ -36,7 +36,7 @@ export const TabList = <Tab extends string>(props: TabListProps<Tab>) => {
   return (
     <div
       role="tablist"
-      class="tabs tabs-border flex-nowrap overflow-x-auto border-b border-base-300"
+      class="tabs tabs-border flex-wrap gap-y-1 border-b border-base-300"
       aria-label={props.label}
     >
       <For each={props.tabs}>
@@ -46,8 +46,10 @@ export const TabList = <Tab extends string>(props: TabListProps<Tab>) => {
             role="tab"
             id={props.tabId(tab)}
             class={[
-              'tab shrink-0 px-3 sm:px-5',
-              { 'tab-active': props.selected === tab },
+              'tab min-h-11 h-auto max-w-full wrap-anywhere whitespace-normal px-3 sm:px-4 focus-visible:outline-2 focus-visible:outline-primary',
+              props.selected === tab
+                ? 'tab-active text-primary [--tab-border-color:var(--color-primary)]'
+                : 'text-base-content/80',
             ]}
             tabindex={props.selected === tab ? 0 : -1}
             aria-selected={props.selected === tab ? 'true' : 'false'}

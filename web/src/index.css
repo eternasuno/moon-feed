@@ -11,6 +11,8 @@
  * base-200, cards and panels on base-100, and base-300 draws borders, so both
  * themes keep those three levels clearly apart. Status colours are mid-tone so
  * soft badges, alerts and error text stay readable on either background.
+ * Night surfaces are a low-chroma graphite so the primary blue stays the one
+ * accent.
  */
 @plugin "daisyui/theme" {
   name: "winter";
@@ -34,11 +36,11 @@
 @plugin "daisyui/theme" {
   name: "night";
   prefersdark: true;
-  --color-base-100: oklch(22% 0.035 265);
-  --color-base-200: oklch(18% 0.032 265);
-  --color-base-300: oklch(30% 0.035 265);
+  --color-base-100: oklch(21% 0.014 262);
+  --color-base-200: oklch(17% 0.012 262);
+  --color-base-300: oklch(29% 0.016 262);
   --color-base-content: oklch(88% 0.01 265);
-  --color-neutral: oklch(32% 0.035 262);
+  --color-neutral: oklch(30% 0.016 262);
   --radius-box: 0.75rem;
 }
 

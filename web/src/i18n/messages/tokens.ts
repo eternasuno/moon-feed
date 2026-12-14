@@ -6,6 +6,7 @@ export const zh = {
   'tokens.creating': '正在创建…',
   'tokens.created': '令牌已创建。',
   'tokens.empty': '还没有 API 令牌',
+  'tokens.emptyHint': '使用令牌让外部应用访问 Moonfeed API。',
   'tokens.name': '名称',
   'tokens.createdAt': '创建时间',
   'tokens.expiry': '过期时间',
@@ -38,6 +39,8 @@ export const en = {
   'tokens.creating': 'Creating…',
   'tokens.created': 'Token created.',
   'tokens.empty': 'No API tokens yet',
+  'tokens.emptyHint':
+    'Use a token to give an external app access to the Moonfeed API.',
   'tokens.name': 'Name',
   'tokens.createdAt': 'Created',
   'tokens.expiry': 'Expiry',

@@ -68,17 +68,18 @@ const TokenList = (props: { tokens: Array<ApiToken>; onOpen: OpenAction }) => {
       fallback={
         <section
           aria-label={t('tokens.empty')}
-          class="grid justify-items-center rounded-box border border-base-300 pb-6"
+          class="grid justify-items-center rounded-box border border-base-300 bg-base-100 pb-6"
         >
-          <EmptyState title={t('tokens.empty')} />
+          <EmptyState title={t('tokens.empty')} hint={t('tokens.emptyHint')} />
           <CreateButton
+            secondary
             label={t('tokens.create')}
             onOpen={(opener) => props.onOpen({ kind: 'create' }, opener)}
           />
         </section>
       }
     >
-      <ul class="grid divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+      <ul class="min-w-0 divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100">
         <For each={props.tokens}>
           {(token) => <TokenRow token={token} onOpen={props.onOpen} />}
         </For>
@@ -97,8 +98,8 @@ const TokenRow = (props: { token: ApiToken; onOpen: OpenAction }) => {
   };
 
   return (
-    <li class="grid min-w-0 gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div class="grid min-w-0 gap-2">
+    <li class="grid min-w-0 gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5">
+      <div class="grid min-w-0 gap-1">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 class="wrap-anywhere font-semibold">{props.token.name}</h2>
           <code class="text-base-content/70">••••{props.token.hint}</code>
@@ -112,7 +113,7 @@ const TokenRow = (props: { token: ApiToken; onOpen: OpenAction }) => {
       </div>
       <button
         type="button"
-        class="btn btn-ghost btn-sm w-fit self-start text-error"
+        class="btn btn-ghost btn-sm w-fit self-start text-error hover:bg-error/10 sm:-my-1"
         aria-label={t('tokens.deleteNamed', { name: props.token.name })}
         aria-haspopup="dialog"
         onClick={(event) =>
@@ -132,14 +133,14 @@ const TokenTimes = (props: { token: ApiToken }) => {
   const { t } = useI18n();
 
   return (
-    <dl class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-      <div>
+    <dl class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      <div class="flex flex-wrap gap-x-2">
         <dt class="text-base-content/70">{t('tokens.createdAt')}</dt>
         <dd>
           <RelativeTime value={props.token.created_at} />
         </dd>
       </div>
-      <div>
+      <div class="flex flex-wrap gap-x-2">
         <dt class="text-base-content/70">{t('tokens.expiry')}</dt>
         <dd>
           <Show
@@ -150,7 +151,7 @@ const TokenTimes = (props: { token: ApiToken }) => {
           </Show>
         </dd>
       </div>
-      <div>
+      <div class="flex flex-wrap gap-x-2">
         <dt class="text-base-content/70">{t('tokens.lastUsed')}</dt>
         <dd>
           <Show
