@@ -72,12 +72,12 @@ export const TrialItems = (props: { items: Array<TrialItem> }) => {
         }
       >
         <ul class="grid gap-0.5">
-          <For each={props.items}>
+          <For each={props.items} keyed={false}>
             {(item, index) => (
               <TrialItemRow
-                item={item}
-                open={open().has(index())}
-                onToggle={(value) => setRowOpen(index(), value)}
+                item={item()}
+                open={open().has(index)}
+                onToggle={(value) => setRowOpen(index, value)}
               />
             )}
           </For>

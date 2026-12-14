@@ -41,6 +41,9 @@ export const zh = {
   'script.trial': '试运行',
   'script.trialPending': '正在试运行…',
   'script.trialResult': '试运行结果',
+  'script.output': '输出预览',
+  'script.trialHint':
+    '试运行会用编辑器中的代码和已选订阅源生成预览；不会发布输出，也不会写入缓存。',
   'script.elapsed': '耗时 {ms} 毫秒',
   'script.items': '条目',
   'script.noItems': '没有条目',
@@ -125,6 +128,9 @@ export const en = {
   'script.trial': 'Trial run',
   'script.trialPending': 'Running trial…',
   'script.trialResult': 'Trial result',
+  'script.output': 'Output preview',
+  'script.trialHint':
+    'Run a trial to preview the output of the code in the editor with the selected feeds. Nothing is published and the cache is not written.',
   'script.elapsed': 'took {ms} ms',
   'script.items': 'Items',
   'script.noItems': 'No items',

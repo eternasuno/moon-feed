@@ -17,7 +17,7 @@ export const ScriptHeader = (props: HeaderProps) => {
   const { t } = useI18n();
 
   return (
-    <div class="grid min-w-0 gap-4">
+    <div class="grid min-w-0 gap-3">
       <PageHeader
         title={props.script?.name ?? t('scripts.new')}
         back={{ href: '/', label: t('script.back') }}
@@ -84,20 +84,18 @@ const OutputDetails = (props: { script: ScriptDetail }) => {
 
   return (
     <>
-      <div class="flex min-w-0 items-center gap-3 rounded-box border border-base-300 bg-base-100 py-2 ps-4 pe-2">
-        <div class="grid min-w-0 grow gap-0.5">
-          <span class="text-xs text-base-content/60">
-            {t('script.outputUrl')}
-          </span>
-          <span class="font-mono text-sm wrap-anywhere">
-            {props.script.output_url}
-          </span>
-        </div>
+      <div class="flex min-w-0 items-center gap-x-2 text-sm">
+        <span class="shrink-0 text-base-content/70">
+          {t('script.outputUrl')}
+        </span>
+        <span class="min-w-0 font-mono text-xs wrap-anywhere">
+          {props.script.output_url}
+        </span>
         <Show when={props.script.auth_required}>
           <OutputLock />
         </Show>
         <CopyButton
-          class="btn btn-ghost btn-sm btn-square"
+          class="btn btn-ghost btn-sm btn-square -my-1 shrink-0"
           text={props.script.output_url}
           icon="link"
           label={t('scripts.copyUrl', { name: props.script.name })}
