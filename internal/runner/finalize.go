@@ -18,6 +18,12 @@ import (
 
 var errOutputTooLarge = errors.New("rendered RSS is too large to store")
 
+type runPublication struct {
+	xml, etag string
+	builtAt   int64
+	touched   []string
+}
+
 func (r *Runner) finalize(ctx context.Context, host *scriptHost, result worker.Result) error {
 	logs, _ := json.Marshal(host.logs)
 	claim := host.claim
@@ -25,19 +31,24 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result worker.R
 		ID: claim.RunID, ScriptID: claim.ScriptID, Status: "succeeded", Logs: string(logs),
 		StartedAt: claim.StartedAt, FinishedAt: r.Clock.Now().UnixMilli(),
 	}
+	var publication runPublication
 	if result.Err != nil {
 		run.Status, run.Error = "failed", errorMessage(result.Err)
 	} else {
 		run.ItemCount = new(result.ItemCount)
+		publication = runPublication{
+			xml: string(result.XML), etag: rss.ETag(result.XML), builtAt: result.Built.UnixMilli(),
+			touched: slices.Collect(maps.Keys(host.touched)),
+		}
 	}
 
 	err := r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		return r.finish(ctx, tx, run, result, host.touched)
+		return r.finish(ctx, tx, run, publication)
 	})
 	if errors.Is(err, errOutputTooLarge) {
 		run.Status, run.Error, run.ItemCount = "failed", errOutputTooLarge.Error(), nil
 		err = r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-			return r.finish(ctx, tx, run, worker.Result{}, nil)
+			return r.finish(ctx, tx, run, runPublication{})
 		})
 	}
 
@@ -55,10 +66,10 @@ func (r *Runner) FinishFailed(ctx context.Context, tx *sql.Tx, scriptID, runID s
 		Status: "failed", Error: errorMessage(cause), Logs: "[]",
 	}
 
-	return r.finish(ctx, tx, run, worker.Result{}, nil)
+	return r.finish(ctx, tx, run, runPublication{})
 }
 
-func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, result worker.Result, touched map[string]struct{}) error {
+func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, publication runPublication) error {
 	succeeded := run.Status == "succeeded"
 	update, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'idle', run_id = NULL, started_at = NULL,
 		next_run_at = (SELECT CASE WHEN status = 'active' THEN ? + coalesce(interval_min,
@@ -83,7 +94,7 @@ func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, result w
 	}
 
 	if succeeded {
-		if err := r.publish(ctx, tx, run, result, touched); err != nil {
+		if err := r.publish(ctx, tx, run, publication); err != nil {
 			return err
 		}
 	}
@@ -91,10 +102,10 @@ func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, result w
 	return recordRun(ctx, tx, run)
 }
 
-func (r *Runner) publish(ctx context.Context, tx *sql.Tx, run runRecord, result worker.Result, touched map[string]struct{}) error {
+func (r *Runner) publish(ctx context.Context, tx *sql.Tx, run runRecord, publication runPublication) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (script_id) DO UPDATE SET xml = excluded.xml, etag = excluded.etag, built_at = excluded.built_at`,
-		r.NewID(), run.ScriptID, string(result.XML), rss.ETag(result.XML), result.Built.UnixMilli())
+		r.NewID(), run.ScriptID, publication.xml, publication.etag, publication.builtAt)
 	if cache.IsSQLiteTooBig(err) {
 		return errOutputTooLarge
 	}
@@ -103,5 +114,5 @@ func (r *Runner) publish(ctx context.Context, tx *sql.Tx, run runRecord, result 
 		return err
 	}
 
-	return cache.MarkAndSweep(ctx, tx, run.ScriptID, run.ID, slices.Collect(maps.Keys(touched)))
+	return cache.MarkAndSweep(ctx, tx, run.ScriptID, run.ID, publication.touched)
 }

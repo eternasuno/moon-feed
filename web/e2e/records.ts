@@ -8,6 +8,14 @@ const hasCreatedID = (record: unknown): record is { id: string } =>
   'id' in record &&
   typeof record.id === 'string';
 
+export const createdID = (record: unknown, description: string) => {
+  if (!hasCreatedID(record)) {
+    throw new Error(`${description} was created without a string ID`);
+  }
+
+  return record.id;
+};
+
 export const createFeed = async (
   request: APIRequestContext,
   name: string,
@@ -18,31 +26,22 @@ export const createFeed = async (
     data: { name, url: `${fixtureURL}/${fixture}` },
   });
   await expect(response).toBeOK();
-  const feed: unknown = await response.json();
 
-  if (!hasCreatedID(feed)) {
-    throw new Error(`Feed ${name} was created without an ID`);
-  }
-
-  return feed.id;
+  return createdID(await response.json(), `Feed ${name}`);
 };
 
 export const createScript = async (
   request: APIRequestContext,
-  data: Pick<ScriptInput, 'name' | 'code' | 'status' | 'auth_required'>
+  data: Pick<ScriptInput, 'name' | 'code' | 'status' | 'auth_required'> &
+    Partial<Pick<ScriptInput, 'feed_ids'>>
 ) => {
   const response = await request.post('/api/scripts', {
     headers: { Origin: appURL },
     data,
   });
   await expect(response).toBeOK();
-  const script: unknown = await response.json();
 
-  if (!hasCreatedID(script)) {
-    throw new Error(`Script ${data.name} was created without an ID`);
-  }
-
-  return script.id;
+  return createdID(await response.json(), `Script ${data.name}`);
 };
 
 export const openNewScript = async (page: Page, name: string) => {

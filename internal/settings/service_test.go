@@ -25,8 +25,9 @@ func TestLoadInsertsDefaults(t *testing.T) {
 func TestLoadOverlaysStoredJSON(t *testing.T) {
 	db := openSettingsStore(t)
 	newID := ids.Sequence()
-	_, err := db.Write.ExecContext(t.Context(), `INSERT INTO settings (id, key, value) VALUES (?, ?, ?), (?, ?, ?)`,
-		newID(), "concurrency", "7", newID(), "default_timeout_sec", "42")
+	_, err := db.Write.ExecContext(t.Context(), `INSERT INTO settings (id, key, value) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)`,
+		newID(), "concurrency", "7", newID(), "default_timeout_sec", "42",
+		newID(), "llm_base_url", `"https://api.example/v1"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,6 +37,7 @@ func TestLoadOverlaysStoredJSON(t *testing.T) {
 	want := settings.Defaults("current")
 	want.Concurrency = 7
 	want.DefaultTimeoutSec = 42
+	want.LLMBaseURL = "https://api.example/v1"
 	assertSettings(t, svc.Get(), want)
 	after := readSettingsRows(t, db)
 	assertStoredSettings(t, after, want)
@@ -89,6 +91,56 @@ func TestSavePersistsAndPublishes(t *testing.T) {
 	reloaded := loadSettings(t, db, newID, "new-version")
 	assertSettings(t, reloaded.Get(), want)
 	assertSameRows(t, readSettingsRows(t, db), after)
+}
+
+func TestUpdateAppliesToLatestSavedSettings(t *testing.T) {
+	db := openSettingsStore(t)
+	svc := loadSettings(t, db, ids.Sequence(), "test")
+	first := svc.Get()
+	first.LLMAPIKey = "rotated-key"
+	if err := svc.Save(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.Update(t.Context(), func(current settings.Settings) settings.Settings {
+		current.UserAgent = "updated-agent/1.0"
+		current.LLMBaseURL = "https://api.example/v1"
+		current.LLMModel = "test-model"
+
+		return current
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.LLMAPIKey != "rotated-key" || got.UserAgent != "updated-agent/1.0" {
+		t.Fatalf("Update() = %+v, want rotated key kept and user agent changed", got)
+	}
+
+	assertSettings(t, svc.Get(), got)
+	assertStoredSettings(t, readSettingsRows(t, db), got)
+}
+
+func TestSaveLLMRequirements(t *testing.T) {
+	svc := loadSettings(t, openSettingsStore(t), ids.Sequence(), "test")
+	v := svc.Get()
+	if err := svc.Save(t.Context(), v); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ name, model, field string }{
+		{"missing model and key", "", "llm_model"},
+		{"blank model", " \t ", "llm_model"},
+		{"missing key", "test-model", "llm_api_key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalid := v
+			invalid.LLMBaseURL = "https://api.example/v1"
+			invalid.LLMModel = tc.model
+			assertValidationField(t, svc.Save(t.Context(), invalid), tc.field)
+			assertSettings(t, svc.Get(), v)
+		})
+	}
 }
 
 func TestSaveRejectsInvalidSettings(t *testing.T) {

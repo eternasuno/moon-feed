@@ -1,6 +1,22 @@
 import { expect, test } from 'vitest';
-import { formatRelative, safeHttpUrl } from '../src/format';
+import { formatRelative, formatTokens, safeHttpUrl } from '../src/format';
 import { now } from './fixtures';
+
+test.each([
+  [0, '0K'],
+  [30, '0K'],
+  [50, '0.1K'],
+  [1234, '1.2K'],
+  [999_949, '999.9K'],
+  [999_950, '1M'],
+  [15_000, '15K'],
+  [2_500_000, '2.5M'],
+  [999_950_000, '1B'],
+  [Number(9_223_372_036_854_775_807n), '9,223,372,036.9B'],
+])('formats %s tokens as %s in both languages', (tokens, expected) => {
+  expect(formatTokens(tokens, 'en')).toBe(expected);
+  expect(formatTokens(tokens, 'zh-CN')).toBe(expected);
+});
 
 const minute = 60_000;
 

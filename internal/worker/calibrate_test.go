@@ -3,6 +3,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -290,7 +291,7 @@ func checkCalibrationRSS(workload calibrationWorkload, result Result) error {
 		count, title = 2000, "River reports"
 	}
 
-	if result.ItemCount != count || !strings.Contains(string(result.XML), "<title>"+title+"</title>") {
+	if result.ItemCount != count || !bytes.Contains(result.XML, []byte("<title>"+title+"</title>")) {
 		return fmt.Errorf("unexpected RSS for %s: got %d items, want %d and title %q", workload.name, result.ItemCount, count, title)
 	}
 

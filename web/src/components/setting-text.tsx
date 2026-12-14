@@ -1,3 +1,4 @@
+import type { JSX } from '@solidjs/web';
 import type { Settings } from '../api/types';
 import { useI18n } from '../i18n';
 import { fieldError, TextField } from './form-fields';
@@ -16,6 +17,7 @@ export const SettingText = (
     placeholder?: string;
     required?: boolean;
     pattern?: string;
+    onInput?: JSX.InputHTMLAttributes<HTMLInputElement>['onInput'];
   }
 ) => {
   const { t } = useI18n();
@@ -23,6 +25,7 @@ export const SettingText = (
   return (
     <TextField
       name={props.name}
+      onInput={props.onInput}
       label={t(`settings.${props.name}`)}
       value={props.settings[props.name]}
       error={fieldError(props.error, props.name)}

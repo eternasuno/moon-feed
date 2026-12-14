@@ -12,7 +12,6 @@ import (
 
 	"github.com/eternasuno/moon-feed/internal/model"
 	"github.com/eternasuno/moon-feed/internal/netguard"
-	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
 // unblockRequest asks Browserless /unblock for the page HTML only.
@@ -36,8 +35,7 @@ func (c *Client) Unblock(ctx context.Context, req model.UnblockRequest) (string,
 		return "", err
 	}
 
-	cfg := c.Settings.Get()
-	if cfg.BrowserlessEndpoint == "" {
+	if c.Settings.BrowserlessEndpoint == "" {
 		return "", errors.New("browserless not configured")
 	}
 
@@ -50,7 +48,7 @@ func (c *Client) Unblock(ctx context.Context, req model.UnblockRequest) (string,
 		}
 	}
 
-	data, err := c.postUnblock(ctx, req, cfg)
+	data, err := c.postUnblock(ctx, req)
 	if err != nil {
 		return "", err
 	}
@@ -68,10 +66,10 @@ func (c *Client) Unblock(ctx context.Context, req model.UnblockRequest) (string,
 }
 
 // postUnblock sends the request and returns the capped body of a 2xx response.
-func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest, cfg settings.Settings) ([]byte, error) {
+func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest) ([]byte, error) {
 	payload, _ := json.Marshal(unblockRequest{URL: req.URL, Content: true})
 
-	endpoint := strings.TrimRight(cfg.BrowserlessEndpoint, "/") + "/unblock"
+	endpoint := strings.TrimRight(c.Settings.BrowserlessEndpoint, "/") + "/unblock"
 	if req.Proxy != "" {
 		endpoint += "?" + url.Values{"proxy": {req.Proxy}}.Encode()
 	}
@@ -82,8 +80,8 @@ func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest, cfg 
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
-	if cfg.BrowserlessToken != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+cfg.BrowserlessToken)
+	if c.Settings.BrowserlessToken != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.Settings.BrowserlessToken)
 	}
 
 	res, err := c.Browserless.Do(httpReq)

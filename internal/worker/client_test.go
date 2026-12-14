@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eternasuno/moon-feed/internal/rss"
@@ -224,6 +225,65 @@ func TestClientAbortsOnInvalidFrame(t *testing.T) {
 	}
 }
 
+func TestClientAbortsOnOversizedStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		client, p := newScriptedClient(t, 1, func(*io.PipeReader, *io.PipeWriter) {
+			t.Error("child received an oversized Start")
+		})
+		start := Start{Code: strings.Repeat("x", startFrameLimit+1)}
+		result := client.Run(ctx, nil, start)
+		if !errors.Is(result.Err, errFrameTooLarge) {
+			t.Fatalf("Run error = %v, want %v", result.Err, errFrameTooLarge)
+		}
+
+		p.assertReaped(t, true)
+	})
+}
+
+func TestClientAbortsOnOversizedReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		start := Start{}
+		host := scriptedHost{get: func(context.Context) ([]byte, bool, error) {
+			return make([]byte, frameLimit(start.Limits)+1), true, nil
+		}}
+		client, p := newScriptedClient(t, 1, func(input *io.PipeReader, output *io.PipeWriter) {
+			if err := writeFrame(output, &frame{Kind: kindCall, Call: call{Method: methodCacheGet}}, testFrameLimit); err != nil {
+				t.Error(err)
+			}
+
+			_, _ = io.Copy(io.Discard, input)
+		})
+		result := client.Run(ctx, host, start)
+		if !errors.Is(result.Err, errFrameTooLarge) {
+			t.Fatalf("Run error = %v, want %v", result.Err, errFrameTooLarge)
+		}
+
+		p.assertReaped(t, true)
+	})
+}
+
+func TestClientUsesWatchdogExitWhenReplyPipeCloses(t *testing.T) {
+	client, p := newScriptedClient(t, ExitMemory, func(input *io.PipeReader, output *io.PipeWriter) {
+		_ = input.Close()
+		if err := writeFrame(output, &frame{Kind: kindCall, Call: call{Method: methodCacheGet}}, testFrameLimit); err != nil {
+			t.Error(err)
+		}
+	})
+	host := scriptedHost{get: func(context.Context) ([]byte, bool, error) {
+		return nil, false, nil
+	}}
+	result := client.Run(t.Context(), host, Start{})
+	if errorText(result.Err) != "memory limit exceeded" {
+		t.Fatalf("Run error = %v, want memory limit exceeded", result.Err)
+	}
+
+	p.assertReaped(t, false)
+}
+
 func TestClientCancelsBlockedHostCall(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
@@ -242,7 +302,12 @@ func TestClientCancelsBlockedHostCall(t *testing.T) {
 	})
 	result := make(chan Result, 1)
 	go func() { result <- client.Run(ctx, host, workerScript("return {}")) }()
-	<-entered
+	select {
+	case <-entered:
+	case got := <-result:
+		t.Fatalf("worker returned before entering the host call: %+v", got)
+	}
+
 	cancel(cause)
 	if got := <-result; !errors.Is(got.Err, cause) {
 		t.Fatalf("Run error = %v, want %v", got.Err, cause)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -282,34 +283,63 @@ func (f *fixture) published(t *testing.T, id, title string) *gofeed.Feed {
 	return feed
 }
 
-func (f *fixture) startScheduler(t *testing.T) func() {
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	var err error
-	go func() {
-		defer close(done)
-		err = f.scheduler.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-		if err != nil {
-			t.Errorf("scheduler: %v", err)
-		}
-	}
-	t.Cleanup(stop)
-
-	return stop
+type schedulerRun struct {
+	done chan struct{}
+	err  error
+	stop func()
 }
 
-func (f *fixture) startSchedulerWithBlockedFetch(t *testing.T, fetch *fetchBarrier) func() {
-	t.Helper()
-	stop := f.startScheduler(t)
-	<-fetch.entered
-	<-f.clock.ready
+func (f *fixture) launchScheduler(ctx context.Context) *schedulerRun {
+	ctx, cancel := context.WithCancel(ctx)
+	run := &schedulerRun{done: make(chan struct{})}
+	run.stop = func() {
+		cancel()
+		<-run.done
+	}
+	go func() {
+		defer close(run.done)
+		run.err = f.scheduler.Run(ctx)
+	}()
 
-	return stop
+	return run
+}
+
+func (f *fixture) startScheduler(t *testing.T) *schedulerRun {
+	t.Helper()
+	run := f.launchScheduler(t.Context())
+	stop := run.stop
+	run.stop = sync.OnceFunc(func() {
+		stop()
+		if run.err != nil {
+			t.Errorf("scheduler: %v", run.err)
+		}
+	})
+	t.Cleanup(run.stop)
+
+	return run
+}
+
+func (run *schedulerRun) wait(t *testing.T, ready <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ready:
+	case <-run.done:
+		run.stop()
+		if run.err == nil {
+			t.Error("scheduler exited before readiness")
+		}
+
+		t.FailNow()
+	}
+}
+
+func (f *fixture) startSchedulerWithBlockedFetch(t *testing.T, fetch *fetchBarrier) *schedulerRun {
+	t.Helper()
+	run := f.startScheduler(t)
+	run.wait(t, fetch.entered)
+	run.wait(t, f.clock.ready)
+
+	return run
 }
 
 // Once a poll registers its timer no more claims can start until the clock ticks.
@@ -328,10 +358,10 @@ func (f *fixture) drainRuns(t *testing.T) {
 
 func (f *fixture) runDue(t *testing.T) {
 	t.Helper()
-	stop := f.startScheduler(t)
-	<-f.clock.ready
+	run := f.startScheduler(t)
+	run.wait(t, f.clock.ready)
 	f.drainRuns(t)
-	stop()
+	run.stop()
 }
 
 func (f *fixture) assertDueAt(t *testing.T, id string, at time.Time) {

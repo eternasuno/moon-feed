@@ -34,23 +34,33 @@ func trailerLimit(lim sandbox.Limits) uint64 {
 
 // writeFrame encodes f as a big-endian length prefix followed by one gob message.
 func writeFrame(w io.Writer, f *frame, limit uint64) error {
-	var buf bytes.Buffer
-	buf.Write(make([]byte, frameHeaderBytes))
-	if err := gob.NewEncoder(&buf).Encode(f); err != nil {
-		return fmt.Errorf("encode worker frame: %w", err)
+	data, err := encodeFrame(f, limit)
+	if err != nil {
+		return err
 	}
 
-	size := uint64(buf.Len() - frameHeaderBytes)
-	if size > min(limit, math.MaxUint32) {
-		return errFrameTooLarge
-	}
-
-	binary.BigEndian.PutUint32(buf.Bytes(), uint32(size)) // #nosec G115 -- size is checked against MaxUint32 above.
-	if _, err := w.Write(buf.Bytes()); err != nil {
+	if _, err := w.Write(data); err != nil {
 		return fmt.Errorf("write worker frame: %w", err)
 	}
 
 	return nil
+}
+
+func encodeFrame(f *frame, limit uint64) ([]byte, error) {
+	var buf bytes.Buffer
+	buf.Write(make([]byte, frameHeaderBytes))
+	if err := gob.NewEncoder(&buf).Encode(f); err != nil {
+		return nil, fmt.Errorf("encode worker frame: %w", err)
+	}
+
+	size := uint64(buf.Len() - frameHeaderBytes)
+	if size > min(limit, math.MaxUint32) {
+		return nil, errFrameTooLarge
+	}
+
+	binary.BigEndian.PutUint32(buf.Bytes(), uint32(size)) // #nosec G115 -- size is checked against MaxUint32 above.
+
+	return buf.Bytes(), nil
 }
 
 // readFrame reads one frame.

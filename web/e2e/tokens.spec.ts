@@ -3,10 +3,11 @@ import {
   type APIRequestContext,
   expect,
   type Page,
+  type request,
   test,
 } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { createFeed } from './records';
+import { createdID, createFeed } from './records';
 
 const apiURL = `${appURL}/external/api/v1/`;
 
@@ -79,13 +80,8 @@ const manageScript = async (
     data: { name, code: trialCode, feed_ids: [feedID], status: 'paused' },
   });
   expect(created.status()).toBe(201);
-  const script: unknown = await created.json();
-  if (typeof script !== 'object' || script === null || !('id' in script)) {
-    throw new Error('Expected the created script to have an ID');
-  }
-
-  expect(typeof script.id).toBe('string');
-  const path = `scripts/${script.id}`;
+  const id = createdID(await created.json(), `Script ${name}`);
+  const path = `scripts/${id}`;
   await page.goto('/');
   const link = page.getByRole('link', { name, exact: true });
   await expect(link).toBeVisible();
@@ -105,8 +101,25 @@ const manageScript = async (
   const scripts = await api.get('scripts');
   expect(scripts.status()).toBe(200);
   expect(await scripts.json()).toEqual(
-    expect.arrayContaining([expect.objectContaining({ id: script.id, name })])
+    expect.arrayContaining([expect.objectContaining({ id, name })])
   );
+};
+
+const withBearerContext = async (
+  requestFactory: typeof request,
+  token: string,
+  run: (api: APIRequestContext) => Promise<void>
+) => {
+  const api = await requestFactory.newContext({
+    baseURL: apiURL,
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+  });
+  try {
+    await run(api);
+  } finally {
+    await api.dispose();
+  }
 };
 
 test('A token manages scripts like the UI', async ({
@@ -126,12 +139,7 @@ test('A token manages scripts like the UI', async ({
   await expect(docs).toBeHidden();
 
   const token = await createToken(page, `脚本管理令牌 ${randomUUID()}`);
-  const api = await playwright.request.newContext({
-    baseURL: apiURL,
-    storageState: { cookies: [], origins: [] },
-    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
-  });
-  try {
+  await withBearerContext(playwright.request, token, async (api) => {
     const scriptDocs = await api.get('script-docs');
     expect(scriptDocs.status()).toBe(200);
     expect(scriptDocs.headers()['content-type']).toContain('text/markdown');
@@ -141,9 +149,7 @@ test('A token manages scripts like the UI', async ({
     const feedID = await createFeed(request, feedName, 'rss.xml');
     await expectTrialWithFeed(api, feedID, feedName);
     await manageScript(api, page, feedID);
-  } finally {
-    await api.dispose();
-  }
+  });
 });
 
 test('Deleting a token takes effect immediately', async ({
@@ -153,12 +159,7 @@ test('Deleting a token takes effect immediately', async ({
   await page.goto('/tokens');
   const name = `待删除令牌 ${randomUUID()}`;
   const token = await createToken(page, name);
-  const api = await playwright.request.newContext({
-    baseURL: apiURL,
-    storageState: { cookies: [], origins: [] },
-    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
-  });
-  try {
+  await withBearerContext(playwright.request, token, async (api) => {
     expect((await api.get('scripts')).status()).toBe(200);
 
     await page
@@ -171,7 +172,5 @@ test('Deleting a token takes effect immediately', async ({
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
     await expect(dialog).toBeHidden();
     expect((await api.get('scripts')).status()).toBe(401);
-  } finally {
-    await api.dispose();
-  }
+  });
 });

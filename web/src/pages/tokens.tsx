@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { DocsButton } from '../components/docs-dialog';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
 import { PageHeader } from '../components/page-header';
-import { ClockProvider, RelativeTime, useNow } from '../components/time';
+import { RelativeTime, useNow } from '../components/time';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { TokenCreate } from './token-create';
@@ -66,22 +66,23 @@ const TokenList = (props: { tokens: Array<ApiToken>; onOpen: OpenAction }) => {
     <Show
       when={props.tokens.length > 0}
       fallback={
-        <div class="grid justify-items-center rounded-box border border-base-300 pb-6">
+        <section
+          aria-label={t('tokens.empty')}
+          class="grid justify-items-center rounded-box border border-base-300 pb-6"
+        >
           <EmptyState title={t('tokens.empty')} />
           <CreateButton
             label={t('tokens.create')}
             onOpen={(opener) => props.onOpen({ kind: 'create' }, opener)}
           />
-        </div>
+        </section>
       }
     >
-      <ClockProvider>
-        <ul class="grid divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
-          <For each={props.tokens}>
-            {(token) => <TokenRow token={token} onOpen={props.onOpen} />}
-          </For>
-        </ul>
-      </ClockProvider>
+      <ul class="grid divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+        <For each={props.tokens}>
+          {(token) => <TokenRow token={token} onOpen={props.onOpen} />}
+        </For>
+      </ul>
     </Show>
   );
 };

@@ -157,7 +157,7 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 	oldCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 1 and f[2].id == %q); `, rssURL, removed.ID)
 	id := f.createScript(t, "P", oldCode+emptyChannel, feed.ID, removed.ID)
 	blocked := f.transport.block(rssURL, twoItems)
-	f.startSchedulerWithBlockedFetch(t, blocked)
+	run := f.startSchedulerWithBlockedFetch(t, blocked)
 
 	f.request(t, http.MethodPatch, feedsPath+"/"+feed.ID, catalog.FeedPatch{URL: new(alternateURL), MaxItems: catalog.Some(2)}, http.StatusOK)
 	newCode := fmt.Sprintf(`local f=ctx.feeds(); assert(#f == 2 and f[1].url == %q and #f[1].items == 2 and f[2].id == %q); `, alternateURL, added.ID)
@@ -169,7 +169,7 @@ func TestReturnValueAndOutput_ConfigurationChangesDuringARun(t *testing.T) {
 	f.assertDueAt(t, id, f.clock.Now().Add(15*time.Minute))
 
 	f.clock.Advance(15 * time.Minute)
-	<-f.clock.ready
+	run.wait(t, f.clock.ready)
 	f.drainRuns(t)
 	if run := f.script(t, id).LastRun; run == nil || run.Status != "succeeded" {
 		t.Fatalf("reconfigured script did not succeed: %+v", run)

@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/eternasuno/moon-feed/internal/settings"
@@ -17,6 +18,43 @@ func TestMask(t *testing.T) {
 		if got := settings.Mask(secret); got != want {
 			t.Errorf("Mask(%q) = %q, want %q", secret, got, want)
 		}
+	}
+}
+
+func TestRedactOverlappingSecrets(t *testing.T) {
+	cases := []struct {
+		name, first, second, text, want string
+	}{
+		{"shorter first", "middle", "leftmiddleright", "a leftmiddleright b", "a [redacted] b"},
+		{"longer first", "leftmiddleright", "middle", "a leftmiddleright b", "a [redacted] b"},
+		{"partial overlap", "abc", "cde", "a abcde b", "a [redacted] b"},
+		{"reverse partial overlap", "cde", "abc", "a abcde b", "a [redacted] b"},
+		{"adjacent matches", "abc", "def", "abcdefabc", "[redacted]"},
+		{"self overlap", "aba", "", "ababa ababa", "[redacted] [redacted]"},
+		{"replacement text", "key", "redacted", "key", "[redacted]"},
+		{"empty secrets", "", "", "abc", "abc"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			v := settings.Settings{BrowserlessToken: tt.first, LLMAPIKey: tt.second}
+			if got := v.Redact(tt.text); got != tt.want {
+				t.Errorf("Redact() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRedactLongRepetitiveInputUsesConstantMemory(t *testing.T) {
+	v := settings.Settings{LLMAPIKey: "a", RSSAuthPassword: "never-present"}
+	text := strings.Repeat("a", 1<<16) + "b"
+	var got string
+	allocs := testing.AllocsPerRun(5, func() { got = v.Redact(text) })
+	if got != "[redacted]b" {
+		t.Fatalf("Redact() = %q, want one merged marker", got)
+	}
+
+	if allocs > 4 {
+		t.Errorf("Redact() allocated %.0f times per run, want at most 4", allocs)
 	}
 }
 

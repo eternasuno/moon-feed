@@ -95,9 +95,12 @@ func (d *diagnosticTail) Write(data []byte) (int, error) {
 	if len(data) >= len(d.buf) {
 		d.size = copy(d.buf[:], data[len(data)-len(d.buf):])
 	} else {
-		drop := max(0, d.size+len(data)-len(d.buf))
-		kept := copy(d.buf[:], d.buf[drop:d.size])
-		d.size = kept + copy(d.buf[kept:], data)
+		drop := d.size + len(data) - len(d.buf)
+		if drop > 0 {
+			d.size = copy(d.buf[:], d.buf[drop:d.size])
+		}
+
+		d.size += copy(d.buf[d.size:], data)
 	}
 
 	return len(data), nil

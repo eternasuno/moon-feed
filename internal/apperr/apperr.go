@@ -7,8 +7,6 @@ import "net/http"
 const (
 	CodeValidation   = "validation"
 	CodeNotFound     = "not_found"
-	CodeUpstream     = "upstream"
-	CodeScript       = "script"
 	CodeUnauthorized = "unauthorized"
 	CodeRateLimited  = "rate_limited"
 	CodeForbidden    = "forbidden"
@@ -37,16 +35,6 @@ var ErrNotFound = &Error{Code: CodeNotFound, Message: "not found"}
 // Validation returns a validation error for field.
 func Validation(field, message string) *Error {
 	return &Error{Code: CodeValidation, Message: message, Field: field}
-}
-
-// Upstream returns an error describing a failed source read.
-func Upstream(message string) *Error {
-	return &Error{Code: CodeUpstream, Message: message}
-}
-
-// Script returns an error describing an invalid script.
-func Script(message string) *Error {
-	return &Error{Code: CodeScript, Message: message, Field: "code"}
 }
 
 // Status returns the HTTP status for err.

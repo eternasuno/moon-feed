@@ -1,6 +1,7 @@
 package webfetch_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/text/encoding/japanese"
@@ -33,14 +35,6 @@ func response(status int, header http.Header, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-type testSettings struct {
-	value settings.Settings
-}
-
-func (s testSettings) Get() settings.Settings {
-	return s.value
-}
-
 func newClient(direct, browserless roundTripFunc, edit func(*settings.Settings)) *webfetch.Client {
 	cfg := settings.Defaults("test")
 	if edit != nil {
@@ -49,7 +43,7 @@ func newClient(direct, browserless roundTripFunc, edit func(*settings.Settings))
 
 	return &webfetch.Client{
 		Direct: &http.Client{Transport: direct}, Browserless: &http.Client{Transport: browserless},
-		Settings: testSettings{value: cfg},
+		Settings: cfg,
 	}
 }
 
@@ -123,18 +117,25 @@ func TestFetchDecodesTextualBodies(t *testing.T) {
 	}
 
 	meta := `<html><head><meta charset="shift_jis"></head><body>` + sjis + `</body></html>`
+	decodedMeta := `<html><head><meta charset="shift_jis"></head><body>日本語</body></html>`
 	cases := []struct {
 		name, contentType, body, want string
 	}{
 		{"header charset", "text/plain; charset=Shift_JIS", sjis, "日本語"},
-		{"html meta", "text/html", meta, `<html><head><meta charset="shift_jis"></head><body>日本語</body></html>`},
+		{"html meta", "text/html", meta, decodedMeta},
+		{"html meta without content type", "", meta, decodedMeta},
 		{"utf-8 json", "application/json", `"日本語"`, `"日本語"`},
 		{"binary untouched", "application/octet-stream", sjis, sjis},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newClient(func(*http.Request) (*http.Response, error) {
-				return response(http.StatusOK, http.Header{"Content-Type": {tc.contentType}}, tc.body), nil
+				header := make(http.Header)
+				if tc.contentType != "" {
+					header.Set("Content-Type", tc.contentType)
+				}
+
+				return response(http.StatusOK, header, tc.body), nil
 			}, nil, nil)
 			got, err := c.Fetch(t.Context(), get("https://example.test/"))
 			if err != nil {
@@ -149,29 +150,43 @@ func TestFetchDecodesTextualBodies(t *testing.T) {
 }
 
 func TestFetchTimeout(t *testing.T) {
-	var remaining time.Duration
-	c := newClient(func(req *http.Request) (*http.Response, error) {
-		deadline, _ := req.Context().Deadline()
-		remaining = time.Until(deadline)
+	for _, tc := range []struct {
+		name                  string
+		timeout, parent, want time.Duration
+	}{
+		{name: "default", want: settings.FetchTimeout},
+		{name: "explicit", timeout: 2 * time.Second, want: 2 * time.Second},
+		{name: "earlier parent", timeout: 2 * time.Second, parent: time.Second, want: time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				if tc.parent > 0 {
+					var cancel func()
+					ctx, cancel = context.WithTimeout(ctx, tc.parent)
+					defer cancel()
+				}
 
-		return response(http.StatusOK, nil, ""), nil
-	}, nil, nil)
-	req := get("https://example.test/")
-	req.Timeout = 2 * time.Second
-	if _, err := c.Fetch(t.Context(), req); err != nil {
-		t.Fatal(err)
+				c := newClient(func(req *http.Request) (*http.Response, error) {
+					checkRequestTimeout(t, req, tc.want)
+
+					return response(http.StatusOK, nil, ""), nil
+				}, nil, nil)
+				req := get("https://example.test/")
+				req.Timeout = tc.timeout
+				if _, err := c.Fetch(ctx, req); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
 	}
+}
 
-	if remaining <= 0 || remaining > 2*time.Second {
-		t.Errorf("remaining time = %v, want within the 2s option", remaining)
-	}
-
-	if _, err := c.Fetch(t.Context(), get("https://example.test/")); err != nil {
-		t.Fatal(err)
-	}
-
-	if remaining <= 2*time.Second || remaining > settings.FetchTimeout {
-		t.Errorf("default remaining time = %v, want within %s", remaining, settings.FetchTimeout)
+func checkRequestTimeout(t *testing.T, req *http.Request, want time.Duration) {
+	t.Helper()
+	deadline, ok := req.Context().Deadline()
+	if remaining := time.Until(deadline); !ok || remaining != want {
+		t.Errorf("remaining request deadline = %v, want %v", remaining, want)
 	}
 }
 

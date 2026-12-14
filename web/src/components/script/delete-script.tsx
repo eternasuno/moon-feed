@@ -3,8 +3,8 @@ import { createSignal } from 'solid-js';
 import { remove } from '../../api/scripts';
 import type { ScriptDetail } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { usePageSignal } from '../../resources';
 import { Card } from '../card';
+import { useConfirmedDelete } from '../catalog';
 import { ConfirmDialog } from '../confirm-dialog';
 import { useToast } from '../toast';
 
@@ -58,30 +58,12 @@ const useDeleteScript = (props: DeleteProps) => {
   const { t } = useI18n();
   const toast = useToast();
   const navigate = useNavigate();
-  const [pending, setPending] = createSignal(false, {
-    name: 'deleting script',
-  });
-  const [error, setError] = createSignal<unknown>(null, {
-    name: 'script deletion error',
-  });
-  const signal = usePageSignal();
-  const confirm = async () => {
-    if (pending()) return;
-
-    setPending(true);
-    setError(null);
-    try {
-      await remove(props.script.id, signal);
-      signal.throwIfAborted();
+  return useConfirmedDelete(
+    (signal) => remove(props.script.id, signal),
+    () => {
       props.onDeleted();
       toast.show(t('script.deleted'));
       navigate('/', { replace: true });
-    } catch (failure) {
-      if (!signal.aborted) setError(failure);
-    } finally {
-      setPending(false);
     }
-  };
-
-  return { pending, error, clearError: () => setError(null), confirm };
+  );
 };

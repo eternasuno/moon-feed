@@ -5,7 +5,6 @@ import * as feeds from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
 import * as tokens from '../src/api/tokens';
 import { makeSettings, makeStats } from './fixtures';
-import { cleanupApp } from './render';
 
 vi.mock(import('../src/api/client'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -36,7 +35,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanupApp();
   localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('lang');

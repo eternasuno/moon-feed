@@ -215,6 +215,57 @@ func TestSchedulerClaimsDueInOrderWithOneSlot(t *testing.T) {
 	exec(t, s, `UPDATE jobs SET next_run_at = ? WHERE script_id = ?`, due, alreadyRunning)
 	before := readState(t, s, alreadyRunning)
 	pausedBefore := readState(t, s, paused)
+	entered, release := blockScheduledFeeds(s)
+	cancel, done := startWithFullGate(t, s, fake, first)
+	fake.Advance(5 * time.Minute)
+	checkFirstClaim(t, s, first, second, firstFeed, entered)
+	exec(t, s, `UPDATE jobs SET next_run_at = ? WHERE script_id = ?`, now.Add(time.Hour).UnixMilli(), postponed)
+	postponedBefore := readState(t, s, postponed)
+	<-fake.pollReady
+	finishFirstRun(t, s, first, release)
+	fake.Advance(5 * time.Minute)
+	if got := <-entered; got != secondFeed {
+		t.Fatalf("second started feed = %s, want %s", got, secondFeed)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readState(t, s, second); got.next.Valid || got.finished.Valid {
+		t.Fatalf("shutdown finalized second script: %+v", got)
+	}
+
+	checkUnchanged(t, s, map[string]scriptState{postponed: postponedBefore, paused: pausedBefore, alreadyRunning: before})
+}
+
+func startWithFullGate(t *testing.T, s *scheduler.Scheduler, fake pollClock, first string) (context.CancelFunc, <-chan error) {
+	t.Helper()
+	gate := s.Runner.Gate
+	if err := gate.Acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	defer gate.Release()
+	before := readState(t, s, first)
+	cancel, done := start(t, s)
+	<-fake.pollReady
+	checkUnchanged(t, s, map[string]scriptState{first: before})
+
+	return cancel, done
+}
+
+func checkUnchanged(t *testing.T, s *scheduler.Scheduler, scripts map[string]scriptState) {
+	t.Helper()
+	for id, want := range scripts {
+		if got := readState(t, s, id); got != want {
+			t.Fatalf("script %s changed: before=%+v after=%+v", id, want, got)
+		}
+	}
+}
+
+func blockScheduledFeeds(s *scheduler.Scheduler) (<-chan string, chan<- struct{}) {
 	entered, release := make(chan string), make(chan struct{})
 	useFeedFetcher(s.Runner, fetchFunc(func(ctx context.Context, feed model.Feed) (model.FeedData, error) {
 		select {
@@ -230,7 +281,12 @@ func TestSchedulerClaimsDueInOrderWithOneSlot(t *testing.T) {
 			return model.FeedData{}, ctx.Err()
 		}
 	}))
-	cancel, done := start(t, s)
+
+	return entered, release
+}
+
+func checkFirstClaim(t *testing.T, s *scheduler.Scheduler, first, second, firstFeed string, entered <-chan string) {
+	t.Helper()
 	if got := <-entered; got != firstFeed {
 		t.Fatalf("first started feed = %s, want %s", got, firstFeed)
 	}
@@ -242,37 +298,19 @@ func TestSchedulerClaimsDueInOrderWithOneSlot(t *testing.T) {
 	if got := readState(t, s, second); !got.next.Valid || got.started.Valid {
 		t.Fatalf("second script claimed before gate released: %+v", got)
 	}
+}
 
-	exec(t, s, `UPDATE jobs SET next_run_at = ? WHERE script_id = ?`, now.Add(time.Hour).UnixMilli(), postponed)
-	postponedBefore := readState(t, s, postponed)
+func finishFirstRun(t *testing.T, s *scheduler.Scheduler, first string, release chan<- struct{}) {
+	t.Helper()
+	now := s.Clock.Now()
 	release <- struct{}{}
-	if got := <-entered; got != secondFeed {
-		t.Fatalf("second started feed = %s, want %s", got, secondFeed)
-	}
-
-	if got := readState(t, s, first); got.status.String != "succeeded" || got.next.Int64 != now.Add(30*time.Minute).UnixMilli() {
-		t.Fatalf("first script not finished: %+v", got)
-	}
-
-	cancel()
-	if err := <-done; err != nil {
+	if err := s.Runner.Gate.Acquire(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := readState(t, s, second); got.next.Valid || got.finished.Valid {
-		t.Fatalf("shutdown finalized second script: %+v", got)
-	}
-
-	if got := readState(t, s, postponed); got != postponedBefore {
-		t.Fatalf("postponed script changed: before=%+v after=%+v", postponedBefore, got)
-	}
-
-	if got := readState(t, s, paused); got != pausedBefore {
-		t.Fatalf("paused script changed: before=%+v after=%+v", pausedBefore, got)
-	}
-
-	if got := readState(t, s, alreadyRunning); got != before {
-		t.Fatalf("already running script changed: before=%+v after=%+v", before, got)
+	s.Runner.Gate.Release()
+	if got := readState(t, s, first); got.status.String != "succeeded" || got.next.Int64 != now.Add(30*time.Minute).UnixMilli() {
+		t.Fatalf("first script not finished: %+v", got)
 	}
 }
 
@@ -320,7 +358,7 @@ func TestSchedulerPollsAgainOnClockTick(t *testing.T) {
 	}
 }
 
-func TestSchedulerReturnsRunDatabaseErrorWhileWaitingForGate(t *testing.T) {
+func TestSchedulerReturnsRunDatabaseErrorBetweenPolls(t *testing.T) {
 	s, fake := setup(t)
 	now := fake.Now()
 	_, firstFeed := insertScript(t, s, new(now.Add(-time.Minute).UnixMilli()), nil)
@@ -341,6 +379,7 @@ func TestSchedulerReturnsRunDatabaseErrorWhileWaitingForGate(t *testing.T) {
 		t.Fatalf("first started feed = %s, want %s", got, firstFeed)
 	}
 
+	<-fake.pollReady
 	close(release)
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "publish failed") {
 		t.Fatalf("scheduler error = %v", err)

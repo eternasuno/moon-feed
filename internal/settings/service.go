@@ -115,17 +115,30 @@ func (s *Service) Get() Settings {
 
 // Save validates and persists settings before publishing them to readers.
 func (s *Service) Save(ctx context.Context, v Settings) error {
+	_, err := s.Update(ctx, func(Settings) Settings { return v })
+
+	return err
+}
+
+// Update derives new settings from the current ones while holding the save lock,
+// then validates, persists and publishes them.
+func (s *Service) Update(ctx context.Context, apply func(current Settings) Settings) (Settings, error) {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
+	v := apply(s.Get())
 	if err := v.Validate(); err != nil {
-		return err
+		return Settings{}, err
+	}
+
+	if err := v.validateLLMComplete(); err != nil {
+		return Settings{}, err
 	}
 
 	values, err := encodeSettings(v)
 	if err != nil {
-		return fmt.Errorf("encode settings: %w", err)
+		return Settings{}, fmt.Errorf("encode settings: %w", err)
 	}
-
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
 
 	// Keep every key update in the same transaction as the save.
 	err = s.db.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -141,10 +154,10 @@ func (s *Service) Save(ctx context.Context, v Settings) error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("save settings: %w", err)
+		return Settings{}, fmt.Errorf("save settings: %w", err)
 	}
 
 	s.snapshot.Store(&v)
 
-	return nil
+	return v, nil
 }

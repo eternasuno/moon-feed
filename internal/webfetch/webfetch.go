@@ -20,15 +20,11 @@ import (
 	"github.com/eternasuno/moon-feed/internal/settings"
 )
 
-type settingsSource interface {
-	Get() settings.Settings
-}
-
 // Client sends script requests. Direct must enforce the netguard egress policy;
 // Browserless is a plain client for the admin-configured endpoint.
 type Client struct {
 	Direct, Browserless *http.Client
-	Settings            settingsSource
+	Settings            settings.Settings
 	AllowPrivate        bool
 }
 
@@ -73,7 +69,7 @@ func (c *Client) direct(ctx context.Context, req model.FetchRequest) (model.Fetc
 		return model.FetchResponse{}, errors.New("invalid request")
 	}
 
-	httpReq.Header.Set("User-Agent", c.Settings.Get().UserAgent)
+	httpReq.Header.Set("User-Agent", c.Settings.UserAgent)
 	for name, value := range req.Headers {
 		httpReq.Header.Set(name, value)
 	}
@@ -115,11 +111,12 @@ func readBody(body io.Reader) ([]byte, error) {
 
 // decodeText converts textual bodies to UTF-8 from the declared, sniffed or default encoding.
 func decodeText(data []byte, contentType string) string {
-	if contentType == "" {
-		contentType = http.DetectContentType(data)
+	bodyType := contentType
+	if bodyType == "" {
+		bodyType = http.DetectContentType(data)
 	}
 
-	if !isText(contentType) {
+	if !isText(bodyType) {
 		return string(data)
 	}
 

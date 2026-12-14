@@ -77,9 +77,7 @@ type execution struct {
 	host      Host
 	limits    Limits
 	cacheErr  error
-	feeds     []model.FeedData
-	feedsErr  error
-	feedsRead bool
+	feeds     []any
 	logLines  int
 	logBytes  int
 	truncated bool

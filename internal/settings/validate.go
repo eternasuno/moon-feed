@@ -79,6 +79,22 @@ func (s Settings) validateLLM() error {
 	return nil
 }
 
+func (s Settings) validateLLMComplete() error {
+	if s.LLMBaseURL == "" {
+		return nil
+	}
+
+	if strings.TrimSpace(s.LLMModel) == "" {
+		return &ValidationError{"llm_model", "required when llm_base_url is set"}
+	}
+
+	if s.LLMAPIKey == "" {
+		return &ValidationError{"llm_api_key", "required when llm_base_url is set"}
+	}
+
+	return nil
+}
+
 func (s Settings) validateDecision() error {
 	switch {
 	case s.DecisionURL != "" && !isServiceURL(s.DecisionURL):

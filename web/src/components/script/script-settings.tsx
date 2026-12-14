@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { createSignal, createUniqueId, For, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, Show } from 'solid-js';
 import type { Feed, ScriptDetail, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { FieldError, fieldError, TextField } from '../form-fields';
@@ -128,8 +128,11 @@ const countChecked = (fieldset: HTMLFieldSetElement) =>
 const FeedSelection = (props: FeedSelectionProps) => {
   const { t } = useI18n();
   const id = createUniqueId();
+  const selectedIds = createMemo(() => new Set(props.selected), {
+    name: 'selected feed IDs',
+  });
   const [count, setCount] = createSignal(
-    () => props.feeds.filter((feed) => props.selected.includes(feed.id)).length,
+    () => props.feeds.filter((feed) => selectedIds().has(feed.id)).length,
     { name: 'selected feed count' }
   );
   const selected = () =>
@@ -172,7 +175,7 @@ const FeedSelection = (props: FeedSelectionProps) => {
               {(feed) => (
                 <FeedOption
                   feed={feed}
-                  checked={props.selected.includes(feed.id)}
+                  checked={selectedIds().has(feed.id)}
                   defaultMaxItems={props.defaultMaxItems}
                   errorId={props.error ? id : undefined}
                 />

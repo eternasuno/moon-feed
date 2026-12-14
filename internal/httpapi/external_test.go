@@ -54,10 +54,16 @@ func assertBearerDenied(t *testing.T, rec *httptest.ResponseRecorder) {
 	}
 }
 
+func assertNoStore(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}
+
 func TestExternalAuthentication(t *testing.T) {
 	f := newRouteFixture(t, nil)
 	id := createProtectedRSS(t, f)
-	valid := f.createToken(t, nil)
 	expiresAt := f.clock.Now().Add(time.Second).UnixMilli()
 	expired := f.createToken(t, &expiresAt)
 	deleted := f.createToken(t, nil)
@@ -87,14 +93,6 @@ func TestExternalAuthentication(t *testing.T) {
 
 					assertBearerDenied(t, serveAuth(t, f.api, req, http.StatusUnauthorized))
 				})
-			}
-
-			req := bearerRequest(route.method, path, "", valid.Secret)
-			req.Header.Set("Authorization", "bEaReR "+valid.Secret)
-			rec := httptest.NewRecorder()
-			f.api.ServeHTTP(rec, req)
-			if rec.Code == http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" {
-				t.Fatalf("valid token got status %d and headers %v", rec.Code, rec.Header())
 			}
 		})
 	}
@@ -193,12 +191,9 @@ func TestExternalMutationsCheckJSONWithoutOrigin(t *testing.T) {
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
 			for _, origin := range []string{"", "https://other.example"} {
-				req := bearerRequest(route.method, externalAPIPrefix+route.path, route.body, token)
-				if origin != "" {
-					req.Header.Set("Origin", origin)
-				}
-
-				serveAuth(t, f.api, req, route.status)
+				req := authRequest(route.method, externalAPIPrefix+route.path, route.body, origin, authJSON, nil)
+				req.Header.Set("Authorization", "bEaReR "+token)
+				assertNoStore(t, serveAuth(t, f.api, req, route.status))
 			}
 
 			for _, values := range [][]string{{"text/plain"}, {authJSON, authJSON}, nil} {
@@ -231,7 +226,13 @@ func TestExternalWireContract(t *testing.T) {
 	f.request(t, http.MethodPost, "/api/feeds", `{"url":"https://example.com/feed"}`, http.StatusCreated)
 	token := f.createToken(t, nil).Secret
 	get := func(path string) *httptest.ResponseRecorder {
-		return serveAuth(t, f.api, bearerRequest(http.MethodGet, externalAPIPrefix+path, "", token), http.StatusOK)
+		t.Helper()
+		req := authRequest(http.MethodGet, externalAPIPrefix+path, "", "", "", nil)
+		req.Header.Set("Authorization", "bEaReR "+token)
+		rec := serveAuth(t, f.api, req, http.StatusOK)
+		assertNoStore(t, rec)
+
+		return rec
 	}
 	summary := "auth_required cache_mib feed_ids id interval_min last_run last_success_at memory_mib name next_run_at output_url started_at state status timeout_sec"
 	assertObjectKeys(t, singleObject(t, get("/scripts")), summary)

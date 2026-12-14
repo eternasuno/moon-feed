@@ -207,11 +207,10 @@ const createTrialErrorReporter =
       const selected = form()?.querySelectorAll<HTMLInputElement>(
         'input[name="feed_ids"]:checked'
       );
+      const trialFeedIds = new Set(input.feed_ids);
       const selectionMatches =
         selected?.length === input.feed_ids.length &&
-        Array.from(selected).every(({ value }) =>
-          input.feed_ids.includes(value)
-        );
+        Array.from(selected).every(({ value }) => trialFeedIds.has(value));
       if (!selectionMatches) return false;
     }
 

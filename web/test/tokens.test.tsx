@@ -38,12 +38,13 @@ const expectPlaintextAbsentFromFields = () => {
   }
 };
 
+const findHeaderCreate = (main: ReturnType<typeof within>) =>
+  main.findByText('Create token', { selector: 'header button' });
+
 const openCreate = async () => {
   const { user } = renderApp('/tokens');
-  const [headerCreate] = await screen.findAllByRole('button', {
-    name: 'Create token',
-  });
-  await user.click(headerCreate);
+  const main = within(await screen.findByRole('main'));
+  await user.click(await findHeaderCreate(main));
   const dialog = await screen.findByRole('dialog', { name: 'Create token' });
   const editor = within(dialog);
   const name = editor.getByRole('textbox', { name: 'Name' });
@@ -67,15 +68,14 @@ test('navigates to API tokens from the sidebar', async () => {
 
 test('offers to create a token from the empty state', async () => {
   const { user } = renderApp('/tokens');
-  const empty = await screen.findByText('No API tokens yet');
-  const state = empty.parentElement?.parentElement;
-  expect(state).toBeVisible();
-  const buttons = await screen.findAllByRole('button', {
-    name: 'Create token',
-  });
-  expect(buttons).toHaveLength(2);
-  expect(state).toContainElement(buttons[1]);
-  await user.click(buttons[1]);
+  const main = within(await screen.findByRole('main'));
+  expect(await main.findByText('No API tokens yet')).toBeVisible();
+  expect(await findHeaderCreate(main)).toBeVisible();
+  const emptyCreate = within(
+    main.getByRole('region', { name: 'No API tokens yet' })
+  ).getByRole('button', { name: 'Create token' });
+  expect(emptyCreate).toBeVisible();
+  await user.click(emptyCreate);
   expect(
     await screen.findByRole('dialog', { name: 'Create token' })
   ).toBeVisible();

@@ -59,9 +59,9 @@ func superviseWorker(ctx context.Context, p Process, abort, stop <-chan struct{}
 
 func serveWorker(ctx context.Context, p Process, host ParentHost, start Start) (*done, []byte, error) {
 	stdin, stdout := p.Stdin(), p.Stdout()
-	wroteStart := writeFrame(stdin, &frame{Kind: kindStart, Start: start}, startFrameLimit) == nil
+	wroteStart, err := sendWorkerFrame(stdin, &frame{Kind: kindStart, Start: start}, startFrameLimit)
 	if !wroteStart {
-		return nil, nil, nil
+		return nil, nil, err
 	}
 
 	return readWorkerFrames(ctx, host, stdin, stdout, frameLimit(start.Limits), trailerLimit(start.Limits))
@@ -125,7 +125,18 @@ func handleWorkerCall(ctx context.Context, host ParentHost, stdin io.Writer, req
 		return false, err
 	}
 
-	return writeFrame(stdin, &frame{Kind: kindReply, Reply: response}, limit) == nil, nil
+	return sendWorkerFrame(stdin, &frame{Kind: kindReply, Reply: response}, limit)
+}
+
+func sendWorkerFrame(stdin io.Writer, f *frame, limit uint64) (bool, error) {
+	data, err := encodeFrame(f, limit)
+	if err != nil {
+		return false, err
+	}
+
+	_, writeErr := stdin.Write(data)
+
+	return writeErr == nil, nil
 }
 
 func workerResult(p Process, result *done, xml []byte, localErr error, exit int, waitErr error, wantFeed bool) Result {

@@ -58,6 +58,16 @@ func TestInsertCapacity(t *testing.T) {
 	assertInsert(t, s, createScript(t, s), runID, "new", `0`, 5, true)
 }
 
+func TestInsertOverBudgetSkipsWriteTransaction(t *testing.T) {
+	s := openCache(t)
+	scriptID, runID := createScript(t, s), s.NewID()
+	if err := s.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	assertInsert(t, s, scriptID, runID, "key", `"é"`, 3, false)
+}
+
 func TestInsertReplacementCapacity(t *testing.T) {
 	s := openCache(t)
 	scriptID := createScript(t, s)

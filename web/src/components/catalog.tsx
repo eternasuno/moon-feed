@@ -62,7 +62,7 @@ export const useConfirmedDelete = (
     }
   };
 
-  return { pending, error, confirm };
+  return { pending, error, clearError: () => setError(null), confirm };
 };
 
 export const CreateButton = (props: {

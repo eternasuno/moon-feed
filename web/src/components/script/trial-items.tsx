@@ -35,6 +35,8 @@ export const TrialItems = (props: { items: Array<TrialItem> }) => {
   const allOpen = () => open().size === props.items.length;
   const setRowOpen = (index: number, value: boolean) =>
     setOpen((current) => {
+      if (current.has(index) === value) return current;
+
       const next = new Set(current);
       if (value) next.add(index);
       else next.delete(index);

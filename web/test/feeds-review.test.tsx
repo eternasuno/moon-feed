@@ -38,7 +38,7 @@ test('pending feed save blocks dismissal and re-submit and aborts on navigation'
   await user.click(
     await screen.findByRole('button', { name: `Edit ${feed.name}` })
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Edit' });
+  const dialog = await screen.findByRole('dialog', { name: 'Edit feed' });
   const editor = within(dialog);
   const save = editor.getByRole('button', { name: /^Save feed/ });
   const form = save.closest('form') as HTMLFormElement;

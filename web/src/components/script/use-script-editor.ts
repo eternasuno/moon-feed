@@ -1,5 +1,5 @@
 import { Transaction } from '@codemirror/state';
-import { createEffect, createSignal, onSettled } from 'solid-js';
+import { createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { createLuaEditor } from './code-mirror';
 import { createDraft } from './draft';
@@ -96,7 +96,8 @@ const mountEditor = (
     clearDraft: () => draft.write(null),
     commit: (code: string, idAfterSave: string) => {
       saved = normalizeCode(code);
-      const unsaved = text() === saved ? null : text();
+      const current = text();
+      const unsaved = current === saved ? null : current;
       if (idAfterSave !== draftId) {
         draft.write(null);
         draft = createDraft(idAfterSave);
@@ -127,6 +128,9 @@ export const useScriptEditor = (options: {
     undefined,
     { name: 'script editor' }
   );
+  const savedCode = createMemo(() => normalizeCode(options.initial()), {
+    name: 'normalized saved script code',
+  });
   const [code, setCode] = createSignal<string | undefined>(undefined, {
     name: 'script draft code',
   });
@@ -160,7 +164,6 @@ export const useScriptEditor = (options: {
 
   return {
     editor,
-    dirty: () =>
-      code() !== undefined && code() !== normalizeCode(options.initial()),
+    dirty: () => code() !== undefined && code() !== savedCode(),
   };
 };

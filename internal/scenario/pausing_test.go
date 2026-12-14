@@ -1,7 +1,6 @@
 package scenario
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -53,8 +52,8 @@ func TestPausingScripts_ResumingANeverRunScriptRunsItAtTheNextPoll(t *testing.T)
 	f := newFixture(t)
 	id := f.createScript(t, "P", emptyChannel)
 	f.patchScript(t, id, catalog.ScriptPatch{Status: new("paused")})
-	f.startScheduler(t)
-	<-f.clock.ready
+	run := f.startScheduler(t)
+	run.wait(t, f.clock.ready)
 	f.drainRuns(t)
 	if state := f.assertPausedIdle(t, id); state.LastRun != nil {
 		t.Fatalf("last run before resume = %+v, want none", state.LastRun)
@@ -63,7 +62,7 @@ func TestPausingScripts_ResumingANeverRunScriptRunsItAtTheNextPoll(t *testing.T)
 	f.patchScript(t, id, catalog.ScriptPatch{Status: new("active")})
 	pollAt := f.clock.Now().Add(pollInterval)
 	f.clock.Advance(pollInterval)
-	<-f.clock.ready
+	run.wait(t, f.clock.ready)
 	f.drainRuns(t)
 	state := f.script(t, id)
 	if state.Status != "active" || state.LastRun == nil || state.LastRun.Status != "succeeded" || state.LastRun.StartedAt != pollAt.UnixMilli() {
@@ -112,8 +111,8 @@ func TestPausingScripts_TrialRunsStillWorkWhileAScriptIsPaused(t *testing.T) {
 	f.assertPausedIdle(t, id)
 
 	const draft = `return {title="Draft", link="https://example.com", description="Draft", items={}}`
-	input := trialInput{ScriptID: id, Code: draft}
-	result := decode[trialResult](t, f.request(t, http.MethodPost, "/api/trial", input, http.StatusOK))
+	input := trialInput{ScriptID: id, Code: draft, FeedIDs: []string{}}
+	result := f.trial(t, input)
 	assertPreview(t, result, "Draft")
 	if state := f.assertPausedIdle(t, id); state.LastRun != nil {
 		t.Fatalf("last scheduled run after trial = %+v, want none", state.LastRun)

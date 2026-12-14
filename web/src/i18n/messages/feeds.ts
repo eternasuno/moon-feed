@@ -1,6 +1,7 @@
 export const zh = {
   'feeds.add': '添加订阅源',
   'feeds.edit': '编辑',
+  'feeds.editTitle': '编辑订阅源',
   'feeds.editNamed': '编辑「{name}」',
   'feeds.delete': '删除',
   'feeds.deleteNamed': '删除「{name}」',
@@ -26,6 +27,7 @@ export const zh = {
 export const en = {
   'feeds.add': 'Add feed',
   'feeds.edit': 'Edit',
+  'feeds.editTitle': 'Edit feed',
   'feeds.editNamed': 'Edit {name}',
   'feeds.delete': 'Delete',
   'feeds.deleteNamed': 'Delete {name}',
