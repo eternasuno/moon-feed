@@ -7,6 +7,7 @@ import "net/http"
 const (
 	CodeValidation   = "validation"
 	CodeNotFound     = "not_found"
+	CodeConflict     = "conflict"
 	CodeUnauthorized = "unauthorized"
 	CodeRateLimited  = "rate_limited"
 	CodeForbidden    = "forbidden"
@@ -37,11 +38,18 @@ func Validation(field, message string) *Error {
 	return &Error{Code: CodeValidation, Message: message, Field: field}
 }
 
+// Conflict reports a request that conflicts with the current resource state.
+func Conflict(message string) *Error {
+	return &Error{Code: CodeConflict, Message: message}
+}
+
 // Status returns the HTTP status for err.
 func Status(err *Error) int {
 	switch err.Code {
 	case CodeNotFound:
 		return http.StatusNotFound
+	case CodeConflict:
+		return http.StatusConflict
 	case CodeUnauthorized:
 		return http.StatusUnauthorized
 	case CodeRateLimited:

@@ -32,6 +32,7 @@ type scripts interface {
 	CreateScript(context.Context, catalog.ScriptInput) (catalog.ScriptDetail, error)
 	UpdateScript(context.Context, string, catalog.ScriptPatch) (catalog.ScriptDetail, error)
 	DeleteScript(context.Context, string) error
+	RunNow(context.Context, string) error
 	Stats(context.Context) (catalog.Stats, error)
 	ListRuns(context.Context, string) ([]catalog.RunSummary, error)
 	GetRun(context.Context, string, string) (catalog.RunDetail, error)
@@ -124,6 +125,7 @@ func (s *server) apiRoutes(mux *http.ServeMux) {
 	api("GET /api/scripts/{id}", s.handleGetScript)
 	api("PATCH /api/scripts/{id}", s.handleUpdateScript)
 	api("DELETE /api/scripts/{id}", s.handleDeleteScript)
+	api("POST /api/scripts/{id}/run", s.handleRunScript)
 	api("GET /api/scripts/{id}/runs", s.handleListRuns)
 	api("GET /api/scripts/{id}/runs/{run_id}", s.handleGetRun)
 	mux.Handle("POST /api/trial", s.requireSession(s.checkCSRF(http.HandlerFunc(s.handleTrial))))

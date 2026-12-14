@@ -17,6 +17,7 @@ const (
 	scriptActive = "active"
 	scriptPaused = "paused"
 	jobIdle      = "idle"
+	jobRunning   = "running"
 )
 
 type ScriptInput struct {

@@ -77,6 +77,48 @@ Feature: Moonfeed core business
       When the user starts a trial run
       Then it waits until one of them finishes
 
+  Rule: Running a script now
+
+    Scenario: Run an active idle script now
+      Given active script P has an interval of 60 minutes, last finished at 10:00 and is due at 11:00
+      When the user runs P now at 10:20
+      Then the next run of P is due at 10:20 and P runs at the scheduler's next poll
+      And a run finishing at 10:26 schedules the following run at 11:26
+      And the code, output, cache and run history are not changed by the request itself
+
+    Scenario: Running an already due script now keeps its due time
+      Given active idle script P is due at 10:10 and has not been claimed yet
+      When the user runs P now at 10:20
+      Then the request succeeds and P is still due at 10:10
+
+    Scenario: A running script cannot be run now
+      Given a run of P is executing
+      When the user runs P now
+      Then the request is rejected as a conflict and the running job is unchanged
+      And the run finishing schedules the next run one interval later, with no extra run
+
+    Scenario: A paused script cannot be run now
+      Given P is paused
+      When the user runs P now
+      Then the request is rejected as a conflict
+      And P stays paused with no next run time
+
+    Scenario: Running an unknown script now
+      When the user runs a script that does not exist now
+      Then the request fails with not found
+
+    Scenario: Running now still respects global concurrency
+      Given the global concurrency limit is 2 and two runs or trial runs are executing
+      When the user runs idle script P now
+      Then P stays due and starts on a later poll once a slot is free
+
+    Scenario: Later changes win over a run-now request
+      Given the user ran active idle script P now and P has not been claimed yet
+      When the user pauses P
+      Then P has no next run time
+      When the user instead changes P's effective interval
+      Then the next run is rescheduled like any other interval change
+
   Rule: Pausing scripts
 
     Scenario: Pausing an idle script stops scheduled runs

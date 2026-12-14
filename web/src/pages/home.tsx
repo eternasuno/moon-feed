@@ -1,14 +1,15 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import { list, stats } from '../api/scripts';
 import type { ScriptSummary, Stats } from '../api/types';
-import { AsyncBoundary, CopyButton, EmptyState } from '../components/feedback';
+import { AsyncBoundary, EmptyState } from '../components/feedback';
 import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
-import { OutputLock, ScriptStatus } from '../components/status-badge';
-import { RelativeTime } from '../components/time';
+import { useNow } from '../components/time';
 import { formatTokens } from '../format';
 import { useI18n } from '../i18n';
-import { withAbort } from '../resources';
+import { usePageSignal } from '../resources';
+import { type RunActions, useRunActions } from './home-actions';
+import { useHomeRefresh } from './home-refresh';
+import { ScriptRow } from './home-row';
 
 const NewScript = () => {
   const { t } = useI18n();
@@ -47,8 +48,10 @@ const matches: Record<
 };
 
 const Dashboard = () => {
-  const counts = createMemo(() => withAbort(stats), { name: 'home stats' });
-  const scripts = createMemo(() => withAbort(list), { name: 'home scripts' });
+  const signal = usePageSignal();
+  const clock = useNow();
+  const { counts, scripts, loadedAt, refresh } = useHomeRefresh(signal);
+  const actions = useRunActions(signal, refresh);
   const [filter, setFilter] = createSignal<Filter>('all', {
     name: 'script filter',
   });
@@ -68,6 +71,8 @@ const Dashboard = () => {
       <ScriptList
         scripts={visible()}
         all={scripts()}
+        actions={actions}
+        now={Math.max(clock?.() ?? 0, loadedAt())}
         filter={filter()}
         onFilter={setFilter}
       />
@@ -194,6 +199,8 @@ const ScriptFilter = (props: {
 const ScriptList = (props: {
   scripts: Array<ScriptSummary>;
   all: Array<ScriptSummary>;
+  actions: RunActions;
+  now: number;
   filter: Filter;
   onFilter: (filter: Filter) => void;
 }) => {
@@ -222,7 +229,13 @@ const ScriptList = (props: {
       >
         <ul class="grid min-w-0 gap-2">
           <For each={props.scripts} keyed={(script) => script.id}>
-            {(script) => <ScriptRow script={script()} />}
+            {(script) => (
+              <ScriptRow
+                script={script()}
+                actions={props.actions}
+                now={props.now}
+              />
+            )}
           </For>
         </ul>
       </Show>
@@ -257,80 +270,5 @@ const EmptyScripts = (props: { filter: Filter; onReset: () => void }) => {
         <NewScript />
       </Show>
     </div>
-  );
-};
-
-const ScriptRow = (props: { script: ScriptSummary }) => {
-  const { t } = useI18n();
-
-  return (
-    <li class="relative min-w-0 rounded-box border border-base-300 bg-base-100 px-4 py-3 transition-colors hover:border-primary/40 hover:bg-primary/5">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <a
-            class="font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-box focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-primary"
-            href={`/scripts/${encodeURIComponent(props.script.id)}`}
-          >
-            {props.script.name}
-          </a>
-          <ScriptStatus script={props.script} />
-        </div>
-        <div class="flex items-center gap-2">
-          <Show when={props.script.auth_required}>
-            <OutputLock />
-          </Show>
-          <a
-            class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
-            href={`/scripts/new?from=${encodeURIComponent(props.script.id)}`}
-            aria-label={t('scripts.duplicate', { name: props.script.name })}
-            title={t('scripts.duplicate', { name: props.script.name })}
-          >
-            <Icon name="duplicate" />
-          </a>
-          <CopyButton
-            class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
-            text={props.script.output_url}
-            icon="link"
-            label={t('scripts.copyUrl', { name: props.script.name })}
-          />
-        </div>
-      </div>
-      <RunDetails script={props.script} />
-    </li>
-  );
-};
-
-const RunDetails = (props: { script: ScriptSummary }) => {
-  const { t } = useI18n();
-  const lastRun = () =>
-    props.script.state === 'running'
-      ? props.script.started_at
-      : (props.script.last_run?.started_at ?? null);
-
-  return (
-    <Show when={lastRun() !== null}>
-      <dl class="mt-2 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
-        <div class="flex flex-wrap gap-x-2">
-          <dt class="text-base-content/60">{t('scripts.lastRun')}</dt>
-          <dd>
-            <RelativeTime value={lastRun()} />
-          </dd>
-        </div>
-        <div class="flex flex-wrap gap-x-2">
-          <dt class="text-base-content/60">{t('scripts.lastSuccess')}</dt>
-          <dd>
-            <RelativeTime value={props.script.last_success_at} />
-          </dd>
-        </div>
-        <Show when={props.script.last_run?.error}>
-          {(error) => (
-            <div class="w-full wrap-anywhere text-error">
-              <dt class="inline font-medium">{t('scripts.lastError')}</dt>{' '}
-              <dd class="inline">{error()}</dd>
-            </div>
-          )}
-        </Show>
-      </dl>
-    </Show>
   );
 };

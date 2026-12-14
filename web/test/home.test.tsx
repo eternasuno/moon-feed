@@ -8,6 +8,7 @@ import { renderApp } from './render';
 const failed = makeScript({
   id: 'broken',
   name: 'Broken script',
+  next_run_at: Date.now() + 3_600_000,
   last_run: makeRun({
     status: 'failed',
     error: 'upstream timeout',
@@ -145,6 +146,7 @@ test('shows both running and paused badges and falls back to never run', async (
   const never = makeScript({
     id: 'never',
     name: 'New headlines',
+    next_run_at: Date.now() + 3_600_000,
     last_run: null,
     last_success_at: null,
   });
