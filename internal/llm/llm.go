@@ -59,17 +59,21 @@ type tokenCounts struct {
 	CompletionTokens int64 `json:"completion_tokens"`
 }
 
+func redactErr(cfg settings.Settings, err *error) {
+	if *err == nil {
+		return
+	}
+
+	text := (*err).Error()
+	if redacted := cfg.Redact(text); redacted != text {
+		*err = errors.New(redacted)
+	}
+}
+
 // Chat returns the reply and usage of a dispatched request, even when the reply fails.
 func (c *Client) Chat(ctx context.Context, req model.LLMRequest) (reply string, usage model.LLMUsage, err error) {
 	cfg := c.Settings.Get()
-	defer func() {
-		if err != nil {
-			text := err.Error()
-			if redacted := cfg.Redact(text); redacted != text {
-				err = errors.New(redacted)
-			}
-		}
-	}()
+	defer redactErr(cfg, &err)
 
 	if cfg.LLMBaseURL == "" || cfg.LLMAPIKey == "" || strings.TrimSpace(cfg.LLMModel) == "" {
 		return "", usage, errors.New("llm not configured")

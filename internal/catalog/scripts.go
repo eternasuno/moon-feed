@@ -319,7 +319,7 @@ func (s *Service) DeleteScript(ctx context.Context, id string) error {
 }
 
 func (s *Service) checkCode(code string) error {
-	if err := s.Compiler.Check(code); err != nil {
+	if err := s.Compiler(code); err != nil {
 		return apperr.Validation("code", err.Error())
 	}
 

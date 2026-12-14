@@ -16,10 +16,6 @@ import (
 
 const feedURL = "https://example.test/feed"
 
-type compilerFunc func(string) error
-
-func (f compilerFunc) Check(code string) error { return f(code) }
-
 type checkerFunc func(context.Context, string) (string, error)
 
 func (f checkerFunc) Check(ctx context.Context, url string) (string, error) { return f(ctx, url) }
@@ -45,7 +41,7 @@ func newService(t *testing.T) (*catalog.Service, *clock.Fake) {
 	fakeClock := clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC))
 	svc := &catalog.Service{
 		DB: db, Clock: fakeClock, NewID: newID, Settings: cfg,
-		Compiler: compilerFunc(func(string) error { return nil }),
+		Compiler: func(string) error { return nil },
 		Checker:  checkerFunc(func(context.Context, string) (string, error) { return "Upstream title", nil }),
 	}
 

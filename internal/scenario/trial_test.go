@@ -47,6 +47,16 @@ func (f *fixture) startTrial(t *testing.T, input trialInput) <-chan *httptest.Re
 	return result
 }
 
+func assertTrialPreview(t *testing.T, result <-chan *httptest.ResponseRecorder, title string) {
+	t.Helper()
+	rec := <-result
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
+	}
+
+	assertPreview(t, decode[trialResult](t, rec), title)
+}
+
 func assertPreview(t *testing.T, result trialResult, title string) {
 	t.Helper()
 	if !result.OK || result.Error != "" || result.Feed == nil || result.Feed.Title != title {
@@ -131,12 +141,7 @@ func TestTrialRun_TrialAndRealRunsAreIndependent(t *testing.T) {
 	}
 
 	close(preview.release)
-	rec := <-result
-	if rec.Code != http.StatusOK {
-		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
-	}
-
-	assertPreview(t, decode[trialResult](t, rec), "Draft Atom channel")
+	assertTrialPreview(t, result, "Draft Atom channel")
 	if state := f.script(t, id); state.State != "running" {
 		t.Fatalf("trial changed real run state: %+v", state)
 	}
@@ -205,12 +210,7 @@ func (f *fixture) checkFullPoll(t *testing.T, queuedID string, trial *fetchBarri
 	}
 
 	close(trial.release)
-	rec := <-result
-	if rec.Code != http.StatusOK {
-		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
-	}
-
-	assertPreview(t, decode[trialResult](t, rec), "Atom channel")
+	assertTrialPreview(t, result, "Atom channel")
 	synctest.Wait()
 	f.assertDueAt(t, queuedID, due)
 }
@@ -251,12 +251,7 @@ func trialRunWaitsForSlot(t *testing.T) {
 	}
 
 	close(trialFetch.release)
-	rec := <-result
-	if rec.Code != http.StatusOK {
-		t.Fatalf("trial response = %d %s", rec.Code, rec.Body)
-	}
-
-	assertPreview(t, decode[trialResult](t, rec), "RSS channel")
+	assertTrialPreview(t, result, "RSS channel")
 	close(qFetch.release)
 	f.drainRuns(t)
 	f.published(t, q, "Atom channel")

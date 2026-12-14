@@ -11,13 +11,15 @@ import (
 	"github.com/eternasuno/moon-feed/internal/store"
 )
 
-func TestClaimResolvesPersistedScriptLimits(t *testing.T) {
+func newClaimScheduler(t *testing.T) *Scheduler {
+	t.Helper()
 	ctx := t.Context()
 	db, err := store.OpenMemory(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = db.Close() }()
+
+	t.Cleanup(func() { _ = db.Close() })
 
 	newID := ids.Sequence()
 	prefs, err := settings.Load(ctx, db, newID, "test")
@@ -25,14 +27,22 @@ func TestClaimResolvesPersistedScriptLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	fake := clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC))
+
+	return &Scheduler{DB: db, Clock: fake, Runner: &runner.Runner{Settings: prefs, NewID: newID}}
+}
+
+func TestClaimResolvesPersistedScriptLimits(t *testing.T) {
+	ctx := t.Context()
+	s := newClaimScheduler(t)
+	db, newID, fake := s.DB, s.Runner.NewID, s.Clock
+	prefs := s.Runner.Settings
 	cfg := prefs.Get()
 	cfg.DefaultTimeoutSec, cfg.DefaultMemoryMiB, cfg.DefaultCacheMiB = 240, 96, 48
 	if err := prefs.Save(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	fake := clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC))
-	s := &Scheduler{DB: db, Clock: fake, Runner: &runner.Runner{Settings: prefs, NewID: newID}}
 	for _, tc := range []struct {
 		name                   string
 		timeout, memory, cache *int
@@ -68,20 +78,8 @@ func TestClaimResolvesPersistedScriptLimits(t *testing.T) {
 
 func TestClaimSkipsJobPostponedAfterListing(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.OpenMemory(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-
-	newID := ids.Sequence()
-	prefs, err := settings.Load(ctx, db, newID, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	fake := clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC))
-	s := &Scheduler{DB: db, Clock: fake, Runner: &runner.Runner{Settings: prefs, NewID: newID}}
+	s := newClaimScheduler(t)
+	db, newID, fake := s.DB, s.Runner.NewID, s.Clock
 	id, now := newID(), fake.Now().UnixMilli()
 	if _, err := db.Write.ExecContext(ctx, `INSERT INTO scripts (id, name, code, status, created_at, updated_at)
 		VALUES (?, 'P', '', 'active', ?, ?)`, id, now, now); err != nil {

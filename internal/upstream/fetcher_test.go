@@ -241,12 +241,6 @@ func respond(status int, body string) roundTripFunc {
 	}
 }
 
-type testSettings struct{}
-
-func (testSettings) Get() settings.Settings {
-	return settings.Settings{UserAgent: "Upstream-test/1.0"}
-}
-
 func newFetcher(transport roundTripFunc) *upstream.Fetcher {
-	return &upstream.Fetcher{Client: &http.Client{Transport: transport}, Settings: testSettings{}}
+	return &upstream.Fetcher{Client: &http.Client{Transport: transport}, UserAgent: func() string { return "Upstream-test/1.0" }}
 }

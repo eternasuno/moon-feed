@@ -150,6 +150,22 @@ func TestFetchDecodesTextualBodies(t *testing.T) {
 }
 
 func TestFetchTimeout(t *testing.T) {
+	testRequestTimeout(t, func(ctx context.Context, t *testing.T, timeout, want time.Duration) {
+		c := newClient(func(req *http.Request) (*http.Response, error) {
+			checkRequestTimeout(t, req, want)
+
+			return response(http.StatusOK, nil, ""), nil
+		}, nil, nil)
+		req := get("https://example.test/")
+		req.Timeout = timeout
+		if _, err := c.Fetch(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func testRequestTimeout(t *testing.T, request func(context.Context, *testing.T, time.Duration, time.Duration)) {
+	t.Helper()
 	for _, tc := range []struct {
 		name                  string
 		timeout, parent, want time.Duration
@@ -167,16 +183,7 @@ func TestFetchTimeout(t *testing.T) {
 					defer cancel()
 				}
 
-				c := newClient(func(req *http.Request) (*http.Response, error) {
-					checkRequestTimeout(t, req, tc.want)
-
-					return response(http.StatusOK, nil, ""), nil
-				}, nil, nil)
-				req := get("https://example.test/")
-				req.Timeout = tc.timeout
-				if _, err := c.Fetch(ctx, req); err != nil {
-					t.Fatal(err)
-				}
+				request(ctx, t, tc.timeout, tc.want)
 			})
 		})
 	}

@@ -108,10 +108,7 @@ func TestPathSeparation_OneListenerServesOutputsTheAPIAndTheUI(t *testing.T) {
 	id := f.createScript(t, "P", emptyChannel)
 	f.runDue(t)
 
-	detail := decode[struct {
-		OutputURL string `json:"output_url"`
-	}](t, f.request(t, http.MethodGet, scriptsPath+"/"+id, nil, http.StatusOK))
-	output := httptest.NewRequestWithContext(t.Context(), http.MethodGet, detail.OutputURL, nil)
+	output := httptest.NewRequestWithContext(t.Context(), http.MethodGet, f.outputURL(t, id), nil)
 	assertPublishedRSS(t, serve(t, f.api, output, http.StatusOK))
 	health := httptest.NewRequestWithContext(t.Context(), http.MethodGet, origin+"/healthz", nil)
 	serve(t, f.api, health, http.StatusOK)

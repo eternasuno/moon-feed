@@ -41,10 +41,6 @@ func (feedChecker) Check(ctx context.Context, _ string) (string, error) {
 	return "Upstream title", nil
 }
 
-type compiler struct{}
-
-func (compiler) Check(code string) error { return sandbox.Check(code) }
-
 type trialFunc func(context.Context, runner.TrialRequest) (runner.TrialResult, error)
 
 func (f trialFunc) Trial(ctx context.Context, input runner.TrialRequest) (runner.TrialResult, error) {
@@ -85,7 +81,7 @@ func newRouteFixture(t *testing.T, trial trialRunner) routeFixture {
 		}
 	}
 
-	catalog := &catalog.Service{DB: db, Clock: now, NewID: newID, Settings: prefs, Compiler: compiler{}, Checker: feedChecker{}}
+	catalog := &catalog.Service{DB: db, Clock: now, NewID: newID, Settings: prefs, Compiler: sandbox.Check, Checker: feedChecker{}}
 	var entropy [32 * apitoken.MaxTokens]byte
 	for i := range apitoken.MaxTokens {
 		entropy[i*32] = byte(i)
@@ -103,11 +99,10 @@ func newRouteFixture(t *testing.T, trial trialRunner) routeFixture {
 		Static: fstest.MapFS{"index.html": {Data: []byte(indexHTML)}},
 	}
 	api := New(deps)
-	login := authRequest(http.MethodPost, "/api/login", authLoginBody, testOrigin, authJSON, nil)
 
 	return routeFixture{
 		api: api, db: db, settings: prefs, clock: now, tokens: tokens,
-		cookie: authCookie(t, serveAuth(t, api, login, http.StatusNoContent), true),
+		cookie: loginCookie(t, api, "https", authJSON),
 	}
 }
 
@@ -348,10 +343,7 @@ func TestTrialRequiredFields(t *testing.T) {
 
 		return runner.TrialResult{OK: true, Feed: &rss.Channel{}}, nil
 	}))
-	token, err := f.tokens.Create(t.Context(), apitoken.CreateInput{Name: "Trial test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	secret := f.createToken(t, nil).Secret
 
 	for _, path := range []string{"/api/trial", "/external/api/v1/trial"} {
 		for _, test := range []struct{ name, body, field string }{
@@ -364,8 +356,7 @@ func TestTrialRequiredFields(t *testing.T) {
 			t.Run(path+"/"+test.name, func(t *testing.T) {
 				req := authRequest(http.MethodPost, path, test.body, testOrigin, authJSON, f.cookie)
 				if path == "/external/api/v1/trial" {
-					req = authRequest(http.MethodPost, path, test.body, "", authJSON, nil)
-					req.Header.Set("Authorization", "Bearer "+token.Secret)
+					req = bearerRequest(http.MethodPost, path, test.body, secret)
 				}
 
 				before := calls

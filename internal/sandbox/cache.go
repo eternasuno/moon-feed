@@ -53,16 +53,11 @@ func (run *execution) computeCache(t *lua.Thread, key string, fn lua.Value) (lua
 		return value, err
 	}
 
-	converted, err := convertWithMemoryBudget(value, run.limits.Memory)
+	data, err := encodeLuaValue(value, run.limits.Memory)
 	if errors.Is(err, luavalue.ErrTooLarge) {
 		return value, nil
 	}
 
-	if err != nil {
-		return lua.NilValue, fmt.Errorf("cache value: %w", err)
-	}
-
-	data, err := luavalue.Encode(converted)
 	if err != nil {
 		return lua.NilValue, fmt.Errorf("cache value: %w", err)
 	}

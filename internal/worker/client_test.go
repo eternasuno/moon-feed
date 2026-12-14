@@ -106,13 +106,13 @@ func TestClientDone(t *testing.T) {
 		{
 			name: "success without feed",
 			done: done{XMLBytes: uint64(len("<rss>\nNews &amp; updates\n</rss>\n")), ItemCount: 1, BuiltUnixMilli: 123},
-			want: Result{XML: []byte("<rss>\nNews &amp; updates\n</rss>\n"), ItemCount: 1, Built: time.UnixMilli(123).UTC()},
+			want: Result{XML: []byte("<rss>\nNews &amp; updates\n</rss>\n"), ItemCount: 1, BuiltUnixMilli: 123},
 		},
 		{
 			name:     "trial with empty items",
 			wantFeed: true,
 			done:     done{XMLBytes: uint64(len("<rss/>")), Feed: rss.Channel{Title: "News", Items: []rss.Item{}}},
-			want:     Result{XML: []byte("<rss/>"), Feed: &rss.Channel{Title: "News", Items: []rss.Item{}}, Built: time.UnixMilli(0).UTC()},
+			want:     Result{XML: []byte("<rss/>"), Feed: &rss.Channel{Title: "News", Items: []rss.Item{}}, BuiltUnixMilli: 0},
 		},
 		{name: "script error", done: done{Failed: true, Err: "script error"}, err: "script error"},
 	} {

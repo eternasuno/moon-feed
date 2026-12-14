@@ -10,7 +10,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
-	"github.com/eternasuno/moon-feed/internal/settings"
 	"github.com/eternasuno/moon-feed/internal/upstream"
 	"github.com/eternasuno/moon-feed/internal/webfetch"
 )
@@ -114,18 +113,9 @@ func Serve(ctx context.Context, deps ServeDeps, r io.Reader, w io.Writer) error 
 func HTTPFetchers(direct func(allowPrivate bool) *http.Client, browserless *http.Client) func(Start) (FeedFetcher, PageFetcher) {
 	return func(start Start) (FeedFetcher, PageFetcher) {
 		client := direct(start.AllowPrivate)
-		snapshot := settingsSnapshot{value: start.Settings}
-		feeds := &upstream.Fetcher{Client: client, Settings: snapshot}
+		feeds := &upstream.Fetcher{Client: client, UserAgent: func() string { return start.Settings.UserAgent }}
 		pages := &webfetch.Client{Direct: client, Browserless: browserless, Settings: start.Settings, AllowPrivate: start.AllowPrivate}
 
 		return feeds, pages
 	}
-}
-
-type settingsSnapshot struct {
-	value settings.Settings
-}
-
-func (s settingsSnapshot) Get() settings.Settings {
-	return s.value
 }

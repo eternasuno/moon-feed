@@ -142,13 +142,13 @@ func TestScriptValidationAndRollback(t *testing.T) {
 	svc, _ := newService(t)
 	ctx := t.Context()
 	const syntaxMessage = "script:4: unexpected symbol"
-	svc.Compiler = compilerFunc(func(code string) error {
+	svc.Compiler = func(code string) error {
 		if code == "broken" {
 			return errors.New(syntaxMessage)
 		}
 
 		return nil
-	})
+	}
 	_, err := svc.CreateScript(ctx, catalog.ScriptInput{Code: "broken"})
 	assertValidation(t, err, "code", syntaxMessage)
 	_, err = svc.CreateScript(ctx, catalog.ScriptInput{Name: "  "})

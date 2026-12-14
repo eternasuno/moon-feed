@@ -45,10 +45,6 @@ type application struct {
 	server    *http.Server
 }
 
-type scriptCompiler struct{}
-
-func (scriptCompiler) Check(code string) error { return sandbox.Check(code) }
-
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "worker" {
 		os.Exit(worker.Main())
@@ -94,12 +90,12 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 	}
 
 	direct := netguard.NewClient(cfg.AllowPrivate)
-	fetcher := &upstream.Fetcher{Client: direct, Settings: prefs}
+	fetcher := &upstream.Fetcher{Client: direct, UserAgent: func() string { return prefs.Get().UserAgent }}
 	plain := &http.Client{}
 	llmClient := &llm.Client{HTTP: plain, Settings: prefs}
 	usage := &llm.Usage{DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs}
 	catalog := &catalog.Service{
-		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Compiler: scriptCompiler{}, Checker: fetcher,
+		DB: db, Clock: c, NewID: ids.UUIDv7, Settings: prefs, Compiler: sandbox.Check, Checker: fetcher,
 	}
 	caches := &cache.Store{DB: db, NewID: ids.UUIDv7, Clock: c}
 	gate := runner.NewGate(prefs.Get().Concurrency)

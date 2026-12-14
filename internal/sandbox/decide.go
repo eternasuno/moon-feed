@@ -35,12 +35,7 @@ func (run *execution) luaDecide(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) 
 		return failure(t, c, err), nil
 	}
 
-	value, err := luavalue.Decode(reply)
-	if err != nil {
-		return failure(t, c, fmt.Errorf("invalid decision reply: %w", err)), nil
-	}
-
-	return pushValue(t, c, value)
+	return pushDecoded(t, c, reply, "invalid decision reply")
 }
 
 func decisionRequest(c *lua.GoCont, budget uint64) (model.DecisionRequest, error) {
@@ -57,12 +52,8 @@ func decisionRequest(c *lua.GoCont, budget uint64) (model.DecisionRequest, error
 		return req, errors.New("state must be a string or table")
 	}
 
-	converted, err := convertWithMemoryBudget(state, budget)
-	if err != nil {
-		return req, fmt.Errorf("state: %w", err)
-	}
-
-	req.State, err = luavalue.Encode(converted)
+	var err error
+	req.State, err = encodeLuaValue(state, budget)
 	if err != nil {
 		return req, fmt.Errorf("state: %w", err)
 	}
@@ -103,13 +94,12 @@ func decisionQuestions(arg lua.Value, budget uint64) ([]byte, error) {
 	}
 
 	questions, ok := converted.(map[string]any)
-	if !ok || len(questions) == 0 {
+	if !ok {
 		return nil, invalid
 	}
 
 	for name, value := range questions {
-		question, ok := value.(map[string]any)
-		if name == "" || !ok || len(question) == 0 {
+		if _, ok := value.(map[string]any); name == "" || !ok {
 			return nil, invalid
 		}
 	}

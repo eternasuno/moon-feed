@@ -17,19 +17,15 @@ func Mask(secret string) string {
 	}
 }
 
-// secretCursor tracks the next occurrence of one secret at or after a position.
+// secretCursor tracks the next occurrence of one secret.
 type secretCursor struct {
 	secret string
 	next   int
 }
 
-func (c *secretCursor) advance(text string, from int) {
-	if c.next < 0 || c.next >= from {
-		return
-	}
-
-	if i := strings.Index(text[from:], c.secret); i >= 0 {
-		c.next = from + i
+func (c *secretCursor) advance(text string) {
+	if i := strings.Index(text[c.next+1:], c.secret); i >= 0 {
+		c.next += 1 + i
 	} else {
 		c.next = -1
 	}
@@ -49,7 +45,7 @@ func (s Settings) Redact(text string) string {
 	var result strings.Builder
 	written := 0
 	for {
-		start := earliestSecret(cursors, text, written)
+		start := earliestSecret(cursors)
 		if start < 0 {
 			break
 		}
@@ -68,11 +64,9 @@ func (s Settings) Redact(text string) string {
 	return result.String()
 }
 
-func earliestSecret(cursors []secretCursor, text string, from int) int {
+func earliestSecret(cursors []secretCursor) int {
 	start := -1
-	for i := range cursors {
-		c := &cursors[i]
-		c.advance(text, from)
+	for _, c := range cursors {
 		if c.next >= 0 && (start < 0 || c.next < start) {
 			start = c.next
 		}
@@ -90,7 +84,7 @@ func spanEnd(cursors []secretCursor, text string, start int) int {
 			c := &cursors[i]
 			for c.next >= 0 && c.next <= end {
 				end = max(end, c.next+len(c.secret))
-				c.advance(text, c.next+1)
+				c.advance(text)
 				extended = true
 			}
 		}

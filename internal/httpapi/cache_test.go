@@ -119,11 +119,7 @@ func TestCacheSessionAndNotFound(t *testing.T) {
 
 func TestDeleteCacheEntriesCSRF(t *testing.T) {
 	f := newCacheFixture(t, &fakeCache{})
-	for _, tc := range []struct{ origin, contentType string }{
-		{"https://other.example", authJSON},
-		{testOrigin, ""},
-		{testOrigin, "text/plain"},
-	} {
+	for _, tc := range csrfRejections {
 		req := authRequest(http.MethodPost, cachePath+"/delete", `{"entry_ids":["a"]}`, tc.origin, tc.contentType, f.cookie)
 		assertErrorCode(t, serveAuth(t, f.api, req, http.StatusForbidden), "forbidden")
 	}

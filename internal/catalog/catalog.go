@@ -14,10 +14,6 @@ import (
 	"github.com/eternasuno/moon-feed/internal/store"
 )
 
-type Compiler interface {
-	Check(code string) error
-}
-
 type FeedChecker interface {
 	Check(ctx context.Context, url string) (string, error)
 }
@@ -27,7 +23,7 @@ type Service struct {
 	Clock    clock.Clock
 	NewID    ids.NewID
 	Settings *settings.Service
-	Compiler Compiler
+	Compiler func(code string) error
 	Checker  FeedChecker
 }
 

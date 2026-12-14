@@ -95,11 +95,8 @@ return {title="Feed & Friends"..control, link="https://publication.test/", descr
 	}
 
 	wantOutputURL := origin + "/rss/" + id + ".xml"
-	detail := decode[struct {
-		OutputURL string `json:"output_url"`
-	}](t, f.request(t, http.MethodGet, scriptsPath+"/"+id, nil, http.StatusOK))
-	if detail.OutputURL != wantOutputURL {
-		t.Fatalf("output URL = %q, want %q", detail.OutputURL, wantOutputURL)
+	if got := f.outputURL(t, id); got != wantOutputURL {
+		t.Fatalf("output URL = %q, want %q", got, wantOutputURL)
 	}
 
 	xml := rec.Body.String()
@@ -130,8 +127,11 @@ func TestReturnValueAndOutput_AFailedRunKeepsThePreviousOutput(t *testing.T) {
 	f := newFixture(t)
 	id := f.createScript(t, "P", emptyChannel)
 	f.runDue(t)
-	f.published(t, id, "Empty")
 	before := f.output(t, id, http.StatusOK).Body.String()
+	if title := parseRSS(t, before).Title; title != "Empty" {
+		t.Fatalf("published title = %q, want %q", title, "Empty")
+	}
+
 	f.nextVersion(t, id, `error("first failure")`)
 	f.assertFailure(t, id, "first failure")
 	f.nextVersion(t, id, `error("latest failure")`)

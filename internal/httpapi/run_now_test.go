@@ -27,11 +27,7 @@ func TestRunScriptSessionAndCSRF(t *testing.T) {
 	path := "/api/scripts/" + jsonBody[catalog.ScriptDetail](t, created).ID + "/run"
 	req := authRequest(http.MethodPost, path, "", testOrigin, authJSON, nil)
 	assertErrorCode(t, serveAuth(t, f.api, req, http.StatusUnauthorized), "unauthorized")
-	for _, tc := range []struct{ origin, contentType string }{
-		{"https://other.example", authJSON},
-		{testOrigin, ""},
-		{testOrigin, "text/plain"},
-	} {
+	for _, tc := range csrfRejections {
 		req := authRequest(http.MethodPost, path, "", tc.origin, tc.contentType, f.cookie)
 		assertErrorCode(t, serveAuth(t, f.api, req, http.StatusForbidden), "forbidden")
 	}

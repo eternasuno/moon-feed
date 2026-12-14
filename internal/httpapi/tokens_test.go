@@ -35,16 +35,11 @@ func TestTokenManagement(t *testing.T) {
 func TestTokenMutationsRequireCSRF(t *testing.T) {
 	api, _ := newAuthAPI("https")
 	cookie := loginCookie(t, api, "https", authJSON)
-	origin := "https://" + authHost
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, "/api/tokens"},
 		{http.MethodDelete, "/api/tokens/unknown"},
 	} {
-		for _, tc := range []struct{ origin, contentType string }{
-			{"https://other.example", authJSON},
-			{origin, ""},
-			{origin, "text/plain"},
-		} {
+		for _, tc := range csrfRejections {
 			req := authRequest(route.method, route.path, `{"name":"Example"}`, tc.origin, tc.contentType, cookie)
 			assertErrorCode(t, serveAuth(t, api, req, http.StatusForbidden), "forbidden")
 		}

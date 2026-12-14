@@ -26,9 +26,14 @@ func luaJSONDecode(t *lua.Thread, c *lua.GoCont) (lua.Cont, error) {
 	}
 
 	t.RequireCPU(1 + uint64(len(text))/16)
-	value, err := luavalue.Decode([]byte(text))
+
+	return pushDecoded(t, c, []byte(text), "invalid JSON")
+}
+
+func pushDecoded(t *lua.Thread, c *lua.GoCont, data []byte, prefix string) (lua.Cont, error) {
+	value, err := luavalue.Decode(data)
 	if err != nil {
-		return failure(t, c, fmt.Errorf("invalid JSON: %w", err)), nil
+		return failure(t, c, fmt.Errorf("%s: %w", prefix, err)), nil
 	}
 
 	return pushValue(t, c, value)
@@ -39,7 +44,7 @@ func (run *execution) luaJSONEncode(t *lua.Thread, c *lua.GoCont) (lua.Cont, err
 		return nil, err
 	}
 
-	converted, err := convertWithMemoryBudget(c.Arg(0), run.limits.Memory)
+	data, err := encodeLuaValue(c.Arg(0), run.limits.Memory)
 	if errors.Is(err, luavalue.ErrTooLarge) {
 		return nil, errors.New("ctx.json.encode: value exceeds the memory limit")
 	}
@@ -48,13 +53,17 @@ func (run *execution) luaJSONEncode(t *lua.Thread, c *lua.GoCont) (lua.Cont, err
 		return nil, fmt.Errorf("ctx.json.encode: %w", err)
 	}
 
-	data, err := luavalue.Encode(converted)
-	if err != nil {
-		return nil, fmt.Errorf("ctx.json.encode: %w", err)
-	}
-
 	t.RequireCPU(1 + uint64(len(data))/16)
 	t.RequireBytes(len(data))
 
 	return c.PushingNext1(t.Runtime, lua.StringValue(string(data))), nil
+}
+
+func encodeLuaValue(value lua.Value, budget uint64) ([]byte, error) {
+	converted, err := convertWithMemoryBudget(value, budget)
+	if err != nil {
+		return nil, err
+	}
+
+	return luavalue.Encode(converted)
 }

@@ -70,11 +70,7 @@ func TestRunningAScriptNow_RunningAnAlreadyDueScriptNowKeepsItsDueTime(t *testin
 
 func TestRunningAScriptNow_ARunningScriptCannotBeRunNow(t *testing.T) {
 	f := newFixture(t)
-	f.transport.set(rssURL, upstreamResponse{body: oneRSS})
-	feed := f.createFeed(t, "S", rssURL, nil)
-	id := f.createScript(t, "P", feedTitle, feed.ID)
-	blocked := f.transport.block(rssURL, oneRSS)
-	schedule := f.startSchedulerWithBlockedFetch(t, blocked)
+	id, blocked, schedule := f.startBlockedFeedRun(t)
 	before := f.script(t, id)
 	f.clock.Advance(time.Minute)
 	f.runNow(t, id, http.StatusConflict)
