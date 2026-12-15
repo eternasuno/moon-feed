@@ -23,11 +23,12 @@ export const useCatalog = <Action, Item>(
     setActive(() => action);
   };
   const close = () => setActive(null);
-  const reload = () => {
+  const reload = (fallback?: HTMLElement) => {
     onFlush(close);
     setRevision((value) => value + 1);
     onSettled(() => {
-      if (document.activeElement === document.body) createButton?.focus();
+      if (document.activeElement === document.body)
+        (fallback ?? createButton)?.focus();
     });
   };
   const setCreateButton = (element: HTMLButtonElement) => {
