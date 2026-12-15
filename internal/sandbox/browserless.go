@@ -65,6 +65,11 @@ func setUnblockOption(req *model.UnblockRequest, name string, value lua.Value) e
 		if ok && req.Proxy != "residential" && req.Proxy != "datacenter" {
 			return errors.New(`proxy must be "residential" or "datacenter"`)
 		}
+	case "navigation":
+		var err error
+		req.Goto, err = gotoOption(value)
+
+		return err
 	case "wait_selector":
 		var err error
 		req.WaitSelector, err = waitSelectorOption(value)
@@ -78,6 +83,52 @@ func setUnblockOption(req *model.UnblockRequest, name string, value lua.Value) e
 
 	if !ok {
 		return fmt.Errorf("invalid option %q", name)
+	}
+
+	return nil
+}
+
+var gotoWaitUntil = map[string]bool{
+	"load": true, "domcontentloaded": true, "networkidle0": true, "networkidle2": true,
+}
+
+func gotoOption(value lua.Value) (*model.GotoOptions, error) {
+	if _, ok := value.TryTable(); !ok {
+		return nil, errors.New(`invalid option "navigation"`)
+	}
+
+	var opts model.GotoOptions
+	if err := readOptions(value, func(name string, field lua.Value) error {
+		return setGotoOption(&opts, name, field)
+	}); err != nil {
+		return nil, err
+	}
+
+	return &opts, nil
+}
+
+func setGotoOption(opts *model.GotoOptions, name string, value lua.Value) error {
+	var ok bool
+	switch name {
+	case "wait_until":
+		opts.WaitUntil, ok = value.TryString()
+		if ok && !gotoWaitUntil[opts.WaitUntil] {
+			return errors.New(`navigation.wait_until must be "load", "domcontentloaded", "networkidle0" or "networkidle2"`)
+		}
+	case "timeout":
+		var err error
+		opts.Timeout, err = timeoutOption(value)
+		if errors.Is(err, errTimeoutRange) {
+			return fmt.Errorf("navigation.%w", err)
+		}
+
+		ok = err == nil
+	default:
+		return fmt.Errorf("unknown option %q", "navigation."+name)
+	}
+
+	if !ok {
+		return fmt.Errorf("invalid option %q", "navigation."+name)
 	}
 
 	return nil

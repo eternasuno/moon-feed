@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -134,7 +135,8 @@ func timeoutOption(value lua.Value) (time.Duration, error) {
 		return 0, errTimeoutRange
 	}
 
-	return time.Duration(seconds * float64(time.Second)), nil
+	// Rounding keeps decimal inputs such as 1.001 from truncating to 1000.999999 ms.
+	return time.Duration(math.Round(seconds * float64(time.Second))), nil
 }
 
 func stringMap(value lua.Value) (map[string]string, bool) {

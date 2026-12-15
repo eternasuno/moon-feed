@@ -35,12 +35,21 @@ type FetchResponse struct {
 
 // UnblockRequest is a validated ctx.http.unblock call. A zero Timeout uses the default fetch timeout.
 // An empty Proxy disables proxying. A nil WaitSelector skips waiting for a CSS selector.
+// A nil Goto leaves navigation to Browserless defaults.
 // BestAttempt asks Browserless to return the page as-is if the wait fails or times out.
 type UnblockRequest struct {
 	URL, Proxy   string
 	Timeout      time.Duration
+	Goto         *GotoOptions
 	WaitSelector *WaitSelector
 	BestAttempt  bool
+}
+
+// GotoOptions tunes Browserless page navigation. An empty WaitUntil or a zero Timeout leaves
+// that field to Browserless.
+type GotoOptions struct {
+	WaitUntil string
+	Timeout   time.Duration
 }
 
 // WaitSelector asks Browserless to wait for a CSS match, optionally requiring visibility.
