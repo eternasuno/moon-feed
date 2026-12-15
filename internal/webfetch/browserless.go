@@ -21,8 +21,14 @@ type unblockRequest struct {
 	Cookies           bool             `json:"cookies"`
 	Screenshot        bool             `json:"screenshot"`
 	BrowserWSEndpoint bool             `json:"browserWSEndpoint"`
+	GotoOptions       *gotoOptions     `json:"gotoOptions,omitempty"`
 	WaitForSelector   *waitForSelector `json:"waitForSelector,omitempty"`
 	BestAttempt       bool             `json:"bestAttempt,omitempty"`
+}
+
+type gotoOptions struct {
+	WaitUntil string `json:"waitUntil,omitempty"`
+	Timeout   int64  `json:"timeout,omitempty"`
 }
 
 type waitForSelector struct {
@@ -73,9 +79,13 @@ func (c *Client) Unblock(ctx context.Context, req model.UnblockRequest) (string,
 	return *body.Content, nil
 }
 
-// postUnblock sends the request and returns the capped body of a 2xx response.
-func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest) ([]byte, error) {
+// unblockPayload maps a validated request to the Browserless JSON body, omitting unset options.
+func unblockPayload(req model.UnblockRequest) []byte {
 	body := unblockRequest{URL: req.URL, Content: true, BestAttempt: req.BestAttempt}
+	if nav := req.Goto; nav != nil && (nav.WaitUntil != "" || nav.Timeout > 0) {
+		body.GotoOptions = &gotoOptions{WaitUntil: nav.WaitUntil, Timeout: nav.Timeout.Milliseconds()}
+	}
+
 	if wait := req.WaitSelector; wait != nil {
 		body.WaitForSelector = &waitForSelector{
 			Selector: wait.Selector, Visible: wait.Visible, Timeout: wait.Timeout.Milliseconds(),
@@ -83,6 +93,13 @@ func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest) ([]b
 	}
 
 	payload, _ := json.Marshal(body)
+
+	return payload
+}
+
+// postUnblock sends the request and returns the capped body of a 2xx response.
+func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest) ([]byte, error) {
+	payload := unblockPayload(req)
 
 	endpoint := strings.TrimRight(c.Settings.BrowserlessEndpoint, "/") + "/unblock"
 	if req.Proxy != "" {

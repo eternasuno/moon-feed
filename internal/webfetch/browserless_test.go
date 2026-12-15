@@ -44,6 +44,22 @@ func TestUnblock(t *testing.T) {
 			},
 		},
 		{
+			name: "goto options", wantURL: endpoint,
+			req:         model.UnblockRequest{Goto: &model.GotoOptions{WaitUntil: "domcontentloaded", Timeout: 60 * time.Second}},
+			wantOptions: map[string]any{"gotoOptions": map[string]any{"waitUntil": "domcontentloaded", "timeout": 60000.0}},
+		},
+		{
+			name: "goto timeout only", wantURL: endpoint,
+			req:         model.UnblockRequest{Goto: &model.GotoOptions{Timeout: 1500 * time.Millisecond}},
+			wantOptions: map[string]any{"gotoOptions": map[string]any{"timeout": 1500.0}},
+		},
+		{
+			name: "goto wait until only", wantURL: endpoint,
+			req:         model.UnblockRequest{Goto: &model.GotoOptions{WaitUntil: "load"}},
+			wantOptions: map[string]any{"gotoOptions": map[string]any{"waitUntil": "load"}},
+		},
+		{name: "empty goto omitted", wantURL: endpoint, req: model.UnblockRequest{Goto: &model.GotoOptions{}}},
+		{
 			name: "best attempt alone", wantURL: endpoint,
 			req: model.UnblockRequest{BestAttempt: true}, wantOptions: map[string]any{"bestAttempt": true},
 		},

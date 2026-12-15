@@ -28,6 +28,9 @@ func TestUnblockMapsRequestAndResult(t *testing.T) {
 		ctx.http.unblock("https://example.test/b")
 		ctx.http.unblock("https://example.test/c", { wait_selector = { selector = "main", visible = false } })
 		ctx.http.unblock("https://example.test/d", { best_attempt = true })
+		ctx.http.unblock("https://example.test/e", { navigation = { wait_until = "domcontentloaded", timeout = 60 } })
+		ctx.http.unblock("https://example.test/f", { navigation = {} })
+		ctx.http.unblock("https://example.test/g", { navigation = { wait_until = "networkidle2", timeout = 1.001 } })
 		return { html = html }`
 	result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits)
 	if result.Err != nil {
@@ -47,6 +50,9 @@ func TestUnblockMapsRequestAndResult(t *testing.T) {
 		{URL: "https://example.test/b"},
 		{URL: "https://example.test/c", WaitSelector: &model.WaitSelector{Selector: "main"}},
 		{URL: "https://example.test/d", BestAttempt: true},
+		{URL: "https://example.test/e", Goto: &model.GotoOptions{WaitUntil: "domcontentloaded", Timeout: time.Minute}},
+		{URL: "https://example.test/f", Goto: &model.GotoOptions{}},
+		{URL: "https://example.test/g", Goto: &model.GotoOptions{WaitUntil: "networkidle2", Timeout: 1001 * time.Millisecond}},
 	}
 	if !reflect.DeepEqual(got, wantRequests) {
 		t.Errorf("requests = %+v, want %+v", got, wantRequests)
@@ -88,6 +94,12 @@ func TestUnblockRejectsInvalidArguments(t *testing.T) {
 		`ctx.http.unblock("u", { wait_selector = { selector = "a", timeout = 0 } })`:   `wait_selector.timeout must be between 1 and 3600 seconds`,
 		`ctx.http.unblock("u", { wait_selector = { selector = "a", extra = 1 } })`:     `unknown option "wait_selector.extra"`,
 		`ctx.http.unblock("u", { best_attempt = "yes" })`:                              `invalid option "best_attempt"`,
+		`ctx.http.unblock("u", { navigation = "x" })`:                                  `invalid option "navigation"`,
+		`ctx.http.unblock("u", { navigation = { wait_until = 1 } })`:                   `invalid option "navigation.wait_until"`,
+		`ctx.http.unblock("u", { navigation = { wait_until = "idle" } })`:              `navigation.wait_until must be`,
+		`ctx.http.unblock("u", { navigation = { timeout = "5" } })`:                    `invalid option "navigation.timeout"`,
+		`ctx.http.unblock("u", { navigation = { timeout = 0 } })`:                      `navigation.timeout must be between 1 and 3600 seconds`,
+		`ctx.http.unblock("u", { navigation = { referer = "x" } })`:                    `unknown option "navigation.referer"`,
 		`ctx.http.unblock("u", { headers = {} })`:                                      `unknown option "headers"`,
 		`ctx.http.unblock("u", { [1] = "position"})`:                                   `unknown option ""`,
 	}
