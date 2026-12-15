@@ -1,17 +1,25 @@
 import { createEffect, createUniqueId, type ParentProps, Show } from 'solid-js';
 import { useI18n } from '../i18n';
+import { backdropDismiss } from './backdrop-dismiss';
 import { ErrorAlert } from './feedback';
 
 type ModalProps = ParentProps<{
   open: boolean;
   title: string;
   description?: string;
+  dismissOnBackdrop?: boolean;
   pending?: boolean;
   onClose: () => void;
 }>;
 
 export const ModalDialog = (props: ModalProps) => {
   const id = createUniqueId();
+  const dismiss = () => {
+    if (!props.pending) props.onClose();
+  };
+  const backdrop = backdropDismiss(() => {
+    if (props.dismissOnBackdrop) dismiss();
+  });
   let dialog: HTMLDialogElement | undefined;
   createEffect(
     () => props.open,
@@ -29,13 +37,14 @@ export const ModalDialog = (props: ModalProps) => {
   return (
     <dialog
       ref={dialog}
+      {...backdrop}
       class="modal modal-bottom sm:modal-middle"
       aria-labelledby={id}
       aria-describedby={props.description ? `${id}-description` : undefined}
       aria-busy={props.pending ? 'true' : undefined}
       onCancel={(event) => {
         event.preventDefault();
-        if (!props.pending) props.onClose();
+        dismiss();
       }}
     >
       <div class="modal-box grid min-w-0 max-w-lg gap-4 p-5 sm:p-6">
@@ -61,6 +70,7 @@ type ConfirmDialogProps = {
   title: string;
   message: string;
   confirmLabel: string;
+  cancelLabel?: string;
   pending?: boolean;
   error?: unknown;
   onConfirm: () => void;
@@ -72,6 +82,7 @@ export const ConfirmDialog = (props: ParentProps<ConfirmDialogProps>) => (
     open={props.open}
     title={props.title}
     description={props.message}
+    dismissOnBackdrop
     pending={props.pending}
     onClose={props.onClose}
   >
@@ -79,6 +90,7 @@ export const ConfirmDialog = (props: ParentProps<ConfirmDialogProps>) => (
     <Show when={props.error}>{(error) => <ErrorAlert error={error()} />}</Show>
     <ConfirmActions
       confirmLabel={props.confirmLabel}
+      cancelLabel={props.cancelLabel}
       pending={props.pending}
       onConfirm={props.onConfirm}
       onClose={props.onClose}
@@ -89,7 +101,7 @@ export const ConfirmDialog = (props: ParentProps<ConfirmDialogProps>) => (
 const ConfirmActions = (
   props: Pick<
     ConfirmDialogProps,
-    'confirmLabel' | 'pending' | 'onConfirm' | 'onClose'
+    'confirmLabel' | 'cancelLabel' | 'pending' | 'onConfirm' | 'onClose'
   >
 ) => {
   const { t } = useI18n();
@@ -103,7 +115,7 @@ const ConfirmActions = (
         autofocus
         onClick={props.onClose}
       >
-        {t('confirm.cancel')}
+        {props.cancelLabel ?? t('confirm.cancel')}
       </button>
       <button
         type="button"

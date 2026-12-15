@@ -37,7 +37,7 @@ test('resets a script interval to the global default', async () => {
     default_interval_min: globalInterval,
   });
   const { user } = renderApp(route);
-  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  await user.click(await screen.findByRole('button', { name: 'Settings' }));
   const interval = await screen.findByRole('spinbutton', {
     name: 'Run interval',
   });
@@ -46,6 +46,7 @@ test('resets a script interval to the global default', async () => {
   expect(globalSwitch('Run interval')).not.toBeChecked();
   await user.click(globalSwitch('Run interval'));
   expectInheritedLimit('Run interval', globalInterval);
+  await user.click(screen.getByRole('button', { name: 'Done' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText('Script saved.')).toBeVisible();
@@ -114,8 +115,8 @@ test('requires confirmation before deleting a script', async () => {
   vi.mocked(scripts.remove).mockResolvedValue(undefined);
   localStorage.setItem(`moonfeed.draft.${detail.id}`, '-- unsaved Lua');
   const { user } = renderApp(route);
-  await screen.findByText('Unsaved draft');
-  await user.click(screen.getByRole('tab', { name: 'Settings' }));
+  await screen.findByText('Unsaved changes');
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
   const button = screen.getByRole('button', { name: 'Delete script' });
   await user.click(button);
   const dialog = await screen.findByRole('dialog', {
@@ -133,7 +134,9 @@ test('requires confirmation before deleting a script', async () => {
   expect(scripts.remove).not.toHaveBeenCalled();
 
   await user.click(button);
-  const confirmation = await screen.findByRole('dialog');
+  const confirmation = await screen.findByRole('dialog', {
+    name: `Delete “${detail.name}”?`,
+  });
   await user.click(
     within(confirmation).getByRole('button', { name: 'Delete script' })
   );
@@ -143,38 +146,6 @@ test('requires confirmation before deleting a script', async () => {
     expect.any(AbortSignal)
   );
   expect(localStorage.getItem(`moonfeed.draft.${detail.id}`)).toBeNull();
-});
-
-test('pauses and resumes a script without replacing its unsaved settings', async () => {
-  const { user } = renderApp(route);
-  const pause = await screen.findByRole('button', { name: 'Pause script' });
-  await user.click(screen.getByRole('tab', { name: 'Settings' }));
-  const name = screen.getByRole('textbox', { name: 'Script name' });
-  await user.type(name, ' draft');
-  await user.click(pause);
-
-  const resume = await screen.findByRole('button', { name: 'Resume script' });
-  expect(screen.getByText('Paused', { exact: true })).toBeVisible();
-  expect(screen.getByText('Succeeded', { exact: true })).toBeVisible();
-  expect(name).toHaveValue(`${detail.name} draft`);
-  expect(scripts.update).toHaveBeenNthCalledWith(
-    1,
-    detail.id,
-    { status: 'paused' },
-    expect.any(AbortSignal)
-  );
-
-  await user.click(resume);
-  expect(
-    await screen.findByRole('button', { name: 'Pause script' })
-  ).toBeEnabled();
-  expect(screen.queryByText('Paused', { exact: true })).not.toBeInTheDocument();
-  expect(scripts.update).toHaveBeenNthCalledWith(
-    2,
-    detail.id,
-    { status: 'active' },
-    expect.any(AbortSignal)
-  );
 });
 
 test('shows the most recent run error in the script header', async () => {
@@ -217,7 +188,7 @@ test.each([
       [`default_${field}`]: value,
     });
     const { user } = renderApp(route);
-    await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
     const input = expectInheritedLimit(label, value);
     await user.click(globalSwitch(label));
     expect(input).toBeEnabled();
@@ -225,8 +196,7 @@ test.each([
     await user.clear(input);
     await user.type(input, String(override));
     expect(input).toHaveValue(override);
-    const save = screen.getByRole('button', { name: 'Save' });
-    await user.click(save);
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
 
     expect(await screen.findByText('Script saved.')).toBeVisible();
     expect(scripts.update).toHaveBeenNthCalledWith(
@@ -238,7 +208,8 @@ test.each([
     expect(globalSwitch(label)).not.toBeChecked();
     await user.click(globalSwitch(label));
     expectInheritedLimit(label, value);
-    await user.click(save);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(scripts.update).toHaveBeenNthCalledWith(
       2,
       detail.id,
@@ -248,20 +219,20 @@ test.each([
   }
 );
 
-test('blocks save from Code when the cache limit is out of range', async () => {
+test('blocks save from Edit when the cache limit is out of range', async () => {
   const { user } = renderApp(route);
-  const settings = await screen.findByRole('tab', { name: 'Settings' });
-  const code = screen.getByRole('tab', { name: 'Code' });
+  const settings = await screen.findByRole('button', { name: 'Settings' });
+  const code = screen.getByRole('tab', { name: 'Edit' });
   await user.click(settings);
   await user.click(globalSwitch('Cache limit'));
   const cache = screen.getByRole('spinbutton', { name: 'Cache limit' });
   await user.clear(cache);
   await user.type(cache, '2048');
-  await user.click(code);
+  await user.click(screen.getByRole('button', { name: 'Done' }));
   expect(code).toHaveAttribute('aria-selected', 'true');
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
-  expect(settings).toHaveAttribute('aria-selected', 'true');
+  expect(await screen.findByRole('dialog')).toBeVisible();
   const limit = screen.getByRole('spinbutton', { name: 'Cache limit' });
   expect(limit).toHaveValue(2048);
   expect(limit).toBeInvalid();
@@ -275,9 +246,10 @@ test('clears a server timeout error when resetting to the global default', async
     new ApiError('validation', message, 422, 'timeout_sec')
   );
   const { user } = renderApp(route);
-  await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+  await user.click(await screen.findByRole('button', { name: 'Settings' }));
   const timeout = screen.getByRole('spinbutton', { name: 'Run timeout' });
   expect(timeout).toHaveValue(90);
+  await user.click(screen.getByRole('button', { name: 'Done' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(message);

@@ -7,7 +7,13 @@ import {
   type Page,
 } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
-import { test as base, createScript } from './records';
+import {
+  test as base,
+  closeSettings,
+  createScript,
+  openSettings,
+  saveScript,
+} from './records';
 
 const username = 'reader';
 const initialPassword = 'e2e-rss-reader-password';
@@ -40,11 +46,12 @@ const createProtectedScript = async (
     status: 'paused',
   });
   await page.goto(`/scripts/${scriptID}`);
-  await page.getByRole('tab', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page
     .getByRole('switch', { name: protectionLabel, exact: true })
     .check();
-  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await closeSettings(page);
+  await saveScript(page);
   await expect(
     page.getByRole('img', { name: protectionLabel, exact: true })
   ).toBeVisible();

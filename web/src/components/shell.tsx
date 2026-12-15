@@ -14,6 +14,7 @@ import { type MessageKey, useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
 import { AsyncBoundary, ErrorAlert } from './feedback';
 import { Icon, type IconName, Logo } from './icons';
+import { confirmLeave } from './leave-guard';
 import { Preferences } from './preferences';
 import { ClockProvider } from './time';
 import { useToast } from './toast';
@@ -68,7 +69,7 @@ const useAccount = () => {
     name: 'logout error',
   });
   const signOut = async () => {
-    if (pending()) return;
+    if (pending() || !(await confirmLeave()) || signal.aborted) return;
 
     setError(null);
     setPending(true);

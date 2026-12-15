@@ -16,6 +16,8 @@ export const zh = {
   'home.unlimited': '不限',
   'scripts.title': '脚本',
   'scripts.new': '新建脚本',
+  'scripts.untitled': '未命名脚本',
+  'scripts.copyName': '{name} 副本',
   'scripts.empty': '还没有脚本',
   'scripts.emptyHint': '新建 Lua 脚本，处理订阅内容并生成 RSS。',
   'scripts.noFailures': '没有失败的脚本',
@@ -57,6 +59,8 @@ export const en = {
   'home.unlimited': 'unlimited',
   'scripts.title': 'Scripts',
   'scripts.new': 'New script',
+  'scripts.untitled': 'Untitled script',
+  'scripts.copyName': '{name} copy',
   'scripts.empty': 'No scripts yet',
   'scripts.emptyHint':
     'Create a Lua script to process feed items and publish RSS.',

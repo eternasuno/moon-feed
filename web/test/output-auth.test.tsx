@@ -44,14 +44,14 @@ test.each([true, false])(
     vi.mocked(list).mockResolvedValue([makeFeed()]);
     const { user } = renderApp(scriptPath);
     await findEditor();
-    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
     const toggle = screen.getByRole('switch', { name: lockLabel });
     expect(toggle).toHaveAttribute('aria-checked', String(!required));
     expect(screen.queryAllByRole('img', { name: lockLabel })).toHaveLength(
       required ? 0 : 1
     );
     await user.click(toggle);
-    await user.click(screen.getByRole('tab', { name: 'Code' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Script saved.')).toBeVisible();
@@ -66,6 +66,7 @@ test.each([true, false])(
         memory_mib: null,
         cache_mib: null,
         auth_required: required,
+        status: 'active',
       },
       expect.any(AbortSignal)
     );
@@ -89,7 +90,7 @@ test.each([
       rss_auth_password: password,
     });
     const { user } = renderApp(scriptPath);
-    await user.click(await screen.findByRole('tab', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
     const toggle = screen.getByRole('switch', { name: lockLabel });
     await user.click(toggle);

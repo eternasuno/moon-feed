@@ -43,6 +43,7 @@ export const ScriptCache = (props: CacheProps) => {
     <div
       class="grid min-w-0 gap-4"
       onInput={(event) => event.stopPropagation()}
+      onChange={(event) => event.stopPropagation()}
     >
       <div class="flex flex-wrap items-center gap-2">
         <input

@@ -14,6 +14,7 @@ import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import type { Locale } from '../../i18n';
+import { createSubmissionLines, type Submission } from './submission-lines';
 
 const markErrorLine = StateEffect.define<number | null>();
 
@@ -146,10 +147,11 @@ type LuaEditorOptions = {
   parent: HTMLElement;
   code: string;
   language: EditorLanguage;
-  onChange: (code: string, fromSavedCode: boolean) => void;
+  onChange: (code: string) => void;
 };
 
 export const createLuaEditor = (options: LuaEditorOptions) => {
+  const submissions = createSubmissionLines();
   let language = options.language;
   const extensions = [
     editorReadOnly.of(editorAvailability(false)),
@@ -163,10 +165,8 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
     EditorView.updateListener.of((update) => {
       if (!update.docChanged) return;
 
-      const fromSavedCode = update.transactions.some((transaction) =>
-        transaction.isUserEvent('sync.savedCode')
-      );
-      options.onChange(update.state.doc.toString(), fromSavedCode);
+      submissions.update(update.changes);
+      options.onChange(update.state.doc.toString());
     }),
   ];
   const view = new EditorView({
@@ -177,6 +177,7 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
 
   return {
     view,
+    ...submissionActions(view, submissions),
     setDisabled: (disabled: boolean) =>
       view.dispatch({
         effects: editorReadOnly.reconfigure(editorAvailability(disabled)),
@@ -192,7 +193,20 @@ export const createLuaEditor = (options: LuaEditorOptions) => {
   };
 };
 
-export const scriptErrorLine = (error: unknown) => {
+const submissionActions = (
+  view: EditorView,
+  submissions: ReturnType<typeof createSubmissionLines>
+) => ({
+  startSubmission(kind: Submission) {
+    highlightScriptError(view, null);
+    return submissions.start(kind, view.state.doc);
+  },
+  resolveLine(kind: Submission, error: unknown) {
+    return submissions.resolve(kind, scriptErrorLine(error), view.state.doc);
+  },
+});
+
+const scriptErrorLine = (error: unknown) => {
   const message = error instanceof Error ? error.message : error;
 
   return typeof message === 'string'
@@ -200,8 +214,8 @@ export const scriptErrorLine = (error: unknown) => {
     : NaN;
 };
 
-export const highlightScriptError = (view: EditorView, line: number) => {
-  if (!Number.isSafeInteger(line) || line < 1 || line > view.state.doc.lines) {
+export const highlightScriptError = (view: EditorView, line: number | null) => {
+  if (line === null) {
     view.dispatch({ effects: markErrorLine.of(null) });
 
     return;

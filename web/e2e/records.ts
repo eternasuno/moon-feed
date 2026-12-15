@@ -83,16 +83,46 @@ export const createScript = async (
 
 export const openNewScript = async (page: Page, name: string) => {
   await page.goto('/');
-  await page
-    .locator('header')
-    .getByRole('link', { name: '新建脚本', exact: true })
-    .click();
-  await page.getByRole('tab', { name: '设置', exact: true }).click();
-  await page.getByRole('textbox', { name: '脚本名称', exact: true }).fill(name);
+  await page.getByRole('button', { name: '新建脚本', exact: true }).click();
+  await expect(page).toHaveURL(/\/scripts\/[\da-f-]{36}$/);
+  const input = page.getByRole('textbox', { name: '脚本名称', exact: true });
+  await expect(input).toHaveValue('未命名脚本');
+  await input.fill(name);
+};
+
+export const openSettings = async (page: Page) => {
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+};
+
+export const closeSettings = async (page: Page) => {
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+};
+
+export const saveScript = async (page: Page) => {
+  const url = page.url();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  const toast = page
+    .getByRole('region', { name: '通知' })
+    .locator('.alert')
+    .filter({ hasText: '脚本已保存。' });
+  await expect(toast).toBeVisible();
+  await toast.getByRole('button', { name: '关闭' }).click();
+  await expect(toast).toBeHidden();
+  await expect(page.getByText('未保存', { exact: true })).toBeHidden();
+  await expect(page).toHaveURL(url);
+};
+
+export const saveSchedule = async (page: Page, enabled: boolean) => {
+  await openSettings(page);
+  const schedule = page.getByRole('switch', { name: '定时运行', exact: true });
+  await expect(schedule).toBeChecked({ checked: !enabled });
+  await schedule.click();
+  await closeSettings(page);
+  await saveScript(page);
 };
 
 export const enterCode = async (page: Page, code: string) => {
-  await page.getByRole('tab', { name: '代码', exact: true }).click();
+  await page.getByRole('tab', { name: '编辑', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Lua 脚本', exact: true });
   await editor.press('ControlOrMeta+a');
   await page.keyboard.insertText(code);

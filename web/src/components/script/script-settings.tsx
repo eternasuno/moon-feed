@@ -1,13 +1,12 @@
 import type { JSX } from '@solidjs/web';
-import { createMemo, createSignal, createUniqueId, For, Show } from 'solid-js';
-import type { Feed, ScriptDetail, Settings } from '../../api/types';
+import { createSignal, createUniqueId, Show } from 'solid-js';
+import type { ScriptDetail, Settings } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { FieldError, fieldError, TextField } from '../form-fields';
+import { FieldError, fieldError } from '../form-fields';
 import { InheritableNumberField } from '../inheritable-number-field';
 
 type SettingsProps = {
-  initial: ScriptDetail | null;
-  feeds: Array<Feed>;
+  initial: ScriptDetail;
   defaults: Settings;
   error: unknown;
 };
@@ -15,62 +14,64 @@ type SettingsProps = {
 type LimitsProps = Pick<SettingsProps, 'initial' | 'defaults' | 'error'>;
 
 export const ScriptSettings = (props: SettingsProps) => (
-  <div class="grid w-full divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
-    <ScriptName
-      initial={props.initial?.name ?? ''}
-      error={fieldError(props.error, 'name')}
-    />
-    <OutputAuthentication
-      initial={props.initial?.auth_required ?? false}
-      defaults={props.defaults}
-    />
-    <FeedSelection
-      feeds={props.feeds}
-      selected={props.initial?.feed_ids ?? []}
-      defaultMaxItems={props.defaults.default_max_items}
-      error={fieldError(props.error, 'feed_ids')}
-    />
+  <div class="@container grid min-w-0 w-full divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+    <ScheduledRuns initial={props.initial} error={props.error} />
     <RunLimits
       initial={props.initial}
       defaults={props.defaults}
       error={props.error}
     />
+    <OutputAuthentication
+      initial={props.initial.auth_required}
+      defaults={props.defaults}
+      error={fieldError(props.error, 'auth_required')}
+    />
   </div>
 );
 
-const SettingsGroup = (props: {
-  title: string;
-  aside?: JSX.Element;
-  children: JSX.Element;
-}) => (
+const SettingsGroup = (props: { title: string; children: JSX.Element }) => (
   <section class="grid min-w-0 gap-4 p-5 sm:p-6">
-    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <h2 class="text-base font-semibold">{props.title}</h2>
-      {props.aside}
-    </div>
+    <h2 class="text-base font-semibold">{props.title}</h2>
     {props.children}
   </section>
 );
 
-const ScriptName = (props: { initial: string; error: unknown }) => {
+const ScheduledRuns = (props: Pick<SettingsProps, 'initial' | 'error'>) => {
   const { t } = useI18n();
+  const id = createUniqueId();
+  const error = () => fieldError(props.error, 'status');
+  const [scheduled, setScheduled] = createSignal(
+    () => props.initial.status === 'active'
+  );
 
   return (
-    <SettingsGroup title={t('script.basics')}>
-      <TextField
-        name="name"
-        label={t('script.name')}
-        value={props.initial}
-        pattern={'.*\\S.*'}
-        required
-        error={props.error}
-      />
-    </SettingsGroup>
+    <div class="grid gap-4 p-5 sm:p-6">
+      <label class="flex cursor-pointer items-center gap-3 text-sm font-medium">
+        <input
+          type="checkbox"
+          role="switch"
+          class="toggle toggle-primary toggle-sm"
+          name="status"
+          value="active"
+          defaultChecked={props.initial.status === 'active'}
+          aria-checked={scheduled() ? 'true' : 'false'}
+          onChange={(event) => setScheduled(event.currentTarget.checked)}
+          aria-invalid={error() ? 'true' : undefined}
+          aria-describedby={error() ? `${id} ${id}-error` : id}
+        />
+        {t('script.scheduled')}
+      </label>
+      <p id={id} class="-mt-2 text-sm text-base-content/60">
+        {t('script.scheduledHint')}
+      </p>
+      <FieldError id={`${id}-error`} error={error()} />
+    </div>
   );
 };
 
 const OutputAuthentication = (props: {
   initial: boolean;
+  error: unknown;
   defaults: Settings;
 }) => {
   const { t } = useI18n();
@@ -92,11 +93,17 @@ const OutputAuthentication = (props: {
           name="auth_required"
           checked={required()}
           aria-checked={required() ? 'true' : 'false'}
-          aria-describedby={showWarning() ? warningId : undefined}
+          aria-invalid={props.error ? 'true' : undefined}
+          aria-describedby={
+            [props.error && `${warningId}-error`, showWarning() && warningId]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           onChange={(event) => setRequired(event.currentTarget.checked)}
         />
         {t('script.authRequired')}
       </label>
+      <FieldError id={`${warningId}-error`} error={props.error} />
       <Show when={showWarning()}>
         <div
           id={warningId}
@@ -113,127 +120,6 @@ const OutputAuthentication = (props: {
   );
 };
 
-type FeedSelectionProps = {
-  feeds: Array<Feed>;
-  selected: Array<string>;
-  defaultMaxItems: number;
-  error: unknown;
-};
-
-const countChecked = (fieldset: HTMLFieldSetElement) =>
-  fieldset.querySelectorAll('input[name="feed_ids"]:checked').length;
-
-const FeedSelection = (props: FeedSelectionProps) => {
-  const { t } = useI18n();
-  const id = createUniqueId();
-  const selectedIds = createMemo(() => new Set(props.selected), {
-    name: 'selected feed IDs',
-  });
-  const [count, setCount] = createSignal(
-    () => props.feeds.filter((feed) => selectedIds().has(feed.id)).length,
-    { name: 'selected feed count' }
-  );
-  const selected = () =>
-    t('script.selected', {
-      count: count(),
-      total: props.feeds.length,
-    });
-
-  return (
-    <SettingsGroup
-      title={t('script.selection')}
-      aside={
-        <Show when={props.feeds.length}>
-          <span class="text-sm text-base-content/60 tabular-nums">
-            {selected()}
-          </span>
-        </Show>
-      }
-    >
-      <fieldset
-        aria-label={t('script.selection')}
-        aria-describedby={props.error ? id : undefined}
-        class="grid gap-2"
-        onChange={(event) => setCount(countChecked(event.currentTarget))}
-      >
-        <Show
-          when={props.feeds.length}
-          fallback={
-            <p
-              class="text-sm text-base-content/70"
-              tabindex={-1}
-              data-field="feed_ids"
-            >
-              {t('script.noFeeds')}
-            </p>
-          }
-        >
-          <ul class="divide-y divide-base-300 rounded-box border border-base-300">
-            <For each={props.feeds}>
-              {(feed) => (
-                <FeedOption
-                  feed={feed}
-                  checked={selectedIds().has(feed.id)}
-                  defaultMaxItems={props.defaultMaxItems}
-                  errorId={props.error ? id : undefined}
-                />
-              )}
-            </For>
-          </ul>
-        </Show>
-        <FieldError id={id} error={props.error} />
-      </fieldset>
-    </SettingsGroup>
-  );
-};
-
-const FeedOption = (props: {
-  feed: Feed;
-  checked: boolean;
-  defaultMaxItems: number;
-  errorId?: string;
-}) => {
-  const { t } = useI18n();
-  const id = createUniqueId();
-  const items = () => props.feed.max_items ?? props.defaultMaxItems;
-
-  return (
-    <li>
-      <label class="flex cursor-pointer items-center gap-3 px-4 py-3 text-sm">
-        <input
-          type="checkbox"
-          name="feed_ids"
-          value={props.feed.id}
-          class="checkbox checkbox-primary checkbox-sm shrink-0"
-          defaultChecked={props.checked}
-          aria-labelledby={`${id}-name`}
-          aria-invalid={props.errorId ? 'true' : undefined}
-          aria-describedby={[`${id}-url ${id}-items`, props.errorId]
-            .filter(Boolean)
-            .join(' ')}
-        />
-        <span class="grid min-w-0 flex-1">
-          <span id={`${id}-name`} class="wrap-anywhere font-medium">
-            {props.feed.name}
-          </span>
-          <span
-            id={`${id}-url`}
-            class="truncate font-mono text-xs text-base-content/60"
-          >
-            {props.feed.url}
-          </span>
-        </span>
-        <span
-          id={`${id}-items`}
-          class="shrink-0 text-xs text-base-content/60 tabular-nums"
-        >
-          {t('feeds.itemCount', { count: items() })}
-        </span>
-      </label>
-    </li>
-  );
-};
-
 const RunLimits = (props: LimitsProps) => {
   const { t } = useI18n();
 
@@ -242,12 +128,12 @@ const RunLimits = (props: LimitsProps) => {
       <p class="-mt-2 text-sm text-base-content/60">
         {t('script.limits.hint')}
       </p>
-      <div class="grid gap-x-6 gap-y-5 md:grid-cols-2">
+      <div class="grid gap-x-6 gap-y-5 @md:grid-cols-2">
         <InheritableNumberField
           name="interval_min"
           label={t('script.interval')}
           description={t('script.interval.hint')}
-          value={props.initial?.interval_min ?? null}
+          value={props.initial.interval_min}
           global={props.defaults.default_interval_min}
           unit={t('settings.unit.minutes')}
           min={15}
@@ -258,7 +144,7 @@ const RunLimits = (props: LimitsProps) => {
           name="timeout_sec"
           label={t('script.timeout')}
           description={t('script.timeout.hint')}
-          value={props.initial?.timeout_sec ?? null}
+          value={props.initial.timeout_sec}
           global={props.defaults.default_timeout_sec}
           unit={t('settings.unit.seconds')}
           min={30}
@@ -280,7 +166,7 @@ const StorageLimits = (props: LimitsProps) => {
         name="memory_mib"
         label={t('script.memory')}
         description={t('script.memory.hint')}
-        value={props.initial?.memory_mib ?? null}
+        value={props.initial.memory_mib}
         global={props.defaults.default_memory_mib}
         unit={t('settings.unit.mib')}
         min={16}
@@ -291,7 +177,7 @@ const StorageLimits = (props: LimitsProps) => {
         name="cache_mib"
         label={t('script.cache')}
         description={t('script.cache.hint')}
-        value={props.initial?.cache_mib ?? null}
+        value={props.initial.cache_mib}
         global={props.defaults.default_cache_mib}
         unit={t('settings.unit.mib')}
         min={1}

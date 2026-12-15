@@ -31,7 +31,8 @@ export const DeleteScript = (props: DeleteProps) => {
           class="btn btn-error btn-outline"
           aria-haspopup="dialog"
           disabled={props.disabled}
-          onClick={() => {
+          onClick={(event) => {
+            event.currentTarget.focus();
             deletion.clearError();
             setOpen(true);
           }}
@@ -58,6 +59,7 @@ const useDeleteScript = (props: DeleteProps) => {
   const { t } = useI18n();
   const toast = useToast();
   const navigate = useNavigate();
+
   return useConfirmedDelete(
     (signal) => remove(props.script.id, signal),
     () => {

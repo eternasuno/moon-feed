@@ -101,10 +101,10 @@ const TrialItemRow = (props: {
         open={props.open}
         onToggle={(event) => props.onToggle(event.currentTarget.open)}
       >
-        <summary class="flex cursor-pointer list-none items-center gap-3 rounded-field px-2 py-2 transition-colors hover:bg-base-200/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+        <summary class="flex cursor-pointer list-none items-center gap-3 rounded-field px-2 py-2 transition-colors hover:bg-base-200/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
           <Icon
             name="chevron"
-            class="size-4 shrink-0 -rotate-90 text-base-content/50 transition-transform group-open:rotate-0 motion-reduce:transition-none"
+            class="size-4 shrink-0 -rotate-90 text-base-content/50 transition-transform group-open:rotate-0"
           />
           <h4 class="min-w-0 flex-1 font-normal line-clamp-1 wrap-anywhere group-open:font-semibold group-open:line-clamp-none">
             {props.item.title || t('script.untitled')}

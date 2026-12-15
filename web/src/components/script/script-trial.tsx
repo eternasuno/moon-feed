@@ -1,4 +1,5 @@
 import { createSignal, Show } from 'solid-js';
+import { ApiError } from '../../api/client';
 import { trial } from '../../api/scripts';
 import type { TrialRequest, TrialResult } from '../../api/types';
 import { useI18n } from '../../i18n';
@@ -10,9 +11,21 @@ import { RelativeTime } from '../time';
 import { ScriptLogs } from './script-logs';
 import { TrialItems, TrialResultLink } from './trial-items';
 
+type ErrorTarget = 'field' | 'marked' | 'deleted' | undefined;
+
+export const withEditedNote = (error: unknown, note: string) => {
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = `${message} ${note}`;
+  if (error instanceof ApiError)
+    return new ApiError(error.code, detail, error.status, error.field);
+  return new ApiError('detail', detail, 0);
+};
+
 export const useScriptTrial = (
-  reportError: (input: TrialRequest, error: unknown) => boolean
+  reportError: (input: TrialRequest, error: unknown) => ErrorTarget
 ) => {
+  const { t } = useI18n();
+  const [target, setTarget] = createSignal<ErrorTarget>(undefined);
   const [pending, setPending] = createSignal(false, { name: 'trial pending' });
   const [result, setResult] = createSignal<TrialResult | null>(null, {
     name: 'trial result',
@@ -25,23 +38,39 @@ export const useScriptTrial = (
     setPending(true);
     setResult(null);
     setError(null);
-    reportError(input, '');
+    setTarget(undefined);
     try {
       const outcome = await trial(input, signal);
       signal.throwIfAborted();
 
+      if (outcome.error) setTarget(reportError(input, outcome.error));
       setResult(outcome);
-      reportError(input, outcome.error);
     } catch (failure) {
       if (signal.aborted) return;
 
-      if (!reportError(input, failure)) setError(failure);
+      setTarget(reportError(input, failure));
+      setError(failure);
     } finally {
       setPending(false);
     }
   };
 
-  return { pending, result, error, run };
+  return {
+    pending,
+    run,
+    marked: () => target() === 'marked',
+    error: () => {
+      if (target() === 'field') return null;
+      return target() === 'deleted' && error()
+        ? withEditedNote(error(), t('script.lineEdited'))
+        : error();
+    },
+    result: () => {
+      const value = result();
+      if (!value || target() !== 'deleted') return value;
+      return { ...value, error: `${value.error} ${t('script.lineEdited')}` };
+    },
+  };
 };
 
 export const TrialOutput = (props: {

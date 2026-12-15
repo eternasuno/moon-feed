@@ -1,18 +1,19 @@
 import { Show } from 'solid-js';
 import type { ScriptSummary } from '../api/types';
 import { CopyButton } from '../components/feedback';
-import { Icon } from '../components/icons';
+import { Icon, type IconName } from '../components/icons';
 import { isQueued, OutputLock, ScriptStatus } from '../components/status-badge';
 import { RelativeTime } from '../components/time';
 import { useI18n } from '../i18n';
 import type { RunActions } from './home-actions';
+import type { ScriptCreation } from './home-create';
 
 type RowProps = { script: ScriptSummary; actions: RunActions; now: number };
 
-const RunIcon = (props: { pending: boolean }) => (
+export const ActionIcon = (props: { name: IconName; pending: boolean }) => (
   <span class="grid place-items-center" aria-hidden="true">
     <span class={['col-start-1 row-start-1', { invisible: props.pending }]}>
-      <Icon name="play" />
+      <Icon name={props.name} />
     </span>
     <span
       class={[
@@ -47,7 +48,7 @@ const RunButton = (props: RowProps) => {
         aria-busy={pending() ? 'true' : undefined}
         onClick={() => props.actions.run(props.script.id)}
       >
-        <RunIcon pending={pending()} />
+        <ActionIcon name="play" pending={pending()} />
       </button>
       <Show when={reason()}>
         {(text) => (
@@ -60,7 +61,32 @@ const RunButton = (props: RowProps) => {
   );
 };
 
-export const ScriptRow = (props: RowProps) => {
+const DuplicateButton = (props: {
+  script: ScriptSummary;
+  creation: ScriptCreation;
+}) => {
+  const { t } = useI18n();
+  const label = () => t('scripts.duplicate', { name: props.script.name });
+  const pending = () => props.creation.pending() === props.script.id;
+
+  return (
+    <span class="relative z-10 -my-1 inline-flex">
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm btn-square"
+        aria-label={label()}
+        title={label()}
+        disabled={props.creation.pending() !== null}
+        aria-busy={pending() ? 'true' : undefined}
+        onClick={() => props.creation.duplicate(props.script.id)}
+      >
+        <ActionIcon name="duplicate" pending={pending()} />
+      </button>
+    </span>
+  );
+};
+
+export const ScriptRow = (props: RowProps & { creation: ScriptCreation }) => {
   const { t } = useI18n();
 
   return (
@@ -86,14 +112,7 @@ export const ScriptRow = (props: RowProps) => {
             actions={props.actions}
             now={props.now}
           />
-          <a
-            class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
-            href={`/scripts/new?from=${encodeURIComponent(props.script.id)}`}
-            aria-label={t('scripts.duplicate', { name: props.script.name })}
-            title={t('scripts.duplicate', { name: props.script.name })}
-          >
-            <Icon name="duplicate" />
-          </a>
+          <DuplicateButton script={props.script} creation={props.creation} />
           <CopyButton
             class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
             text={props.script.output_url}

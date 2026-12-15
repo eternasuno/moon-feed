@@ -215,14 +215,26 @@ test('navigates across the three sidebar destinations', async () => {
   expect(home).toHaveAttribute('aria-current', 'page');
 });
 
-test.each([
-  ['/scripts/new', 'New script'],
-  ['/scripts/script-1', 'Daily headlines'],
-])('opens the script workspace at %s', async (path, name) => {
+test('shows a load error for an unknown script ID without redirecting', async () => {
+  vi.mocked(get).mockRejectedValue(new ApiError('not_found', 'Missing', 404));
+  renderApp('/scripts/new');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The requested resource was not found.'
+  );
+  expect(get).toHaveBeenCalledExactlyOnceWith('new', expect.any(AbortSignal));
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+  expect(window.location.pathname).toBe('/scripts/new');
+});
+
+test('opens the saved script workspace', async () => {
+  const path = '/scripts/script-1';
   vi.mocked(get).mockResolvedValue(makeScriptDetail());
   renderApp(path);
 
-  expect(await screen.findByRole('heading', { name })).toBeVisible();
+  expect(
+    await screen.findByRole('textbox', { name: 'Script name' })
+  ).toHaveValue('Daily headlines');
   expect(window.location.pathname).toBe(path);
   expect(
     within(await mainNavigation()).getByRole('link', { name: 'Home' })
