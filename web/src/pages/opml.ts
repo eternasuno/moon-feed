@@ -1,8 +1,7 @@
 export type OpmlEntry = { url: string; name?: string };
 
 type ParseResult =
-  | { entries: Array<OpmlEntry> }
-  | { error: 'invalid' | 'empty' };
+  { entries: Array<OpmlEntry> } | { error: 'invalid' | 'empty' };
 
 export const parseOpml = (text: string): ParseResult => {
   const xml = new DOMParser().parseFromString(text, 'text/xml');
