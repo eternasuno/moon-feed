@@ -5,20 +5,17 @@ import { DocsButton } from '../docs-dialog';
 import { ErrorAlert } from '../feedback';
 import { fieldError } from '../form-fields';
 import { Icon } from '../icons';
-import { scriptErrorLine } from './code-mirror';
+import { FeedPicker } from './feed-picker';
 import { ScriptLogs } from './script-logs';
 import { TrialOutput } from './script-trial';
 import type { Workspace } from './use-workspace';
 
-type TrialLaunch = { code: string; keyboardButton?: HTMLButtonElement };
+type TrialLaunch = { keyboardButton?: HTMLButtonElement };
 
 export const CodePanel = (props: { workspace: Workspace }) => {
   let launch: TrialLaunch | undefined;
   const run = (button: HTMLButtonElement) => {
-    const session = props.workspace.editor.editor();
-    if (!session) return;
     launch = {
-      code: session.text(),
       keyboardButton: button.matches(':focus-visible') ? button : undefined,
     };
     props.workspace.actions.trial();
@@ -46,13 +43,19 @@ export const CodePanel = (props: { workspace: Workspace }) => {
             ref={(host) => {
               props.workspace.refs.editorHost = host;
             }}
+            onInput={(event) => event.stopPropagation()}
+            onChange={(event) => event.stopPropagation()}
             class="min-w-0"
           />
           <RunOutput workspace={props.workspace} takeLaunch={takeLaunch} />
         </div>
       </div>
       <Show when={codeError()}>
-        {(error) => <ErrorAlert id={errorId} error={error()} />}
+        {(error) => (
+          <div data-save-error tabindex={-1}>
+            <ErrorAlert id={errorId} error={error()} />
+          </div>
+        )}
       </Show>
     </div>
   );
@@ -81,23 +84,15 @@ const RunOutput = (props: {
   createEffect(
     () => {
       if (preview.pending()) return null;
-      const result = preview.result();
-      const error = result?.error ?? preview.error();
-      const line = scriptErrorLine(error);
-      const session = props.workspace.editor.editor();
-      const lines = session?.view.state.doc.lines ?? 0;
-      const editorError =
-        fieldError(error, 'code') || (line > 0 && line <= lines);
       return {
-        visible: Boolean(result || error),
-        errorCode: editorError ? session?.text() : undefined,
+        visible: Boolean(preview.result() || preview.error()),
+        marked: preview.marked(),
       };
     },
     (outcome) => {
       if (!outcome) return;
       const launch = props.takeLaunch();
-      if (!launch || !outcome.visible || outcome.errorCode === launch.code)
-        return;
+      if (!launch || !outcome.visible || outcome.marked) return;
       if (output?.closest('[hidden]')) return;
       const heading = output?.querySelector('h2');
       if (heading) revealResult(heading, launch.keyboardButton);
@@ -119,13 +114,12 @@ const RunOutput = (props: {
           <TrialIdle pending={preview.pending()} />
         </Show>
       </div>
-      <Show when={props.workspace.saved()}>
-        {(script) => (
-          <div class="min-w-0 p-4 sm:p-5">
-            <ScriptLogs label="script.lastLogs" logs={script().last_logs} />
-          </div>
-        )}
-      </Show>
+      <div class="min-w-0 p-4 sm:p-5">
+        <ScriptLogs
+          label="script.lastLogs"
+          logs={props.workspace.saved().last_logs}
+        />
+      </div>
     </section>
   );
 };
@@ -140,10 +134,7 @@ const TrialIdle = (props: { pending: boolean }) => {
         <p class="text-sm text-base-content/70">{t('script.trialHint')}</p>
       }
     >
-      <div
-        class="grid gap-3 [&>*]:motion-reduce:animate-none"
-        aria-hidden="true"
-      >
+      <div class="grid gap-3" aria-hidden="true">
         <div class="skeleton h-4 w-28" />
         <div class="skeleton h-3 w-48" />
         <div class="skeleton mt-2 h-16 w-full" />
@@ -184,33 +175,34 @@ const CodeActions = (props: {
   const pending = () => props.workspace.preview.pending();
 
   return (
-    <div class="flex flex-wrap items-center justify-end gap-2 border-base-300 border-b px-3 py-2">
-      <div class="me-auto">
-        <DocsButton
-          label={t('script.docs')}
-          closeLabel={t('script.closeDocs')}
-          copyLabel={t('script.copyDocs')}
-          load={getScriptDocs}
-          disabled={props.workspace.blocked()}
-        />
+    <div class="flex flex-wrap items-center gap-2 border-base-300 border-b px-3 py-2">
+      <DocsButton
+        label={t('script.docs')}
+        closeLabel={t('script.closeDocs')}
+        copyLabel={t('script.copyDocs')}
+        load={getScriptDocs}
+        disabled={props.workspace.blocked()}
+      />
+      <FeedPicker workspace={props.workspace} />
+      <div class="ms-auto flex items-center gap-2">
+        <span role="status" class="text-sm text-base-content/80 empty:sr-only">
+          <Show when={pending()}>{t('script.trialPending')}</Show>
+        </span>
+        <button
+          type="button"
+          class="btn btn-primary btn-soft btn-sm"
+          disabled={
+            props.workspace.blocked() ||
+            pending() ||
+            !props.workspace.editor.editor()
+          }
+          aria-busy={pending() ? 'true' : 'false'}
+          onClick={(event) => props.run(event.currentTarget)}
+        >
+          <Icon name="play" />
+          {t('script.trial')}
+        </button>
       </div>
-      <span role="status" class="text-sm text-base-content/80 empty:sr-only">
-        <Show when={pending()}>{t('script.trialPending')}</Show>
-      </span>
-      <button
-        type="button"
-        class="btn btn-primary btn-soft btn-sm"
-        disabled={
-          props.workspace.blocked() ||
-          pending() ||
-          !props.workspace.editor.editor()
-        }
-        aria-busy={pending() ? 'true' : 'false'}
-        onClick={(event) => props.run(event.currentTarget)}
-      >
-        <Icon name="play" />
-        {t('script.trial')}
-      </button>
     </div>
   );
 };

@@ -40,7 +40,6 @@ const Router = createRouter({
         defineRoute({ path: '/feeds', component: FeedsPage }),
         defineRoute({ path: '/tokens', component: TokensPage }),
         defineRoute({ path: '/settings', component: SettingsPage }),
-        defineRoute({ path: '/scripts/new', component: ScriptPage }),
         defineRoute({ path: '/scripts/:id', component: ScriptPage }),
       ]),
     }),

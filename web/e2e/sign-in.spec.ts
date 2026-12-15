@@ -11,7 +11,7 @@ test('Sign in', async ({ page }) => {
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL('/');
   await expect(
-    page.locator('header').getByRole('link', { name: '新建脚本', exact: true })
+    page.getByRole('button', { name: '新建脚本', exact: true })
   ).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL('/');

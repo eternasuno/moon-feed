@@ -47,12 +47,17 @@ const readError = async (response: Response): Promise<ApiError> => {
   );
 };
 
+let redirectingToLogin = false;
+
+export const isRedirectingToLogin = () => redirectingToLogin;
+
 const redirectOnUnauthorized = (path: string) => {
   if (path === '/api/login' || path === '/api/session') {
     return;
   }
 
   if (window.location.pathname !== '/login') {
+    redirectingToLogin = true;
     window.location.replace('/login');
   }
 };

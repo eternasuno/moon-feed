@@ -97,7 +97,7 @@ test('shows run counts and filters failed and paused scripts', async () => {
   expect(scripts.getAllByRole('listitem')).toHaveLength(3);
 });
 
-test('copies a script output URL and provides a new script link', async () => {
+test('copies a script output URL', async () => {
   const script = makeScript();
   vi.mocked(list).mockResolvedValue([script]);
   const { user } = renderApp('/');
@@ -109,26 +109,17 @@ test('copies a script output URL and provides a new script link', async () => {
   );
   expect(await screen.findByText('Copied to the clipboard.')).toBeVisible();
   expect(await navigator.clipboard.readText()).toBe(script.output_url);
-  const newScript = screen.getByRole('link', { name: 'New script' });
-  expect(newScript).toHaveAttribute('href', '/scripts/new');
-  await user.click(newScript);
-  expect(
-    await screen.findByRole('heading', { name: 'New script' })
-  ).toBeVisible();
 });
 
-test('links to a new script with an encoded duplicate source ID', async () => {
-  const script = makeScript({ id: 'source/id + copy?' });
+test('offers New script and Duplicate as buttons', async () => {
+  const script = makeScript();
   vi.mocked(list).mockResolvedValue([script]);
   renderApp('/');
 
-  const duplicate = await screen.findByRole('link', {
-    name: `Duplicate ${script.name}`,
-  });
-  expect(duplicate).toHaveAttribute(
-    'href',
-    `/scripts/new?from=${encodeURIComponent(script.id)}`
-  );
+  expect(
+    await screen.findByRole('button', { name: `Duplicate ${script.name}` })
+  ).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'New script' })).toBeEnabled();
 });
 
 test.each([

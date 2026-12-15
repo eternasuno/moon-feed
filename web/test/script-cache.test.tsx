@@ -51,13 +51,6 @@ const openCache = async (initial = page, detail = script) => {
   return user;
 };
 
-test('omits Cache on a new script', async () => {
-  renderApp('/scripts/new');
-  await screen.findByRole('tab', { name: 'Settings' });
-  expect(screen.queryByRole('tab', { name: 'Cache' })).not.toBeInTheDocument();
-  expect(scripts.listCache).not.toHaveBeenCalled();
-});
-
 test('loads Cache on opening and shows usage against the script limit', async () => {
   await openCache();
   expect(scripts.listCache).toHaveBeenCalledExactlyOnceWith(

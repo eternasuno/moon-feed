@@ -2,7 +2,7 @@ import { createUniqueId, type ParentProps } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { TabList } from '../tab-list';
 
-export type WorkspaceTab = 'code' | 'settings' | 'history' | 'cache';
+export type WorkspaceTab = 'edit' | 'history' | 'cache';
 
 export const useWorkspaceTabs = () => {
   const id = createUniqueId();
@@ -17,13 +17,11 @@ type TabIds = ReturnType<typeof useWorkspaceTabs>;
 
 type TabProps = TabIds & {
   selected: WorkspaceTab;
-  saved: boolean;
   onSelect: (tab: WorkspaceTab) => void;
 };
 
 const tabLabels = {
-  code: 'script.code',
-  settings: 'nav.settings',
+  edit: 'script.edit',
   history: 'script.history',
   cache: 'script.cacheTab',
 } as const;
@@ -33,11 +31,7 @@ export const WorkspaceTabs = (props: TabProps) => {
 
   return (
     <TabList
-      tabs={
-        props.saved
-          ? ['code', 'settings', 'history', 'cache']
-          : ['code', 'settings']
-      }
+      tabs={['edit', 'history', 'cache']}
       label={t('scripts.title')}
       labelOf={(tab) => t(tabLabels[tab])}
       selected={props.selected}

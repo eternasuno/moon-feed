@@ -7,6 +7,7 @@ import {
   Show,
 } from 'solid-js';
 import { withAbort } from '../resources';
+import { backdropDismiss } from './backdrop-dismiss';
 import { AsyncBoundary, CopyButton } from './feedback';
 import { Icon } from './icons';
 
@@ -56,6 +57,7 @@ const DocsDialog = (
   }
 ) => {
   const titleId = createUniqueId();
+  const backdrop = backdropDismiss(() => props.onClose());
   let dialog: HTMLDialogElement | undefined;
   onSettled(() => {
     dialog?.showModal();
@@ -69,6 +71,7 @@ const DocsDialog = (
   return (
     <dialog
       ref={dialog}
+      {...backdrop}
       class="modal"
       aria-labelledby={titleId}
       onCancel={(event) => {

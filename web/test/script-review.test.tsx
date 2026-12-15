@@ -13,10 +13,6 @@ const detail = makeScriptDetail();
 
 const route = `/scripts/${detail.id}`;
 
-const draftKey = `moonfeed.draft.${detail.id}`;
-
-const remoteCode = `-- saved in another tab\n${detail.code}`;
-
 const localCode = `-- local draft\n${detail.code}`;
 
 beforeEach(() => {
@@ -37,39 +33,19 @@ test('ignores a submit from a form inside the editor', async () => {
   }
 });
 
-test('loads remotely saved code on pause when the editor is clean', async () => {
-  vi.mocked(scripts.update).mockResolvedValue({
-    ...detail,
-    status: 'paused',
-    code: remoteCode,
-  });
-  const { user } = renderApp(route);
-  const editor = await findEditor();
-  await user.click(screen.getByRole('button', { name: 'Pause script' }));
-  await screen.findByRole('button', { name: 'Resume script' });
-
-  expect(editor.state.doc.toString()).toBe(remoteCode);
-  expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
-});
-
-test('keeps a local draft on resume and clears it when it matches the newly saved code', async () => {
-  vi.mocked(scripts.get).mockResolvedValue({ ...detail, status: 'paused' });
-  vi.mocked(scripts.update).mockResolvedValue({ ...detail, code: remoteCode });
-  const { user } = renderApp(route);
+test('clears a persisted local draft when the code matches the saved script', async () => {
+  const draftKey = `moonfeed.draft.${detail.id}`;
+  renderApp(route);
   const editor = await findEditor();
   replaceCode(editor, localCode);
   flush();
-  await user.click(screen.getByRole('button', { name: 'Resume script' }));
-  await screen.findByRole('button', { name: 'Pause script' });
   fireEvent(window, new Event('pagehide'));
-  expect(editor.state.doc.toString()).toBe(localCode);
   expect(localStorage.getItem(draftKey)).toBe(localCode);
 
-  replaceCode(editor, remoteCode);
+  replaceCode(editor, detail.code);
   flush();
   fireEvent(window, new Event('pagehide'));
   expect(localStorage.getItem(draftKey)).toBeNull();
-  expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
 });
 
 test('keeps a stale trial feed error on the trial result', async () => {
@@ -79,29 +55,31 @@ test('keeps a stale trial feed error on the trial result', async () => {
   const { user } = renderApp(route);
   await findEditor();
   await user.click(screen.getByRole('button', { name: 'Trial run' }));
-  await user.click(screen.getByRole('tab', { name: 'Settings' }));
+  const picker = screen.getByRole('button', { name: 'Feeds: Example News' });
+  await user.click(picker);
   const feed = screen.getByRole('checkbox', { name: 'Example News' });
   expect(feed).toBeChecked();
   await user.click(feed);
-  const codeTab = screen.getByRole('tab', { name: 'Code' });
+  const codeTab = screen.getByRole('tab', { name: 'Edit' });
   await user.click(codeTab);
   run.reject(new ApiError('validation', message, 422, 'feed_ids'));
 
   expect(
     await screen.findByRole('heading', { name: 'Trial result' })
   ).toBeVisible();
-  const panel = screen.getByRole('tabpanel', { name: 'Code' });
+  const panel = screen.getByRole('tabpanel', { name: 'Edit' });
   expect(within(panel).getByRole('alert')).toHaveTextContent(message);
   expect(codeTab).toHaveFocus();
+  expect(picker).not.toHaveAttribute('aria-invalid');
   expect(feed).not.toHaveAttribute('aria-invalid');
 });
 
-test('shows the unsaved draft notice on Settings and History', async () => {
+test('shows the unsaved draft notice on Edit and Run history', async () => {
   const { user } = renderApp(route);
   replaceCode(await findEditor(), localCode);
   flush();
-  for (const name of ['Settings', 'Run history']) {
+  for (const name of ['Run history', 'Edit']) {
     await user.click(screen.getByRole('tab', { name }));
-    expect(screen.getByText('Unsaved draft')).toBeVisible();
+    expect(screen.getByText('Unsaved changes')).toBeVisible();
   }
 });

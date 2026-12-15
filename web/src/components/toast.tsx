@@ -1,5 +1,6 @@
 import {
   createContext,
+  createEffect,
   createSignal,
   For,
   onCleanup,
@@ -59,10 +60,20 @@ const ToastList = (props: {
   dismiss: (id: number) => void;
 }) => {
   const { t } = useI18n();
+  let container: HTMLElement | undefined;
+  createEffect(
+    () => props.toasts.at(-1)?.id,
+    (latest, previous) => {
+      if (previous !== undefined) container?.hidePopover?.();
+      if (latest !== undefined) container?.showPopover?.();
+    }
+  );
 
   return (
     <section
-      class="toast toast-end z-50 w-full max-w-sm"
+      ref={container}
+      popover="manual"
+      class="toast toast-end z-50 m-0 w-full max-w-sm overflow-visible border-0 bg-transparent p-0 text-inherit"
       aria-label={t('app.notifications')}
       aria-live="polite"
     >

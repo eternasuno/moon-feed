@@ -2,36 +2,26 @@ import { createEffect, createSignal, flush, onSettled } from 'solid-js';
 import type {
   Feed,
   ScriptDetail,
-  ScriptInput,
   Settings,
   TrialRequest,
 } from '../../api/types';
-import { fieldError, readOptionalNumber } from '../form-fields';
-import { highlightScriptError, scriptErrorLine } from './code-mirror';
-import { useScriptTrial } from './script-trial';
+import { useI18n } from '../../i18n';
+import { fieldError } from '../form-fields';
+import { highlightScriptError } from './code-mirror';
+import { useScriptTrial, withEditedNote } from './script-trial';
 import { settingsField } from './settings-fields';
-import { useScriptEditor } from './use-script-editor';
-import { useScriptSave, useScriptStatus } from './use-script-save';
+import type { Submission } from './submission-lines';
+import { type ScriptEditorSession, useScriptEditor } from './use-script-editor';
+import { useScriptSave } from './use-script-save';
+import { createWorkspaceActions } from './workspace-actions';
 import type { WorkspaceTab } from './workspace-tabs';
 
 export type WorkspaceProps = {
   id: string;
-  initial: ScriptDetail | null;
-  template: ScriptDetail | null;
+  initial: ScriptDetail;
   feeds: Array<Feed>;
   defaults: Settings;
 };
-
-const readScriptInput = (data: FormData, code: string): ScriptInput => ({
-  name: String(data.get('name') ?? '').trim(),
-  code,
-  feed_ids: data.getAll('feed_ids').map(String),
-  interval_min: readOptionalNumber(data, 'interval_min'),
-  timeout_sec: readOptionalNumber(data, 'timeout_sec'),
-  memory_mib: readOptionalNumber(data, 'memory_mib'),
-  cache_mib: readOptionalNumber(data, 'cache_mib'),
-  auth_required: data.has('auth_required'),
-});
 
 const focusField = (form: HTMLFormElement, name: string) => {
   form
@@ -41,8 +31,15 @@ const focusField = (form: HTMLFormElement, name: string) => {
     ?.focus();
 };
 
-const useEditorErrors = () => {
-  const [tab, setTab] = createSignal<WorkspaceTab>('code', {
+type WorkspaceRefs = {
+  form?: HTMLFormElement;
+  editorHost?: HTMLElement;
+  drawer?: HTMLDialogElement;
+  revealFeeds?: () => void;
+};
+
+export const useEditorErrors = (refs: WorkspaceRefs) => {
+  const [tab, setTab] = createSignal<WorkspaceTab>('edit', {
     name: 'workspace tab',
   });
   const [fieldError, setFieldError] = createSignal<unknown>(null, {
@@ -55,9 +52,19 @@ const useEditorErrors = () => {
     setFieldError(null);
     setSaveError(null);
   };
-  const reveal = (target: WorkspaceTab, focus: () => void) => {
-    setTab(target);
+  const reveal = (
+    target: 'settings' | 'header' | 'edit' | 'feeds',
+    focus: () => void
+  ) => {
+    if (target === 'settings') {
+      if (!refs.drawer?.open) refs.drawer?.showModal();
+    } else {
+      refs.drawer?.close();
+    }
+    if (target === 'edit' || target === 'feeds') setTab('edit');
+
     flush();
+    if (target === 'feeds') refs.revealFeeds?.();
     focus();
   };
 
@@ -74,71 +81,70 @@ const useEditorErrors = () => {
 };
 
 export const useWorkspace = (props: WorkspaceProps) => {
-  const refs: { form?: HTMLFormElement; editorHost?: HTMLElement } = {};
+  const refs: WorkspaceRefs = {};
   const form = () => refs.form;
   const [saved, setSaved] = createSignal(() => props.initial, {
     name: 'saved script',
   });
-  const errors = useEditorErrors();
+  const errors = useEditorErrors(refs);
+  const [dirty, setDirty] = createSignal(false);
+  const onEdit = () => {
+    setDirty(true);
+    errors.clear();
+  };
   const editor = useScriptEditor({
     parent: () => refs.editorHost,
     id: () => props.id,
-    initial: () => saved()?.code ?? '',
-    copied: () => props.template?.code,
-    onEdit: errors.clear,
+    initial: () => saved().code,
+    onEdit,
   });
   const reportError = createErrorReporter(errors, editor, form);
-  const mutation = useScriptSave(setSaved, (code, error) => {
-    errors.clear();
-    if (!reportError(code, error)) errors.setSaveError(error);
-  });
-  const { status, blocked } = useWorkspaceStatus(
-    editor.editor,
-    setSaved,
-    mutation.saving
+  const mutation = useScriptSave(
+    (script) => {
+      setSaved(script);
+      setDirty(false);
+    },
+    createSaveErrorReporter(errors, reportError, refs)
   );
+  const blocked = mutation.saving;
+  useEditorAvailability(editor.editor, blocked);
   const preview = useScriptTrial(createTrialErrorReporter(reportError, form));
-  const actions = createWorkspaceActions({
-    editor,
-    mutation,
-    preview,
-    saved,
-    blocked,
-    form,
-    errors,
-  });
+  const state = { editor, mutation, preview, saved, blocked, form, errors };
+  const actions = createWorkspaceActions(state);
   useSaveShortcut(() => form()?.requestSubmit());
 
   return {
-    saved,
-    errors,
-    editor,
-    mutation,
-    status,
-    blocked,
-    preview,
+    ...state,
+    get feeds() {
+      return props.feeds;
+    },
+    get defaultMaxItems() {
+      return props.defaults.default_max_items;
+    },
+    dirty,
+    onFieldEdit: onEdit,
     actions,
     refs,
+    openSettings: openDrawer(refs),
   };
 };
 
-const useWorkspaceStatus = (
+const openDrawer =
+  (refs: WorkspaceRefs) => (button: HTMLButtonElement, field?: 'status') => {
+    button.focus();
+    refs.drawer?.showModal();
+    if (field && refs.form) focusField(refs.form, field);
+  };
+
+const useEditorAvailability = (
   editor: ReturnType<typeof useScriptEditor>['editor'],
-  setSaved: (script: ScriptDetail) => void,
-  saving: () => boolean
+  blocked: () => boolean
 ) => {
-  const status = useScriptStatus((script) => {
-    editor()?.reconcileSavedCode(script.code);
-    setSaved(script);
-  });
-  const blocked = () => saving() || status.pending();
   createEffect(
     () => ({ editor: editor(), disabled: blocked() }),
     ({ editor, disabled }) => editor?.setDisabled(disabled),
     { name: 'script editor availability' }
   );
-
-  return { status, blocked };
 };
 
 const useSaveShortcut = (save: () => void) => {
@@ -146,7 +152,11 @@ const useSaveShortcut = (save: () => void) => {
     const shortcut = (event: KeyboardEvent) => {
       const saves =
         (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's';
-      if (!saves || document.querySelector('dialog[open]')) return;
+      if (
+        !saves ||
+        document.querySelector('dialog[open]:not([data-settings-drawer])')
+      )
+        return;
 
       event.preventDefault();
       save();
@@ -159,43 +169,85 @@ const useSaveShortcut = (save: () => void) => {
 
 type WorkspaceErrors = ReturnType<typeof useEditorErrors>;
 
-const isEditorError = (error: unknown, line: number, lines: number) => {
-  if (fieldError(error, 'code')) return true;
-
-  return line > 0 && line <= lines;
-};
-
 const createErrorReporter =
   (
     errors: WorkspaceErrors,
     editor: ReturnType<typeof useScriptEditor>,
     form: () => HTMLFormElement | undefined
   ) =>
-  (code: string, error: unknown) => {
-    const field = settingsField(error);
-    const element = form();
-    if (field && element) {
-      errors.setFieldError(error);
-      errors.reveal('settings', () => focusField(element, field));
-
-      return true;
-    }
-
+  (kind: Submission, error: unknown, staleFeeds = false) => {
     const session = editor.editor();
-    if (!session || session.text() !== code) return false;
-
-    const line = scriptErrorLine(error);
-    if (isEditorError(error, line, session.view.state.doc.lines)) {
-      errors.reveal('code', () => {
-        highlightScriptError(session.view, line);
-        session.view.focus();
-      });
-    } else if (!error) {
-      highlightScriptError(session.view, NaN);
+    if (session) highlightScriptError(session.view, null);
+    if (staleFeeds) return;
+    const destination = settingsField(error);
+    const element = form();
+    if (destination && element) {
+      errors.setFieldError(error);
+      errors.reveal(destination.target, () =>
+        focusField(element, destination.field)
+      );
+      return 'field';
     }
+    if (!session) return;
 
-    return false;
+    return revealEditorError(errors, session, kind, error);
   };
+
+const revealEditorError = (
+  errors: WorkspaceErrors,
+  session: ScriptEditorSession,
+  kind: Submission,
+  error: unknown
+) => {
+  const line = session.resolveLine(kind, error);
+  if (line === 'deleted') return 'deleted';
+  if (typeof line !== 'number') {
+    if (kind === 'save' && fieldError(error, 'code')) {
+      errors.reveal('edit', () => session.view.focus());
+      return 'editor';
+    }
+    return;
+  }
+  if (kind === 'trial') highlightScriptError(session.view, line);
+  else
+    errors.reveal('edit', () => {
+      highlightScriptError(session.view, line);
+      session.view.focus();
+    });
+  return 'marked';
+};
+
+const createSaveErrorReporter = (
+  errors: WorkspaceErrors,
+  reportError: ReturnType<typeof createErrorReporter>,
+  refs: WorkspaceRefs
+) => {
+  const { t } = useI18n();
+  return (_code: string, error: unknown) => {
+    errors.clear();
+    if (!error) return;
+    const target = reportError('save', error);
+    if (target === 'field') return;
+
+    errors.setSaveError(
+      target === 'deleted'
+        ? withEditedNote(error, t('script.lineEdited'))
+        : error
+    );
+    if (target === 'marked' || target === 'editor') return;
+    revealSaveAlert(errors, refs, error);
+  };
+};
+
+const revealSaveAlert = (
+  errors: WorkspaceErrors,
+  refs: WorkspaceRefs,
+  error: unknown
+) => {
+  errors.reveal(fieldError(error, 'code') ? 'edit' : 'header', () =>
+    refs.form?.querySelector<HTMLElement>('[data-save-error]')?.focus()
+  );
+};
 
 const createTrialErrorReporter =
   (
@@ -211,79 +263,14 @@ const createTrialErrorReporter =
       const selectionMatches =
         selected?.length === input.feed_ids.length &&
         Array.from(selected).every(({ value }) => trialFeedIds.has(value));
-      if (!selectionMatches) return false;
+      if (!selectionMatches) {
+        reportError('trial', error, true);
+        return;
+      }
     }
 
-    return reportError(input.code, error);
+    const target = reportError('trial', error);
+    return target === 'editor' ? undefined : target;
   };
-
-type ActionInputs = {
-  editor: ReturnType<typeof useScriptEditor>;
-  mutation: ReturnType<typeof useScriptSave>;
-  preview: ReturnType<typeof useScriptTrial>;
-  saved: () => ScriptDetail | null;
-  blocked: () => boolean;
-  form: () => HTMLFormElement | undefined;
-  errors: WorkspaceErrors;
-};
-
-const readTrialInput = (
-  data: FormData,
-  code: string,
-  id?: string
-): TrialRequest => {
-  const timeout = readOptionalNumber(data, 'timeout_sec');
-  const memory = readOptionalNumber(data, 'memory_mib');
-
-  return {
-    code,
-    feed_ids: data.getAll('feed_ids').map(String),
-    ...(id ? { script_id: id } : {}),
-    ...(timeout === null ? {} : { timeout_sec: timeout }),
-    ...(memory === null ? {} : { memory_mib: memory }),
-  };
-};
-
-const createWorkspaceActions = (state: ActionInputs) => ({
-  save: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
-    if (event.target !== event.currentTarget) return;
-
-    event.preventDefault();
-    const session = state.editor.editor();
-    const form = event.currentTarget;
-    if (!session || state.blocked()) return;
-
-    if (!form.checkValidity()) {
-      state.errors.reveal('settings', () => form.reportValidity());
-
-      return;
-    }
-
-    void state.mutation.save(
-      state.saved()?.id,
-      readScriptInput(new FormData(form), session.text()),
-      session
-    );
-  },
-  trial: () => {
-    const session = state.editor.editor();
-    const form = state.form();
-    if (!form || !session || state.blocked() || state.preview.pending()) return;
-
-    const invalid = form.querySelector<HTMLInputElement>(
-      '[name="timeout_sec"]:invalid, [name="memory_mib"]:invalid'
-    );
-    if (invalid) {
-      state.errors.reveal('settings', () => invalid.reportValidity());
-
-      return;
-    }
-
-    state.errors.setFieldError(null);
-    void state.preview.run(
-      readTrialInput(new FormData(form), session.text(), state.saved()?.id)
-    );
-  },
-});
 
 export type Workspace = ReturnType<typeof useWorkspace>;

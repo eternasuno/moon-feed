@@ -1,35 +1,46 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { ScriptSummary, Stats } from '../api/types';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
-import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
 import { useNow } from '../components/time';
 import { formatTokens } from '../format';
 import { useI18n } from '../i18n';
 import { usePageSignal } from '../resources';
 import { type RunActions, useRunActions } from './home-actions';
+import { type ScriptCreation, useScriptCreation } from './home-create';
 import { useHomeRefresh } from './home-refresh';
-import { ScriptRow } from './home-row';
+import { ActionIcon, ScriptRow } from './home-row';
 
-const NewScript = () => {
+const NewScript = (props: { creation: ScriptCreation }) => {
   const { t } = useI18n();
+  const pending = () => props.creation.pending() === 'new';
 
   return (
-    <a class="btn btn-primary" href="/scripts/new">
-      <Icon name="plus" />
+    <button
+      type="button"
+      class="btn btn-primary"
+      disabled={props.creation.pending() !== null}
+      aria-busy={pending() ? 'true' : undefined}
+      onClick={props.creation.createNew}
+    >
+      <ActionIcon name="plus" pending={pending()} />
       {t('scripts.new')}
-    </a>
+    </button>
   );
 };
 
 export const HomePage = () => {
   const { t } = useI18n();
+  const creation = useScriptCreation();
 
   return (
     <section class="@container grid min-w-0 gap-6">
-      <PageHeader title={t('nav.home')} actions={<NewScript />} />
+      <PageHeader
+        title={t('nav.home')}
+        actions={<NewScript creation={creation} />}
+      />
       <AsyncBoundary>
-        <Dashboard />
+        <Dashboard creation={creation} />
       </AsyncBoundary>
     </section>
   );
@@ -47,7 +58,7 @@ const matches: Record<
   paused: (script) => script.status === 'paused',
 };
 
-const Dashboard = () => {
+const Dashboard = (props: { creation: ScriptCreation }) => {
   const signal = usePageSignal();
   const clock = useNow();
   const { counts, scripts, loadedAt, refresh } = useHomeRefresh(signal);
@@ -72,6 +83,7 @@ const Dashboard = () => {
         scripts={visible()}
         all={scripts()}
         actions={actions}
+        creation={props.creation}
         now={Math.max(clock(), loadedAt())}
         filter={filter()}
         onFilter={setFilter}
@@ -198,6 +210,7 @@ const ScriptList = (props: {
   scripts: Array<ScriptSummary>;
   all: Array<ScriptSummary>;
   actions: RunActions;
+  creation: ScriptCreation;
   now: number;
   filter: Filter;
   onFilter: (filter: Filter) => void;
@@ -231,6 +244,7 @@ const ScriptList = (props: {
               <ScriptRow
                 script={script()}
                 actions={props.actions}
+                creation={props.creation}
                 now={props.now}
               />
             )}

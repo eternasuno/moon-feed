@@ -70,13 +70,3 @@ test('shows an empty run history', async () => {
 
   expect(await screen.findByText('No scheduled runs yet.')).toBeVisible();
 });
-
-test('a new script has no run history', async () => {
-  renderApp('/scripts/new');
-
-  expect(await screen.findByLabelText('Lua script')).toBeInTheDocument();
-  expect(
-    screen.queryByRole('tab', { name: 'Run history' })
-  ).not.toBeInTheDocument();
-  expect(scripts.listRuns).not.toHaveBeenCalled();
-});
