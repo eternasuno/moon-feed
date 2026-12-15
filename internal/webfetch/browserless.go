@@ -16,11 +16,19 @@ import (
 
 // unblockRequest asks Browserless /unblock for the page HTML only.
 type unblockRequest struct {
-	URL               string `json:"url"`
-	Content           bool   `json:"content"`
-	Cookies           bool   `json:"cookies"`
-	Screenshot        bool   `json:"screenshot"`
-	BrowserWSEndpoint bool   `json:"browserWSEndpoint"`
+	URL               string           `json:"url"`
+	Content           bool             `json:"content"`
+	Cookies           bool             `json:"cookies"`
+	Screenshot        bool             `json:"screenshot"`
+	BrowserWSEndpoint bool             `json:"browserWSEndpoint"`
+	WaitForSelector   *waitForSelector `json:"waitForSelector,omitempty"`
+	BestAttempt       bool             `json:"bestAttempt,omitempty"`
+}
+
+type waitForSelector struct {
+	Selector string `json:"selector"`
+	Visible  bool   `json:"visible,omitempty"`
+	Timeout  int64  `json:"timeout,omitempty"`
 }
 
 type unblockResponse struct {
@@ -67,7 +75,14 @@ func (c *Client) Unblock(ctx context.Context, req model.UnblockRequest) (string,
 
 // postUnblock sends the request and returns the capped body of a 2xx response.
 func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest) ([]byte, error) {
-	payload, _ := json.Marshal(unblockRequest{URL: req.URL, Content: true})
+	body := unblockRequest{URL: req.URL, Content: true, BestAttempt: req.BestAttempt}
+	if wait := req.WaitSelector; wait != nil {
+		body.WaitForSelector = &waitForSelector{
+			Selector: wait.Selector, Visible: wait.Visible, Timeout: wait.Timeout.Milliseconds(),
+		}
+	}
+
+	payload, _ := json.Marshal(body)
 
 	endpoint := strings.TrimRight(c.Settings.BrowserlessEndpoint, "/") + "/unblock"
 	if req.Proxy != "" {
@@ -88,6 +103,7 @@ func (c *Client) postUnblock(ctx context.Context, req model.UnblockRequest) ([]b
 	if err != nil {
 		return nil, fmt.Errorf("browserless request failed: %w", netguard.StripURL(err))
 	}
+
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {

@@ -65,12 +65,64 @@ func setUnblockOption(req *model.UnblockRequest, name string, value lua.Value) e
 		if ok && req.Proxy != "residential" && req.Proxy != "datacenter" {
 			return errors.New(`proxy must be "residential" or "datacenter"`)
 		}
+	case "wait_selector":
+		var err error
+		req.WaitSelector, err = waitSelectorOption(value)
+
+		return err
+	case "best_attempt":
+		req.BestAttempt, ok = value.TryBool()
 	default:
 		return fmt.Errorf("unknown option %q", name)
 	}
 
 	if !ok {
 		return fmt.Errorf("invalid option %q", name)
+	}
+
+	return nil
+}
+
+func waitSelectorOption(value lua.Value) (*model.WaitSelector, error) {
+	if _, ok := value.TryTable(); !ok {
+		return nil, errors.New(`invalid option "wait_selector"`)
+	}
+
+	var wait model.WaitSelector
+	if err := readOptions(value, func(name string, field lua.Value) error {
+		return setWaitSelectorOption(&wait, name, field)
+	}); err != nil {
+		return nil, err
+	}
+
+	if wait.Selector == "" {
+		return nil, errors.New("wait_selector.selector must be a nonempty string")
+	}
+
+	return &wait, nil
+}
+
+func setWaitSelectorOption(wait *model.WaitSelector, name string, value lua.Value) error {
+	var ok bool
+	switch name {
+	case "selector":
+		wait.Selector, ok = value.TryString()
+	case "visible":
+		wait.Visible, ok = value.TryBool()
+	case "timeout":
+		var err error
+		wait.Timeout, err = timeoutOption(value)
+		if errors.Is(err, errTimeoutRange) {
+			return fmt.Errorf("wait_selector.%w", err)
+		}
+
+		ok = err == nil
+	default:
+		return fmt.Errorf("unknown option %q", "wait_selector."+name)
+	}
+
+	if !ok {
+		return fmt.Errorf("invalid option %q", "wait_selector."+name)
 	}
 
 	return nil

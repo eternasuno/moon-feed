@@ -20,8 +20,14 @@ func TestUnblockMapsRequestAndResult(t *testing.T) {
 		return "<p>rendered</p>", nil
 	}}
 	code := `
-		local html = ctx.http.unblock("https://example.test/a", { timeout = 1.5, proxy = "residential" })
+		local html = ctx.http.unblock("https://example.test/a", {
+			timeout = 1.5, proxy = "residential",
+			wait_selector = { selector = "#content", visible = true, timeout = 2.5 },
+			best_attempt = true,
+		})
 		ctx.http.unblock("https://example.test/b")
+		ctx.http.unblock("https://example.test/c", { wait_selector = { selector = "main", visible = false } })
+		ctx.http.unblock("https://example.test/d", { best_attempt = true })
 		return { html = html }`
 	result := sandbox.Run(t.Context(), code, host, sandbox.DefaultLimits)
 	if result.Err != nil {
@@ -33,8 +39,14 @@ func TestUnblockMapsRequestAndResult(t *testing.T) {
 	}
 
 	wantRequests := []model.UnblockRequest{
-		{URL: "https://example.test/a", Proxy: "residential", Timeout: 1500 * time.Millisecond},
+		{
+			URL: "https://example.test/a", Proxy: "residential", Timeout: 1500 * time.Millisecond,
+			WaitSelector: &model.WaitSelector{Selector: "#content", Visible: true, Timeout: 2500 * time.Millisecond},
+			BestAttempt:  true,
+		},
 		{URL: "https://example.test/b"},
+		{URL: "https://example.test/c", WaitSelector: &model.WaitSelector{Selector: "main"}},
+		{URL: "https://example.test/d", BestAttempt: true},
 	}
 	if !reflect.DeepEqual(got, wantRequests) {
 		t.Errorf("requests = %+v, want %+v", got, wantRequests)
@@ -60,16 +72,26 @@ func TestUnblockRejectsInvalidArguments(t *testing.T) {
 		return "", nil
 	}}
 	cases := map[string]string{
-		`ctx.http.unblock()`:                         "bad argument",
-		`ctx.http.unblock(1)`:                        "url must be a string",
-		`ctx.http.unblock("u", "opts")`:              "options must be a table",
-		`ctx.http.unblock("u", { timeout = 0 })`:     "timeout must be between 1 and 3600 seconds",
-		`ctx.http.unblock("u", { timeout = "5" })`:   `invalid option "timeout"`,
-		`ctx.http.unblock("u", { proxy = true })`:    `invalid option "proxy"`,
-		`ctx.http.unblock("u", { proxy = "home" })`:  `proxy must be "residential" or "datacenter"`,
-		`ctx.http.unblock("u", { headers = {} })`:    `unknown option "headers"`,
-		`ctx.http.unblock("u", { [1] = "position"})`: `unknown option ""`,
+		`ctx.http.unblock()`:                                                           "bad argument",
+		`ctx.http.unblock(1)`:                                                          "url must be a string",
+		`ctx.http.unblock("u", "opts")`:                                                "options must be a table",
+		`ctx.http.unblock("u", { timeout = 0 })`:                                       "timeout must be between 1 and 3600 seconds",
+		`ctx.http.unblock("u", { timeout = "5" })`:                                     `invalid option "timeout"`,
+		`ctx.http.unblock("u", { proxy = true })`:                                      `invalid option "proxy"`,
+		`ctx.http.unblock("u", { proxy = "home" })`:                                    `proxy must be "residential" or "datacenter"`,
+		`ctx.http.unblock("u", { wait_selector = "x" })`:                               `invalid option "wait_selector"`,
+		`ctx.http.unblock("u", { wait_selector = {} })`:                                `wait_selector.selector must be a nonempty string`,
+		`ctx.http.unblock("u", { wait_selector = { selector = "" } })`:                 `wait_selector.selector must be a nonempty string`,
+		`ctx.http.unblock("u", { wait_selector = { selector = 1 } })`:                  `invalid option "wait_selector.selector"`,
+		`ctx.http.unblock("u", { wait_selector = { selector = "a", visible = 1 } })`:   `invalid option "wait_selector.visible"`,
+		`ctx.http.unblock("u", { wait_selector = { selector = "a", timeout = "5" } })`: `invalid option "wait_selector.timeout"`,
+		`ctx.http.unblock("u", { wait_selector = { selector = "a", timeout = 0 } })`:   `wait_selector.timeout must be between 1 and 3600 seconds`,
+		`ctx.http.unblock("u", { wait_selector = { selector = "a", extra = 1 } })`:     `unknown option "wait_selector.extra"`,
+		`ctx.http.unblock("u", { best_attempt = "yes" })`:                              `invalid option "best_attempt"`,
+		`ctx.http.unblock("u", { headers = {} })`:                                      `unknown option "headers"`,
+		`ctx.http.unblock("u", { [1] = "position"})`:                                   `unknown option ""`,
 	}
+
 	for call, want := range cases {
 		t.Run(call, func(t *testing.T) {
 			assertError(t, sandbox.Run(t.Context(), call+" return {}", host, sandbox.DefaultLimits).Err, want)
