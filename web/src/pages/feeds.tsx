@@ -1,40 +1,38 @@
 import { For, Show } from 'solid-js';
-import { list, remove } from '../api/feeds';
+import { list } from '../api/feeds';
 import type { Feed } from '../api/types';
-import {
-  CreateButton,
-  useCatalog,
-  useConfirmedDelete,
-} from '../components/catalog';
-import { ConfirmDialog } from '../components/confirm-dialog';
+import { CreateButton, useCatalog } from '../components/catalog';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
 import { PageHeader } from '../components/page-header';
-import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { useSettings } from '../resources';
+import { DeleteFeed, UsedBy } from './feed-delete';
 import { FeedEditor } from './feed-editor';
+import { FeedImport } from './feed-import';
 
 type FeedAction =
+  | { kind: 'import' }
   | { kind: 'add' }
   | { kind: 'edit'; feed: Feed }
   | { kind: 'delete'; feed: Feed };
 
 export const FeedsPage = () => {
-  const { t } = useI18n();
   const catalog = useCatalog<FeedAction, Feed>(list);
   const settings = useSettings();
+  let importButton: HTMLButtonElement | undefined;
+  const closeImport = (imported: boolean) => {
+    if (imported) return catalog.reload(importButton);
+    catalog.close();
+  };
 
   return (
     <section class="@container grid min-w-0 gap-6">
-      <PageHeader
-        title={t('nav.feeds')}
-        actions={
-          <CreateButton
-            label={t('feeds.add')}
-            ref={catalog.setCreateButton}
-            onOpen={(opener) => catalog.open({ kind: 'add' }, opener)}
-          />
-        }
+      <FeedHeader
+        onAction={catalog.open}
+        setCreateButton={catalog.setCreateButton}
+        setImportButton={(element) => {
+          importButton = element;
+        }}
       />
       <AsyncBoundary>
         <FeedList
@@ -43,17 +41,66 @@ export const FeedsPage = () => {
           onAction={catalog.open}
         />
         <Show when={catalog.active()} keyed>
-          {(action) => (
-            <FeedDialog
-              action={action}
-              defaultMaxItems={settings().default_max_items}
-              onClose={catalog.close}
-              onChanged={catalog.reload}
-            />
-          )}
+          {(action) =>
+            action.kind === 'import' ? (
+              <FeedImport feeds={catalog.items()} onClose={closeImport} />
+            ) : (
+              <FeedDialog
+                action={action}
+                defaultMaxItems={settings().default_max_items}
+                onClose={catalog.close}
+                onChanged={catalog.reload}
+              />
+            )
+          }
         </Show>
       </AsyncBoundary>
     </section>
+  );
+};
+
+const FeedHeader = (props: {
+  onAction: (action: FeedAction, trigger: HTMLButtonElement) => void;
+  setCreateButton: (element: HTMLButtonElement) => void;
+  setImportButton: (element: HTMLButtonElement) => void;
+}) => {
+  const { t } = useI18n();
+
+  return (
+    <PageHeader
+      title={t('nav.feeds')}
+      actions={
+        <div class="flex flex-wrap gap-2">
+          <ImportButton ref={props.setImportButton} onAction={props.onAction} />
+          <CreateButton
+            label={t('feeds.add')}
+            ref={props.setCreateButton}
+            onOpen={(opener) => props.onAction({ kind: 'add' }, opener)}
+          />
+        </div>
+      }
+    />
+  );
+};
+
+const ImportButton = (props: {
+  ref?: (element: HTMLButtonElement) => void;
+  onAction: (action: FeedAction, trigger: HTMLButtonElement) => void;
+}) => {
+  const { t } = useI18n();
+
+  return (
+    <button
+      ref={props.ref}
+      type="button"
+      class="btn btn-outline"
+      aria-haspopup="dialog"
+      onClick={(event) =>
+        props.onAction({ kind: 'import' }, event.currentTarget)
+      }
+    >
+      {t('feeds.import')}
+    </button>
   );
 };
 
@@ -70,6 +117,7 @@ const FeedList = (props: {
       fallback={
         <div class="grid justify-items-center rounded-box border border-base-300 bg-base-100 pb-6">
           <EmptyState title={t('feeds.empty')} hint={t('feeds.emptyHint')} />
+          <ImportButton onAction={props.onAction} />
         </div>
       }
     >
@@ -164,63 +212,6 @@ const FeedActions = (
   );
 };
 
-const UsedBy = (props: {
-  scripts: Feed['used_by'];
-  plainText?: boolean;
-  compact?: boolean;
-}) => {
-  const { t } = useI18n();
-
-  return (
-    <Show
-      when={props.scripts.length}
-      fallback={
-        <p
-          class={
-            props.compact
-              ? 'text-sm text-base-content/70'
-              : 'text-sm text-base-content/60'
-          }
-        >
-          {t('feeds.unused')}
-        </p>
-      }
-    >
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-        <span
-          class={
-            props.compact ? 'text-base-content/70' : 'text-base-content/60'
-          }
-        >
-          {props.compact ? t('feeds.usedByShort') : t('feeds.usedBy')}
-        </span>
-        <ul
-          class="flex min-w-0 flex-wrap gap-x-3 gap-y-1"
-          aria-label={t('feeds.usedBy')}
-        >
-          <For each={props.scripts}>
-            {(script) => (
-              <li class="min-w-0">
-                <Show
-                  when={!props.plainText}
-                  fallback={<span class="wrap-anywhere">{script.name}</span>}
-                >
-                  <a
-                    class="link link-hover link-primary wrap-anywhere"
-                    href={`/scripts/${encodeURIComponent(script.id)}`}
-                  >
-                    {script.name}
-                  </a>
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-      </div>
-    </Show>
-  );
-};
-
 const FeedDialog = (props: {
   action: FeedAction;
   defaultMaxItems: number;
@@ -247,34 +238,3 @@ const FeedDialog = (props: {
     )}
   </Show>
 );
-
-const DeleteFeed = (props: {
-  feed: Feed;
-  onClose: () => void;
-  onRemoved: () => void;
-}) => {
-  const { t } = useI18n();
-  const { show } = useToast();
-  const deletion = useConfirmedDelete(
-    (signal) => remove(props.feed.id, signal),
-    () => {
-      show(() => t('feeds.deleted'));
-      props.onRemoved();
-    }
-  );
-
-  return (
-    <ConfirmDialog
-      open
-      title={t('feeds.deleteTitle', { name: props.feed.name })}
-      message={t('feeds.deleteNote')}
-      confirmLabel={t('feeds.delete')}
-      pending={deletion.pending()}
-      error={deletion.error()}
-      onConfirm={() => void deletion.confirm()}
-      onClose={props.onClose}
-    >
-      <UsedBy scripts={props.feed.used_by} plainText={deletion.pending()} />
-    </ConfirmDialog>
-  );
-};

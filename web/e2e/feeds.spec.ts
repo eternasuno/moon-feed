@@ -86,3 +86,44 @@ test('Delete a feed selected by scripts', async ({ page, request }) => {
   await confirmDelete(dialog);
   await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
 });
+
+test('Import OPML', async ({ page, request }) => {
+  await createFeed(request, `已有订阅源 ${randomUUID()}`, 'atom.xml');
+  const existing = `${fixtureURL}/atom.xml`;
+  const name = `导入订阅源 ${randomUUID()}`;
+  // A fragment keeps the URL unique without changing the fixture request.
+  const reachable = `${fixtureURL}/rss.xml#${randomUUID()}`;
+  const unavailable = `${fixtureURL}/unavailable.xml`;
+  const opml = `<opml version="2.0"><body>
+    <outline title="${name}" xmlUrl="${reachable}" />
+    <outline xmlUrl="${unavailable}" />
+    <outline xmlUrl="${existing}" />
+  </body></opml>`;
+
+  await page.goto('/feeds');
+  await page.getByRole('button', { name: '导入 OPML' }).click();
+  const dialog = page.getByRole('dialog', { name: '导入 OPML' });
+  await dialog.getByLabel('OPML 文件').setInputFiles({
+    name: 'feeds.opml',
+    mimeType: 'text/xml',
+    buffer: Buffer.from(opml),
+  });
+  const rows = dialog.getByRole('listitem');
+  const skipped = rows.filter({ hasText: existing });
+  await expect(skipped.getByText('已存在', { exact: true })).toBeVisible();
+  await expect(skipped.getByRole('checkbox')).toBeDisabled();
+
+  await dialog.getByRole('button', { name: '导入 2 个订阅源' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('已导入 1 个，失败 1 个');
+  await expect(rows.filter({ hasText: unavailable })).toContainText(
+    '请检查输入。 upstream returned HTTP 503'
+  );
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.reload();
+  const list = page.getByRole('list', { name: '全部订阅源', exact: true });
+  await expect(list.getByRole('heading', { name, exact: true })).toBeVisible();
+  await expect(list.getByText(unavailable, { exact: true })).toHaveCount(0);
+});
