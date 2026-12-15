@@ -9,33 +9,33 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.64.1",
-    "@solidjs/diagnostics": "^2.0.4",
+    "@solidjs/diagnostics": "^2.0.5",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
-    "@testing-library/user-event": "^14.6.14",
-    "@types/node": "^26.6.11",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^26.6.12",
     "daisyui": "^5.8.3",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
+    "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "@solidjs/router": "^2.0.1",
-    "@solidjs/web": "^2.0.4",
+    "@solidjs/web": "^2.0.5",
     "codemirror": "^6.0.2",
-    "marked": "^18.4.0",
-    "solid-js": "^2.0.4"
+    "marked": "^18.4.1",
+    "solid-js": "^2.0.5"
   }
 }
