@@ -33,11 +33,22 @@ type FetchResponse struct {
 	URL     string
 }
 
-// UnblockRequest is a validated ctx.http.unblock call. A zero Timeout uses the default fetch timeout;
-// an empty Proxy uses no Browserless proxy.
+// UnblockRequest is a validated ctx.http.unblock call. A zero Timeout uses the default fetch timeout.
+// An empty Proxy disables proxying. A nil WaitSelector skips waiting for a CSS selector.
+// BestAttempt asks Browserless to return the page as-is if the wait fails or times out.
 type UnblockRequest struct {
-	URL, Proxy string
-	Timeout    time.Duration
+	URL, Proxy   string
+	Timeout      time.Duration
+	WaitSelector *WaitSelector
+	BestAttempt  bool
+}
+
+// WaitSelector asks Browserless to wait for a CSS match, optionally requiring visibility.
+// A zero Timeout leaves the wait duration to Browserless.
+type WaitSelector struct {
+	Selector string
+	Visible  bool
+	Timeout  time.Duration
 }
 
 // LLMRequest is a validated ctx.llm.generate call; it always uses the configured model.

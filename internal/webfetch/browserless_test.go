@@ -20,15 +20,39 @@ func browserlessSettings(v *settings.Settings) {
 }
 
 func TestUnblock(t *testing.T) {
+	const endpoint = "https://chrome.example/unblock"
 	cases := []struct {
-		proxy, wantURL string
+		name, wantURL string
+		req           model.UnblockRequest
+		wantOptions   map[string]any
 	}{
-		{"", "https://chrome.example/unblock"},
-		{"residential", "https://chrome.example/unblock?proxy=residential"},
-		{"datacenter", "https://chrome.example/unblock?proxy=datacenter"},
+		{name: "defaults", wantURL: endpoint},
+		{
+			name: "selector only", wantURL: endpoint,
+			req:         model.UnblockRequest{WaitSelector: &model.WaitSelector{Selector: "#content"}},
+			wantOptions: map[string]any{"waitForSelector": map[string]any{"selector": "#content"}},
+		},
+		{
+			name: "visible with timeout", wantURL: endpoint,
+			req: model.UnblockRequest{
+				WaitSelector: &model.WaitSelector{Selector: "#content", Visible: true, Timeout: 2500 * time.Millisecond},
+				BestAttempt:  true,
+			},
+			wantOptions: map[string]any{
+				"waitForSelector": map[string]any{"selector": "#content", "visible": true, "timeout": 2500.0},
+				"bestAttempt":     true,
+			},
+		},
+		{
+			name: "best attempt alone", wantURL: endpoint,
+			req: model.UnblockRequest{BestAttempt: true}, wantOptions: map[string]any{"bestAttempt": true},
+		},
+		{name: "residential", wantURL: endpoint + "?proxy=residential", req: model.UnblockRequest{Proxy: "residential"}},
+		{name: "datacenter", wantURL: endpoint + "?proxy=datacenter", req: model.UnblockRequest{Proxy: "datacenter"}},
 	}
+
 	for _, tc := range cases {
-		t.Run(tc.wantURL, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			var seen *http.Request
 			var payload map[string]any
 			browserless := roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -39,7 +63,8 @@ func TestUnblock(t *testing.T) {
 				return response(http.StatusOK, header, `{"content":"<p>月</p>","cookies":[],"screenshot":null,"browserWSEndpoint":null}`), nil
 			})
 			c := newClient(nil, browserless, browserlessSettings)
-			got, err := c.Unblock(t.Context(), model.UnblockRequest{URL: "https://203.0.114.1/page", Proxy: tc.proxy})
+			tc.req.URL = "https://203.0.114.1/page"
+			got, err := c.Unblock(t.Context(), tc.req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -57,6 +82,10 @@ func TestUnblock(t *testing.T) {
 				"url": "https://203.0.114.1/page", "content": true, "cookies": false,
 				"screenshot": false, "browserWSEndpoint": false,
 			}
+			for key, value := range tc.wantOptions {
+				wantPayload[key] = value
+			}
+
 			if !reflect.DeepEqual(payload, wantPayload) {
 				t.Errorf("payload = %v, want %v", payload, wantPayload)
 			}
