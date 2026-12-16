@@ -413,7 +413,7 @@ Masks show only the last 4 characters (`••••abcd`; secrets of 8 characte
 
 - Vite + `@solidjs/vite-plugin` + TypeScript + `solid-js`/`@solidjs/web` 2 + `@solidjs/router` 2; Tailwind CSS 4 + daisyUI 5 with minimal custom CSS.
 - zh/en message catalogs as typed objects with identical keys; browser language by default, switchable and remembered in localStorage. Server errors stay English; the UI translates by `error.code`.
-- Vite on 5173 proxies `/api`, `/rss` and `/external` to `127.0.0.1:8080`. Builds to `web/dist`, embedded by `web/embed.go`.
+- Vite on 5173 proxies `/api`, `/rss` and `/external` to `127.0.0.1:8080`. Builds to `web/dist`, embedded by `web/embed.go`. The `dev` build tag (used by `devenv up`) swaps in `web/embed_dev.go`, which embeds nothing, so the backend serves no SPA (404) and `web/dist` need not exist.
 
 ### 14.2 Pages
 
