@@ -351,10 +351,7 @@ const SidebarActions = (props: Account & { compact?: boolean }) => {
         { 'justify-items-center': props.compact },
       ]}
     >
-      <Preferences
-        placement={props.compact ? 'beside' : 'above'}
-        compact={props.compact}
-      />
+      <Preferences compact={props.compact} />
       <div
         class={['min-w-0', { 'tooltip tooltip-right': props.compact }]}
         data-tip={props.compact ? t('nav.logout') : undefined}

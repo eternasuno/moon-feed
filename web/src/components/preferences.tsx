@@ -3,29 +3,27 @@ import { type Locale, useI18n } from '../i18n';
 import { themes, useTheme } from '../theme';
 import { Icon, type IconName } from './icons';
 
-type Placement = 'above' | 'below' | 'beside';
+type PreferenceOption<Value> = {
+  value: Value;
+  label: string;
+  lang?: Locale;
+  short?: string;
+  icon?: IconName;
+};
 
-type PreferenceOption<Value> = { value: Value; label: string; lang?: Locale };
-
-type PreferenceMenuProps<Value> = {
+type PreferenceProps<Value> = {
   label: string;
   icon: IconName;
   value: Value;
   options: ReadonlyArray<PreferenceOption<Value>>;
   select: (value: Value) => void;
-  placement: Placement;
-  compact?: boolean;
 };
 
-const directions = {
-  above: 'dropdown-top dropdown-start',
-  below: 'dropdown-bottom dropdown-end',
-  beside: 'dropdown-right dropdown-end',
-} satisfies Record<Placement, string>;
+const themeIcons = { system: 'monitor', light: 'sun', dark: 'moon' } as const;
 
 const languages: ReadonlyArray<PreferenceOption<Locale>> = [
-  { value: 'zh', label: '简体中文', lang: 'zh' },
-  { value: 'en', label: 'English', lang: 'en' },
+  { value: 'zh', label: '简体中文', short: '中文', lang: 'zh' },
+  { value: 'en', label: 'English', short: 'EN', lang: 'en' },
 ];
 
 const focusOption = (event: KeyboardEvent, menu: HTMLElement) => {
@@ -49,7 +47,7 @@ const focusOption = (event: KeyboardEvent, menu: HTMLElement) => {
   options[destination[1]]?.focus();
 };
 
-const PreferenceMenu = <Value,>(props: PreferenceMenuProps<Value>) => {
+const PreferenceMenu = <Value,>(props: PreferenceProps<Value>) => {
   const id = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
   let menu: HTMLDivElement | undefined;
@@ -59,10 +57,7 @@ const PreferenceMenu = <Value,>(props: PreferenceMenuProps<Value>) => {
   };
 
   return (
-    <div
-      class={['min-w-0', { 'tooltip tooltip-right': props.compact }]}
-      data-tip={props.compact ? props.label : undefined}
-    >
+    <div class="min-w-0 tooltip tooltip-right" data-tip={props.label}>
       <PreferenceTrigger
         {...props}
         id={id}
@@ -84,7 +79,7 @@ const PreferenceMenu = <Value,>(props: PreferenceMenuProps<Value>) => {
 };
 
 const PreferenceTrigger = <Value,>(
-  props: PreferenceMenuProps<Value> & {
+  props: PreferenceProps<Value> & {
     id: string;
     buttonRef: (element: HTMLButtonElement) => void;
     open: (event: KeyboardEvent & { currentTarget: HTMLButtonElement }) => void;
@@ -97,10 +92,7 @@ const PreferenceTrigger = <Value,>(
     <button
       ref={props.buttonRef}
       type="button"
-      class={[
-        'btn btn-ghost',
-        props.compact ? 'btn-square' : 'w-full justify-start',
-      ]}
+      class="btn btn-ghost btn-square"
       id={`${props.id}-trigger`}
       aria-label={props.label}
       aria-describedby={`${props.id}-value`}
@@ -114,25 +106,16 @@ const PreferenceTrigger = <Value,>(
       }}
     >
       <Icon name={props.icon} class="size-5 shrink-0" />
-      <span class={props.compact ? 'sr-only' : 'truncate'}>{props.label}</span>
-      <span
-        id={`${props.id}-value`}
-        lang={selected()?.lang}
-        class={
-          props.compact ? 'sr-only' : 'ml-auto truncate text-base-content/70'
-        }
-      >
+      <span class="sr-only">{props.label}</span>
+      <span id={`${props.id}-value`} lang={selected()?.lang} class="sr-only">
         {selected()?.label}
       </span>
-      <Show when={!props.compact}>
-        <Icon name="chevron" class="size-3 shrink-0" />
-      </Show>
     </button>
   );
 };
 
 const PreferenceOptions = <Value,>(
-  props: PreferenceMenuProps<Value> & {
+  props: PreferenceProps<Value> & {
     id: string;
     menuRef: (element: HTMLDivElement) => void;
     close: () => void;
@@ -141,10 +124,7 @@ const PreferenceOptions = <Value,>(
   <div
     ref={props.menuRef}
     id={props.id}
-    class={[
-      'dropdown menu w-40 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg',
-      directions[props.placement],
-    ]}
+    class="dropdown dropdown-right dropdown-end menu w-40 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
     aria-labelledby={`${props.id}-trigger`}
     role="menu"
     popover="auto"
@@ -212,34 +192,101 @@ const PreferenceItem = <Value,>(props: {
   </li>
 );
 
-export const Preferences = (props: {
-  placement: Placement;
-  compact?: boolean;
-}) => {
+const PreferenceRadio = <Value,>(props: {
+  name: string;
+  option: PreferenceOption<Value>;
+  selected: boolean;
+  select: (value: Value) => void;
+}) => (
+  <label
+    class={[
+      'join-item btn btn-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary',
+      props.option.icon ? 'w-7 px-0 tooltip tooltip-bottom' : 'px-2',
+      props.selected
+        ? 'btn-soft btn-primary'
+        : 'btn-ghost text-base-content/70',
+    ]}
+    data-tip={props.option.icon ? props.option.label : undefined}
+  >
+    <input
+      type="radio"
+      class="sr-only"
+      name={props.name}
+      checked={props.selected}
+      aria-label={props.option.label}
+      lang={props.option.lang}
+      onChange={() => props.select(props.option.value)}
+    />
+    <Show
+      when={props.option.icon}
+      fallback={<span lang={props.option.lang}>{props.option.short}</span>}
+    >
+      {(icon) => <Icon name={icon()} class="size-4" />}
+    </Show>
+  </label>
+);
+
+const PreferenceChoice = <Value,>(props: PreferenceProps<Value>) => {
+  const id = createUniqueId();
+
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby={`${id}-label`}
+      class="flex min-h-10 min-w-0 items-center gap-1.5 px-4"
+    >
+      <Icon name={props.icon} class="size-5 shrink-0" />
+      <span id={`${id}-label`} class="truncate text-sm font-semibold">
+        {props.label}
+      </span>
+      <div class="join ml-auto shrink-0">
+        <For each={props.options}>
+          {(option) => (
+            <PreferenceRadio
+              name={id}
+              option={option}
+              selected={props.value === option.value}
+              select={props.select}
+            />
+          )}
+        </For>
+      </div>
+    </div>
+  );
+};
+
+const Preference = <Value,>(
+  props: PreferenceProps<Value> & { compact?: boolean }
+) => (
+  <Show when={props.compact} fallback={<PreferenceChoice {...props} />}>
+    <PreferenceMenu {...props} />
+  </Show>
+);
+
+export const Preferences = (props: { compact?: boolean }) => {
   const { locale, setLocale, t } = useI18n();
   const { theme, setTheme } = useTheme();
 
   return (
     <>
-      <PreferenceMenu
+      <Preference
         label={t('prefs.language')}
         icon="globe"
         value={locale()}
         options={languages}
         select={setLocale}
-        placement={props.placement}
         compact={props.compact}
       />
-      <PreferenceMenu
+      <Preference
         label={t('prefs.theme')}
         icon="sun"
         value={theme()}
         options={themes.map((value) => ({
           value,
           label: t(`prefs.theme.${value}`),
+          icon: themeIcons[value],
         }))}
         select={setTheme}
-        placement={props.placement}
         compact={props.compact}
       />
     </>

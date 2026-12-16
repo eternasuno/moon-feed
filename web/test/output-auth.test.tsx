@@ -26,14 +26,14 @@ const saveSettings = () =>
 
 const openAuthSettings = async () => {
   const { user } = renderApp('/settings');
-  await user.click(
-    await screen.findByRole('tab', { name: 'Output authentication' })
+  const auth = within(
+    await screen.findByRole('region', { name: 'Output authentication' })
   );
 
   return {
     user,
-    username: screen.getByRole('textbox', { name: 'Username' }),
-    password: screen.getByLabelText('Password'),
+    username: auth.getByRole('textbox', { name: 'Username' }),
+    password: auth.getByLabelText('Password'),
   };
 };
 
@@ -197,7 +197,7 @@ test.each([
   ['rss_auth_username', 'Username', 'must not contain a colon'],
   ['rss_auth_password', 'Password', 'must be at least 16 characters'],
 ])(
-  'reveals the output authentication tab for a server error on %s',
+  'focuses the output authentication field for a server error on %s',
   async (field, label, message) => {
     vi.mocked(updateSettings).mockRejectedValue(
       new ApiError('validation', message, 422, field)
@@ -208,10 +208,10 @@ test.each([
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(
-      screen.getByRole('tabpanel', { name: 'Output authentication' })
-    ).toBeVisible();
-    expect(screen.getByLabelText(label)).toHaveFocus();
-    expect(screen.getByLabelText(label)).toBeInvalid();
+    const auth = screen.getByRole('region', { name: 'Output authentication' });
+    expect(auth).toBeVisible();
+    const input = within(auth).getByLabelText(label);
+    expect(input).toHaveFocus();
+    expect(input).toBeInvalid();
   }
 );

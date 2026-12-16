@@ -25,13 +25,12 @@ test('Configure the LLM and trial-run a script that calls it', async ({
   request,
 }) => {
   await page.goto('/settings');
-  await page.getByRole('tab', { name: 'LLM', exact: true }).click();
-  await page
+  const panel = page.getByRole('region', { name: 'LLM', exact: true });
+  await panel
     .getByRole('textbox', { name: '接口地址' })
     .fill(`${fixtureURL}/llm`);
-  const panel = page.getByRole('tabpanel', { name: 'LLM' });
   await panel.getByLabel('API 密钥', { exact: true }).fill('e2e-key');
-  await page.getByRole('textbox', { name: '默认模型' }).fill('fixture-model');
+  await panel.getByRole('textbox', { name: '默认模型' }).fill('fixture-model');
   await page.getByRole('button', { name: '保存设置' }).click();
   await expect(page.getByText('设置已保存。')).toBeVisible();
 
@@ -69,8 +68,7 @@ test('Configure Decision and trial-run noul and choice questions', async ({
   page,
 }) => {
   await page.goto('/settings');
-  await page.getByRole('tab', { name: '决策模型' }).click();
-  const panel = page.getByRole('tabpanel', { name: '决策模型' });
+  const panel = page.getByRole('region', { name: '决策模型' });
   await panel
     .getByRole('textbox', { name: '接口地址' })
     .fill(`${fixtureURL}/decide`);

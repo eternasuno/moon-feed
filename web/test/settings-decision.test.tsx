@@ -6,8 +6,7 @@ import { renderApp } from './render';
 
 const openDecision = async () => {
   const { user } = renderApp('/settings');
-  await user.click(await screen.findByRole('tab', { name: 'Decision' }));
-  const panel = within(screen.getByRole('tabpanel', { name: 'Decision' }));
+  const panel = within(await screen.findByRole('region', { name: 'Decision' }));
 
   return {
     user,
@@ -116,7 +115,7 @@ test('requires a model and an API key when the endpoint URL is set', async () =>
 test('blocks deleting the saved Decision key while the endpoint URL is set', async () => {
   vi.mocked(getSettings).mockResolvedValue(saved);
   const { user, key } = await openDecision();
-  const panel = within(screen.getByRole('tabpanel', { name: 'Decision' }));
+  const panel = within(screen.getByRole('region', { name: 'Decision' }));
   await user.click(panel.getByRole('button', { name: 'Delete API key' }));
 
   expect(key).toHaveProperty('validationMessage', required);

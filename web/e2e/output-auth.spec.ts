@@ -25,11 +25,11 @@ const scriptCode = `return {
 
 const saveCredentials = async (page: Page, password: string) => {
   await page.getByRole('link', { name: '设置', exact: true }).click();
-  await page.getByRole('tab', { name: '输出访问验证', exact: true }).click();
-  await page
+  const auth = page.getByRole('region', { name: '输出访问验证' });
+  await auth
     .getByRole('textbox', { name: '用户名', exact: true })
     .fill(username);
-  await page.getByLabel('密码', { exact: true }).fill(password);
+  await auth.getByLabel('密码', { exact: true }).fill(password);
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
   await expect(page.getByText('设置已保存。', { exact: true })).toBeVisible();
 };

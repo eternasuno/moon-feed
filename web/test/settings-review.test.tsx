@@ -75,7 +75,7 @@ test('rejects overflow and saves the largest representable K limit', async () =>
   vi.mocked(getSettings).mockResolvedValue(settings);
   vi.mocked(updateSettings).mockResolvedValue({ ...settings });
   const { user } = renderApp('/settings');
-  await user.click(await screen.findByRole('tab', { name: 'LLM' }));
+  await screen.findByRole('region', { name: 'LLM' });
   const limit = dailyLimitInput();
   const save = screen.getByRole('button', { name: /^Save settings/ });
   expect(limit.value).toBe('9223372036854775.8');
@@ -121,13 +121,13 @@ test.each([
   expect(input.validationMessage).toBe(expected === undefined ? 'Invalid' : '');
 });
 
-const llmPanel = () => within(screen.getByRole('tabpanel', { name: 'LLM' }));
+const llmRegion = () => within(screen.getByRole('region', { name: 'LLM' }));
 
 const openLLM = async (settings = makeSettings()) => {
   vi.mocked(getSettings).mockResolvedValue(settings);
   vi.mocked(updateSettings).mockResolvedValue(settings);
   const { user } = renderApp('/settings');
-  await user.click(await screen.findByRole('tab', { name: 'LLM' }));
+  await screen.findByRole('region', { name: 'LLM' });
   return user;
 };
 
@@ -138,15 +138,44 @@ const configured = {
   llm_api_key: '••••wxyz',
 };
 
+test('Enter saves the edited model and retains the saved LLM key', async () => {
+  const user = await openLLM(configured);
+  const model = llmRegion().getByRole('textbox', { name: 'Default model' });
+  await user.clear(model);
+  await user.type(model, 'm2{Enter}');
+
+  expect(await screen.findByText('Settings saved.')).toBeVisible();
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
+    { ...unchangedSettings(configured), llm_model: 'm2', llm_api_key: null },
+    expect.any(AbortSignal)
+  );
+});
+
+test('Enter that confirms an IME composition does not save', async () => {
+  await openLLM(configured);
+  const model = llmRegion().getByRole('textbox', { name: 'Default model' });
+  model.focus();
+  model.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+
+  expect(updateSettings).not.toHaveBeenCalled();
+});
+
 test('saves LLM settings while retaining the API key', async () => {
   const user = await openLLM({ ...makeSettings(), llm_api_key: '••••wxyz' });
   vi.mocked(updateSettings).mockResolvedValue({
     ...configured,
     llm_daily_token_limit: 50000,
   });
-  expect(llmPanel().getByLabelText('API key')).toHaveValue('');
+  expect(llmRegion().getByLabelText('API key')).toHaveValue('');
   const baseURL = await screen.findByRole('textbox', { name: 'Base URL' });
-  expect(llmPanel().getByLabelText('API key')).toHaveAttribute(
+  expect(llmRegion().getByLabelText('API key')).toHaveAttribute(
     'placeholder',
     'Leave empty to keep the saved API key'
   );
@@ -179,18 +208,18 @@ test('requires a model when the base URL is set', async () => {
 
 test('blocks deletion of a saved key while the base URL is set', async () => {
   const user = await openLLM(configured);
-  await user.click(llmPanel().getByRole('button', { name: 'Delete API key' }));
+  await user.click(llmRegion().getByRole('button', { name: 'Delete API key' }));
 
-  const key = llmPanel().getByLabelText<HTMLInputElement>('API key');
+  const key = llmRegion().getByLabelText<HTMLInputElement>('API key');
   expect(key.validationMessage).toBe('Required when the base URL is set.');
   expect(updateSettings).not.toHaveBeenCalled();
 });
 
 test('blocks deletion of a saved key even with a replacement typed', async () => {
   const user = await openLLM(configured);
-  const key = llmPanel().getByLabelText<HTMLInputElement>('API key');
+  const key = llmRegion().getByLabelText<HTMLInputElement>('API key');
   await user.type(key, 'replacement-key');
-  await user.click(llmPanel().getByRole('button', { name: 'Delete API key' }));
+  await user.click(llmRegion().getByRole('button', { name: 'Delete API key' }));
 
   expect(key.validationMessage).toBe('Required when the base URL is set.');
   expect(updateSettings).not.toHaveBeenCalled();
@@ -202,7 +231,7 @@ test('allows empty model and key after removing the base URL', async () => {
   const save = screen.getByRole('button', { name: /^Save settings/ });
   await user.type(url, configured.llm_base_url);
   await user.click(save);
-  const key = llmPanel().getByLabelText<HTMLInputElement>('API key');
+  const key = llmRegion().getByLabelText<HTMLInputElement>('API key');
   expect(key.validationMessage).toBe('Required when the base URL is set.');
   expect(updateSettings).not.toHaveBeenCalled();
 

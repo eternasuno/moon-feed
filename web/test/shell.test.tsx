@@ -11,32 +11,8 @@ const mainNavigation = () =>
 const welcomeHeading = () =>
   screen.findByRole('heading', { name: 'Welcome back' });
 
-// happy-dom exposes the popover attribute without the native open/close API.
-const testPopover = (trigger: HTMLElement) => {
-  const id = trigger.getAttribute('popovertarget');
-  const menu = id && document.getElementById(id);
-  if (!(menu instanceof HTMLElement))
-    throw new Error('Missing preference menu');
-
-  menu.hidden = true;
-  Object.defineProperties(menu, {
-    showPopover: {
-      value: () => {
-        menu.hidden = false;
-        const event = new Event('toggle');
-        Object.defineProperty(event, 'newState', { value: 'open' });
-        menu.dispatchEvent(event);
-      },
-    },
-    hidePopover: {
-      value: () => {
-        menu.hidden = true;
-      },
-    },
-  });
-
-  return within(menu);
-};
+const appearanceOptions = async () =>
+  within(await screen.findByRole('radiogroup', { name: 'Appearance' }));
 
 test.each([
   [
@@ -57,6 +33,15 @@ test.each([
   expect(await welcomeHeading()).toBeVisible();
   expect(window.location.pathname).toBe('/login');
   expect(getSession).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+});
+
+test('selects dark appearance on the sign-in page', async () => {
+  const { user } = renderApp('/login');
+  expect(await welcomeHeading()).toBeVisible();
+  const appearance = await appearanceOptions();
+
+  await user.click(appearance.getByRole('radio', { name: 'Dark' }));
+  expect(document.documentElement).toHaveAttribute('data-theme', 'night');
 });
 
 test('shows a login error and re-enables the password', async () => {
@@ -128,15 +113,17 @@ test('switches to Chinese and restores it on a fresh render', async () => {
   const nav = await mainNavigation();
   expect(within(nav).getByRole('link', { name: 'Home' })).toBeVisible();
 
-  const language = screen.getByRole('button', { name: /^Language/ });
-  const options = testPopover(language);
-  language.focus();
-  await user.keyboard('{ArrowDown}');
-  expect(
-    options.getByRole('menuitemradio', { name: 'English', checked: true })
-  ).toBeVisible();
-  await user.click(options.getByRole('menuitemradio', { name: '简体中文' }));
-  expect(language).toHaveFocus();
+  const language = within(screen.getByRole('radiogroup', { name: 'Language' }));
+  expect(language.getByRole('radio', { name: 'English' })).toBeChecked();
+  await user.click(language.getByRole('radio', { name: '简体中文' }));
+
+  const translated = within(
+    await screen.findByRole('radiogroup', { name: '语言' })
+  );
+  const chinese = translated.getByRole('radio', { name: '简体中文' });
+  expect(chinese).toBeChecked();
+  expect(chinese).toHaveFocus();
+  expect(translated.getByRole('radio', { name: 'English' })).not.toBeChecked();
 
   expect(await within(nav).findByRole('link', { name: '首页' })).toBeVisible();
   expect(document.documentElement).toHaveAttribute('lang', 'zh');
@@ -148,45 +135,36 @@ test('switches to Chinese and restores it on a fresh render', async () => {
 
   expect(await screen.findByRole('link', { name: '首页' })).toBeVisible();
   expect(document.documentElement).toHaveAttribute('lang', 'zh');
+  const restored = within(screen.getByRole('radiogroup', { name: '语言' }));
+  expect(restored.getByRole('radio', { name: '简体中文' })).toBeChecked();
 });
 
 test('stores dark theme and clears it for System', async () => {
   const { user } = renderApp('/');
-  const trigger = await screen.findByRole('button', { name: /^Appearance/ });
-  const options = testPopover(trigger);
-  trigger.focus();
-  await user.keyboard('{ArrowDown}');
-  await user.click(options.getByRole('menuitemradio', { name: 'Dark' }));
+  const appearance = await appearanceOptions();
+  const system = appearance.getByRole('radio', { name: 'System' });
+  const dark = appearance.getByRole('radio', { name: 'Dark' });
+  expect(system).toBeChecked();
 
+  await user.click(dark);
+  expect(dark).toBeChecked();
+  expect(system).not.toBeChecked();
   expect(document.documentElement).toHaveAttribute('data-theme', 'night');
   expect(localStorage.getItem('moonfeed.theme')).toBe('dark');
-  await user.keyboard('{ArrowDown}');
-  expect(
-    options.getByRole('menuitemradio', { name: 'Dark', checked: true })
-  ).toBeVisible();
-  await user.click(options.getByRole('menuitemradio', { name: 'System' }));
 
+  await user.click(system);
+  expect(system).toBeChecked();
+  expect(dark).not.toBeChecked();
   expect(document.documentElement).not.toHaveAttribute('data-theme');
   expect(localStorage.getItem('moonfeed.theme')).toBe('system');
-  await user.keyboard('{ArrowDown}');
-  expect(
-    options.getByRole('menuitemradio', { name: 'System', checked: true })
-  ).toBeVisible();
-  expect(
-    options.getByRole('menuitemradio', { name: 'Dark', checked: false })
-  ).toBeVisible();
 });
 
 test('applies the stored light theme at startup', async () => {
   localStorage.setItem('moonfeed.theme', 'light');
-  const { user } = renderApp('/');
-  const trigger = await screen.findByRole('button', { name: /^Appearance/ });
-  const options = testPopover(trigger);
-  trigger.focus();
-  await user.keyboard('{ArrowDown}');
-  expect(
-    options.getByRole('menuitemradio', { name: 'Light', checked: true })
-  ).toBeVisible();
+  renderApp('/');
+  const appearance = await appearanceOptions();
+  expect(appearance.getByRole('radio', { name: 'Light' })).toBeChecked();
+  expect(appearance.getByRole('radio', { name: 'System' })).not.toBeChecked();
   expect(document.documentElement).toHaveAttribute('data-theme', 'winter');
 });
 
@@ -265,6 +243,64 @@ test('keeps navigation and preference controls available in the icon rail', asyn
   expect(
     screen.getByRole('button', { name: 'Collapse sidebar' })
   ).toHaveAttribute('aria-expanded', 'true');
+});
+
+// happy-dom exposes the popover attribute without the native open/close API.
+const testPopover = (trigger: HTMLElement) => {
+  const id = trigger.getAttribute('popovertarget');
+  const menu = id && document.getElementById(id);
+  if (!(menu instanceof HTMLElement))
+    throw new Error('Missing preference menu');
+
+  menu.hidden = true;
+  Object.defineProperties(menu, {
+    showPopover: {
+      value: () => {
+        menu.hidden = false;
+        const event = new Event('toggle');
+        Object.defineProperty(event, 'newState', { value: 'open' });
+        menu.dispatchEvent(event);
+      },
+    },
+    hidePopover: {
+      value: () => {
+        menu.hidden = true;
+      },
+    },
+  });
+
+  return within(menu);
+};
+
+test('syncs the expanded appearance radios with the icon rail menu', async () => {
+  const { user } = renderApp('/');
+  await user.click(
+    await screen.findByRole('button', { name: 'Collapse sidebar' })
+  );
+  const trigger = screen.getByRole('button', { name: 'Appearance' });
+  const menu = testPopover(trigger);
+  trigger.focus();
+  await user.keyboard('{ArrowDown}');
+  const system = menu.getByRole('menuitemradio', { name: 'System' });
+  expect(system).toBeChecked();
+  expect(system).toHaveFocus();
+
+  const dark = menu.getByRole('menuitemradio', { name: 'Dark' });
+  await user.click(dark);
+  expect(trigger).toHaveFocus();
+  expect(document.documentElement).toHaveAttribute('data-theme', 'night');
+  expect(localStorage.getItem('moonfeed.theme')).toBe('dark');
+
+  await user.keyboard('{ArrowDown}');
+  expect(dark).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+  expect(dark).not.toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+  const options = await appearanceOptions();
+  expect(options.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  expect(options.getByRole('radio', { name: 'System' })).not.toBeChecked();
 });
 
 test('redirects an unknown path to the home page', async () => {

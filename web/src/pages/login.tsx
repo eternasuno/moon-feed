@@ -15,7 +15,7 @@ export const Login = () => {
   return (
     <main class="grid min-h-dvh grid-rows-[auto_1fr] bg-base-200">
       <header class="flex flex-wrap justify-end gap-1 px-4 py-3 sm:px-8">
-        <Preferences placement="below" />
+        <Preferences />
       </header>
       <div class="grid place-items-center px-4 pt-8 pb-16">
         <section class="card card-border w-full max-w-md bg-base-100">
