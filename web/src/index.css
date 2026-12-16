@@ -1,9 +1,7 @@
 @import "tailwindcss";
 
 @plugin "daisyui" {
-  themes:
-    winter --default,
-    night --prefersdark;
+  themes: false;
 }
 
 /*
