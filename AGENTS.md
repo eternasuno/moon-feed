@@ -7,7 +7,7 @@ Moonfeed: a self-hosted, single-user RSS post-processing service. Go + SQLite ba
 - The toolchain comes from devenv (`devenv.nix`); run tools through it, e.g. `devenv shell -- go test ./...`. direnv loads it automatically via `.envrc`.
 - Local environment variables are declared in `secretspec.toml` and stored in `.env` (gitignored) by SecretSpec. Never commit `.env` or real secrets.
 - The single HTTP listener binds all interfaces at `PORT` (default `8080`). Dev proxies and tests target `127.0.0.1`.
-- The frontend lives in `web/` and uses pnpm (`pnpm --dir web ...`). `web/dist/` is not committed but is embedded by Go: on a fresh clone run `pnpm --dir web install && pnpm --dir web build` before Go builds, lint or tests.
+- The frontend lives in `web/` and uses pnpm (`pnpm --dir web ...`). `web/dist/` is not committed but is embedded by Go: on a fresh clone run `pnpm --dir web install && pnpm --dir web build` before Go builds, lint or tests. `devenv up` only needs `pnpm --dir web install`: its backend runs with the `dev` build tag (`web/embed_dev.go`), which embeds nothing and leaves the SPA to Vite.
 
 ## Commands
 
@@ -17,7 +17,7 @@ Moonfeed: a self-hosted, single-user RSS post-processing service. Go + SQLite ba
 | Fast tests: Go (`-race`, 30 s timeout) and Vitest | `devenv shell -- tests` |
 | End-to-end tests: Playwright against the built binary (opt-in profile) | `devenv --profile e2e shell -- e2e` |
 | Frontend tests only | `pnpm --dir web test` |
-| Development: app and API (:8080), Vite HMR (:5173) | `devenv up` |
+| Development: API (:8080), app via Vite HMR (:5173) | `devenv up` |
 | Frontend lint autofix | `pnpm --dir web exec biome check --write` |
 
 Run `check` and `tests` before declaring a change done; also run `e2e` for changes that affect a user journey. Report failures with their output instead of weakening tests or lint config.

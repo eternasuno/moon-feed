@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -110,7 +109,7 @@ func newApplication(ctx context.Context, db *store.DB, cfg config.Config, logger
 		return nil, err
 	}
 
-	static, err := fs.Sub(web.Dist, "dist")
+	static, err := web.Assets()
 	if err != nil {
 		return nil, fmt.Errorf("open frontend assets: %w", err)
 	}

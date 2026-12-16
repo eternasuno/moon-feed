@@ -16,7 +16,8 @@
 
   # `devenv up` starts the backend (:8080) and Vite HMR (:5173).
   # Open http://localhost:5173; dev variables live in secretspec.toml and .env.
-  processes.backend.exec = "exec secretspec run --provider dotenv -- go run ./cmd/moonfeed";
+  # The `dev` build tag skips embedding web/dist, which Vite makes unnecessary.
+  processes.backend.exec = "exec secretspec run --provider dotenv -- go run -tags dev ./cmd/moonfeed";
   processes.frontend.exec = "exec pnpm --dir web dev";
 
   # Run from the repository root. `test` is avoided because the shell builtin

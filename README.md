@@ -128,7 +128,7 @@ The **API documentation** modal on the Tokens page provides a copyable agent ski
 
 ## Development
 
-On a fresh clone run `pnpm --dir web install --frozen-lockfile && pnpm --dir web build` (Go embeds `web/dist`), then `devenv up`. See [AGENTS.md](AGENTS.md) for development commands.
+On a fresh clone run `pnpm --dir web install --frozen-lockfile`, then `devenv up` and open http://localhost:5173. Development builds skip embedding the frontend; building the binary, linting and tests need `pnpm --dir web build` first (Go embeds `web/dist`). See [AGENTS.md](AGENTS.md) for development commands.
 
 ## License
 
