@@ -1,11 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import {
-  createSignal,
-  createUniqueId,
-  flush,
-  type ParentProps,
-  Show,
-} from 'solid-js';
+import { createSignal, For, flush, onSettled, Show } from 'solid-js';
 import { updateSettings } from '../api/client';
 import type { Settings, SettingsUpdate } from '../api/types';
 import { BrowserlessSection } from '../components/browserless-settings';
@@ -17,9 +11,12 @@ import { OutputAuthSection } from '../components/output-auth-settings';
 import { PageHeader } from '../components/page-header';
 import { type SectionProps, SettingNumber } from '../components/setting-number';
 import { SettingText } from '../components/setting-text';
-import { SaveFooter, tabSecrets } from '../components/settings-footer';
-import { SettingsRow, SettingsSection } from '../components/settings-section';
-import { TabList } from '../components/tab-list';
+import { SaveBar } from '../components/settings-footer';
+import {
+  groups,
+  SettingsGroup,
+  SettingsRow,
+} from '../components/settings-section';
 import { useToast } from '../components/toast';
 import { useI18n } from '../i18n';
 import { usePageSignal, useSettings } from '../resources';
@@ -29,20 +26,17 @@ import {
   requiredServices,
 } from './settings-data';
 
-const tabs = ['global', 'fetch', 'llm', 'decision', 'outputAuth'] as const;
-
-type Tab = (typeof tabs)[number];
-
-type TabState = ReturnType<typeof useSettingsTabs>;
-
 export const SettingsPage = () => {
   const { t } = useI18n();
 
   return (
-    <section class="grid w-full max-w-4xl gap-6">
+    <section class="grid w-full max-w-6xl gap-6">
       <PageHeader title={t('settings.title')} />
       <AsyncBoundary>
-        <LoadedSettings />
+        <div class="grid gap-8 xl:grid-cols-[minmax(0,56rem)_11rem] xl:gap-10">
+          <SettingsToc />
+          <LoadedSettings />
+        </div>
       </AsyncBoundary>
     </section>
   );
@@ -54,38 +48,21 @@ const LoadedSettings = () => {
   return <SettingsForm initial={settings()} />;
 };
 
-const useSettingsTabs = () => {
-  const id = createUniqueId();
-  const [selected, select] = createSignal<Tab>('global', {
-    name: 'settings tab',
-  });
-  const panelId = (tab: Tab) => `${id}-${tab}-panel`;
-  const tabId = (tab: Tab) => `${id}-${tab}-tab`;
-  const reveal = (input: HTMLInputElement) => {
-    const panel = input.closest('[role="tabpanel"]');
-    const tab = tabs.find((candidate) => panel?.id === panelId(candidate));
-    if (tab) select(tab);
-
-    flush();
-    input.focus();
-  };
-
-  return { selected, select, panelId, tabId, reveal };
+const reveal = (input: HTMLInputElement) => {
+  flush();
+  input.scrollIntoView({ block: 'center' });
+  input.focus({ preventScroll: true });
 };
 
-const reportInvalidSetting = (form: HTMLFormElement, tabState: TabState) => {
+const reportInvalidSetting = (form: HTMLFormElement) => {
   const invalid = form.querySelector<HTMLInputElement>('input:invalid');
   if (!invalid) return;
 
-  tabState.reveal(invalid);
+  reveal(invalid);
   invalid.reportValidity();
 };
 
-const useSettingsSave = (
-  tabState: TabState,
-  initial: () => Settings,
-  onSaved: () => void
-) => {
+const useSettingsSave = (initial: () => Settings, onSaved: () => void) => {
   const { t } = useI18n();
   const toast = useToast();
   const signal = usePageSignal();
@@ -115,7 +92,7 @@ const useSettingsSave = (
       setError(failure);
       setPending(false);
       const input = rejectedInput(form, failure);
-      if (input) tabState.reveal(input);
+      if (input) reveal(input);
     }
   };
   const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
@@ -134,105 +111,139 @@ const useSettingsSave = (
     );
     if (settings) return void save(form, settings);
 
-    reportInvalidSetting(form, tabState);
+    reportInvalidSetting(form);
   };
 
   return { saved, pending, error, submit, clearError: () => setError(null) };
 };
 
 const SettingsForm = (props: { initial: Settings }) => {
-  const tabState = useSettingsTabs();
   const [dirty, setDirty] = createSignal(false, { name: 'settings changed' });
   const save = useSettingsSave(
-    tabState,
     () => props.initial,
     () => setDirty(false)
   );
   let form: HTMLFormElement | undefined;
-  const footer = (tab: Tab) => (
-    <SaveFooter
-      error={formError(save.error(), form)}
-      pending={save.pending()}
-      secret={tabSecrets[tab]}
-      settings={save.saved() ?? props.initial}
-    />
-  );
+  let saveButton: HTMLButtonElement | undefined;
 
   return (
     <form
       ref={form}
-      class="grid min-w-0 gap-6"
+      class="grid min-w-0 gap-8"
       novalidate
       onSubmit={save.submit}
       onInput={() => {
         save.clearError();
         setDirty(true);
       }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        if (!(event.target instanceof HTMLInputElement)) return;
+
+        event.preventDefault();
+        event.currentTarget.requestSubmit(saveButton);
+      }}
     >
-      <SettingsTabs {...tabState} />
       <fieldset
-        class="min-w-0"
+        class="grid min-w-0 gap-8"
         disabled={save.pending()}
         aria-busy={save.pending() ? 'true' : 'false'}
       >
         <Show when={save.saved() ?? props.initial} keyed>
           {(values) => (
-            <SettingsPanels
-              {...tabState}
-              settings={values}
-              error={save.error()}
-              dirty={dirty()}
-              footer={footer}
-            />
+            <SettingsGroups settings={values} error={save.error()} />
           )}
         </Show>
+        <SaveBar
+          dirty={dirty()}
+          error={formError(save.error(), form)}
+          pending={save.pending()}
+          buttonRef={(button) => {
+            saveButton = button;
+          }}
+        />
       </fieldset>
     </form>
   );
 };
 
-const SettingsTabs = (props: TabState) => {
-  const { t } = useI18n();
+type Group = (typeof groups)[number];
 
-  return (
-    <TabList
-      tabs={tabs}
-      label={t('settings.title')}
-      labelOf={(tab) => t(`settings.${tab}`)}
-      selected={props.selected()}
-      onSelect={props.select}
-      tabId={props.tabId}
-      panelId={props.panelId}
-    />
-  );
+const sectionInView = (): Group => {
+  const page = document.documentElement;
+  if (window.scrollY + window.innerHeight >= page.scrollHeight - 2) {
+    return groups[groups.length - 1];
+  }
+
+  const line = window.innerHeight * 0.4;
+  const passed = groups.filter((group) => {
+    const section = document.getElementById(`settings-${group}`);
+
+    return section && section.getBoundingClientRect().top <= line;
+  });
+
+  return passed.at(-1) ?? groups[0];
 };
 
-type PanelsProps = TabState &
-  SectionProps & { dirty: boolean; footer: (tab: Tab) => JSX.Element };
+const trackSections = (select: (group: Group) => void) => {
+  const update = () => select(sectionInView());
+  window.addEventListener('scroll', update, { passive: true });
 
-const Panel = (props: ParentProps<PanelsProps & { tab: Tab }>) => {
+  return () => window.removeEventListener('scroll', update);
+};
+
+const SettingsToc = () => {
   const { t } = useI18n();
+  const [current, setCurrent] = createSignal<Group>('global');
+  onSettled(() => trackSections(setCurrent));
+
+  const navigate = (group: Group) => {
+    setCurrent(group);
+    const id = `settings-${group}`;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    document.getElementById(id)?.scrollIntoView({
+      block: 'start',
+      behavior: reduced.matches ? 'auto' : 'smooth',
+    });
+    document.getElementById(`${id}-heading`)?.focus({ preventScroll: true });
+  };
 
   return (
-    <SettingsSection
-      id={props.panelId(props.tab)}
-      labelledBy={props.tabId(props.tab)}
-      hint={t(`settings.${props.tab}Hint`)}
-      active={props.selected() === props.tab}
-      dirty={props.dirty}
-      footer={() => props.footer(props.tab)}
+    <nav
+      aria-label={t('settings.sections')}
+      class="hidden xl:order-last xl:block"
     >
-      {props.children}
-    </SettingsSection>
+      <div class="sticky top-8 grid gap-2">
+        <p class="px-3 text-xs font-semibold text-base-content/70">
+          {t('settings.sections')}
+        </p>
+        <ul class="menu menu-sm w-full p-0">
+          <For each={groups}>
+            {(group) => (
+              <li>
+                <button
+                  type="button"
+                  class={current() === group ? 'menu-active' : undefined}
+                  aria-current={current() === group ? 'true' : undefined}
+                  onClick={() => navigate(group)}
+                >
+                  {t(`settings.${group}`)}
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </div>
+    </nav>
   );
 };
 
-const SettingsPanels = (props: PanelsProps) => (
+const SettingsGroups = (props: SectionProps) => (
   <>
-    <Panel {...props} tab="global">
+    <SettingsGroup settings={props.settings} group="global">
       <SchedulingSettings settings={props.settings} error={props.error} />
-    </Panel>
-    <Panel {...props} tab="fetch">
+    </SettingsGroup>
+    <SettingsGroup settings={props.settings} group="fetch">
       <SettingsRow>
         <SettingText
           name="user_agent"
@@ -243,16 +254,16 @@ const SettingsPanels = (props: PanelsProps) => (
         />
       </SettingsRow>
       <BrowserlessSection settings={props.settings} error={props.error} />
-    </Panel>
-    <Panel {...props} tab="llm">
+    </SettingsGroup>
+    <SettingsGroup settings={props.settings} group="llm">
       <LLMSection settings={props.settings} error={props.error} />
-    </Panel>
-    <Panel {...props} tab="decision">
+    </SettingsGroup>
+    <SettingsGroup settings={props.settings} group="decision">
       <DecisionSection settings={props.settings} error={props.error} />
-    </Panel>
-    <Panel {...props} tab="outputAuth">
+    </SettingsGroup>
+    <SettingsGroup settings={props.settings} group="outputAuth">
       <OutputAuthSection settings={props.settings} error={props.error} />
-    </Panel>
+    </SettingsGroup>
   </>
 );
 

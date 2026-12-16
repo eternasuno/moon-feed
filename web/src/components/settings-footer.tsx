@@ -1,41 +1,43 @@
 import { Show } from 'solid-js';
-import type { Settings } from '../api/types';
 import { useI18n } from '../i18n';
 import { ErrorAlert } from './feedback';
 import { SaveButtonContent } from './save-button-content';
 import { clearField, type SecretName } from './secret-field';
 
-/** The secret each section can delete from its footer. */
-export const tabSecrets: Partial<Record<string, SecretName>> = {
-  fetch: 'browserless_token',
-  llm: 'llm_api_key',
-  decision: 'decision_api_key',
-  outputAuth: 'rss_auth_password',
+const SaveState = (props: { dirty: boolean }) => {
+  const { t } = useI18n();
+
+  return (
+    <span class="inline-flex items-center gap-2 text-sm text-base-content/70">
+      <span
+        class={[
+          'size-2 rounded-full',
+          props.dirty ? 'bg-warning' : 'bg-success',
+        ]}
+        aria-hidden="true"
+      />
+      {t(props.dirty ? 'settings.unsaved' : 'settings.upToDate')}
+    </span>
+  );
 };
 
-export const SaveFooter = (props: {
+export const SaveBar = (props: {
   error: unknown;
   pending: boolean;
-  secret?: SecretName;
-  settings: Settings;
+  dirty: boolean;
+  buttonRef: (button: HTMLButtonElement) => void;
 }) => {
   const { t } = useI18n();
 
   return (
-    <>
+    <div class="sticky bottom-4 z-10 grid gap-3 rounded-box border border-base-300 bg-base-100 px-5 py-3 shadow-lg sm:px-6">
       <Show when={props.error}>
         {(error) => <ErrorAlert error={error()} />}
       </Show>
       <div class="flex flex-wrap items-center gap-3">
-        <Show
-          when={
-            props.secret && props.settings[props.secret] ? props.secret : null
-          }
-        >
-          {(secret) => <DeleteSecret name={secret()} />}
-        </Show>
+        <SaveState dirty={props.dirty} />
         <div class="ms-auto">
-          <button class="btn btn-primary" type="submit">
+          <button ref={props.buttonRef} class="btn btn-primary" type="submit">
             <SaveButtonContent
               idleLabel={t('settings.save')}
               pendingLabel={t('settings.saving')}
@@ -44,16 +46,16 @@ export const SaveFooter = (props: {
           </button>
         </div>
       </div>
-    </>
+    </div>
   );
 };
 
-const DeleteSecret = (props: { name: SecretName }) => {
+export const DeleteSecret = (props: { name: SecretName }) => {
   const { t } = useI18n();
 
   return (
     <button
-      class="btn btn-error btn-soft"
+      class="btn btn-error btn-outline"
       type="submit"
       name={clearField(props.name)}
       value="1"

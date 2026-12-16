@@ -5,20 +5,9 @@ import type { Settings, SettingsUpdate } from '../src/api/types';
 import { deferred, makeSettings, unchangedSettings } from './fixtures';
 import { renderApp } from './render';
 
-const selectTab = async (
-  user: ReturnType<typeof renderApp>['user'],
-  name: string
-) => {
-  const tab = await screen.findByRole('tab', { name });
-  await user.click(tab);
-  expect(tab).toHaveAttribute('aria-selected', 'true');
-
-  return within(screen.getByRole('tabpanel', { name }));
-};
-
 test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
-  const { user } = renderApp('/settings');
-  const scheduling = await screen.findByRole('tabpanel', {
+  renderApp('/settings');
+  const scheduling = await screen.findByRole('region', {
     name: 'Scheduling and defaults',
   });
   expect(scheduling).toBeVisible();
@@ -37,12 +26,12 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
     expect(defaults.getByRole('spinbutton', { name })).toHaveValue(value);
   }
 
-  const fetching = await selectTab(user, 'Fetching');
+  const fetching = within(screen.getByRole('region', { name: 'Fetching' }));
   expect(fetching.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/test'
   );
   expect(fetching.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('');
-  const llm = await selectTab(user, 'LLM');
+  const llm = within(screen.getByRole('region', { name: 'LLM' }));
   expect(llm.getAllByRole('spinbutton')).toHaveLength(2);
   expect(
     llm.getByRole('spinbutton', { name: 'LLM request timeout' })
@@ -52,36 +41,42 @@ test('prefills the scheduling defaults, fetching, and LLM limits', async () => {
   ).toHaveValue(0);
 });
 
-test('moves between settings tabs with the keyboard', async () => {
+test('the Sections button focuses the LLM heading without changing the URL', async () => {
   const { user } = renderApp('/settings');
-  const list = await screen.findByRole('tablist', { name: 'Settings' });
-  const tabs = within(list).getAllByRole('tab');
-  expect(tabs.map((tab) => tab.textContent)).toStrictEqual([
+  const nav = await screen.findByRole('navigation', { name: 'Sections' });
+  const buttons = within(nav).getAllByRole('button');
+  expect(buttons.map((button) => button.textContent)).toStrictEqual([
     'Scheduling and defaults',
     'Fetching',
     'LLM',
     'Decision',
     'Output authentication',
   ]);
-  const expectSelected = (name: string) => {
-    const tab = screen.getByRole('tab', { name });
-    expect(tab).toHaveFocus();
-    expect(tab).toHaveAttribute('aria-selected', 'true');
-    expect(tabs.filter((other) => other.tabIndex === 0)).toStrictEqual([tab]);
-    expect(screen.getByRole('tabpanel', { name })).toBeVisible();
-  };
+  const url = window.location.href;
+  const llm = screen.getByRole('region', { name: 'LLM' });
+  const scroll = vi.spyOn(llm, 'scrollIntoView');
+  await user.click(within(nav).getByRole('button', { name: 'LLM' }));
 
-  tabs[0]?.focus();
-  await user.keyboard('{ArrowRight}');
-  expectSelected('Fetching');
-  await user.keyboard('{End}');
-  expectSelected('Output authentication');
-  await user.keyboard('{ArrowRight}');
-  expectSelected('Scheduling and defaults');
-  await user.keyboard('{ArrowLeft}');
-  expectSelected('Output authentication');
-  await user.keyboard('{Home}');
-  expectSelected('Scheduling and defaults');
+  expect(scroll).toHaveBeenCalled();
+  expect(within(llm).getByRole('heading', { name: 'LLM' })).toHaveFocus();
+  expect(within(nav).getByRole('button', { name: 'LLM' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  );
+  expect(
+    within(nav).getByRole('button', { name: 'Scheduling and defaults' })
+  ).not.toHaveAttribute('aria-current');
+  expect(window.location.href).toBe(url);
+
+  const fetching = screen.getByRole('region', { name: 'Fetching' });
+  vi.spyOn(fetching, 'scrollIntoView');
+  within(nav).getByRole('button', { name: 'Fetching' }).focus();
+  await user.keyboard('{Enter}');
+
+  expect(
+    within(fetching).getByRole('heading', { name: 'Fetching' })
+  ).toHaveFocus();
+  expect(window.location.href).toBe(url);
 });
 
 test('saves all settings and displays the server response', async () => {
@@ -95,16 +90,11 @@ test('saves all settings and displays the server response', async () => {
   });
   await user.clear(workers);
   await user.type(workers, '3');
-  const fetching = await selectTab(user, 'Fetching');
+  const fetching = within(screen.getByRole('region', { name: 'Fetching' }));
   const agent = fetching.getByRole('textbox', { name: 'User agent' });
   await user.clear(agent);
   await user.type(agent, 'Moonfeed/custom');
-  const schedulingTab = screen.getByRole('tab', {
-    name: 'Scheduling and defaults',
-  });
-  await user.click(schedulingTab);
   expect(workers).toHaveValue(3);
-  await selectTab(user, 'Fetching');
   expect(agent).toHaveValue('Moonfeed/custom');
   await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 
@@ -119,7 +109,9 @@ test('saves all settings and displays the server response', async () => {
   expect(screen.getByRole('textbox', { name: 'User agent' })).toHaveValue(
     'Moonfeed/accepted'
   );
-  const scheduling = await selectTab(user, 'Scheduling and defaults');
+  const scheduling = within(
+    screen.getByRole('region', { name: 'Scheduling and defaults' })
+  );
   expect(
     scheduling.getByRole('spinbutton', { name: 'Concurrent workers' })
   ).toHaveValue(4);
@@ -140,9 +132,11 @@ test('sets the Browserless endpoint and token', async () => {
     browserless_token: '••••3456',
   });
   const { user } = renderApp('/settings');
-  const panel = await selectTab(user, 'Fetching');
-  expect(panel.getByText('Saved')).toBeVisible();
-  const endpoint = await screen.findByRole('textbox', { name: 'Endpoint' });
+  const fetching = within(
+    await screen.findByRole('region', { name: 'Fetching' })
+  );
+  expect(screen.getByText('Saved')).toBeVisible();
+  const endpoint = fetching.getByRole('textbox', { name: 'Endpoint' });
   expect(screen.getByLabelText('Token')).not.toHaveAttribute('placeholder');
   expect(
     screen.queryByRole('button', { name: 'Delete token' })
@@ -150,15 +144,11 @@ test('sets the Browserless endpoint and token', async () => {
 
   await user.type(endpoint, ' https://chrome.example ');
   await user.type(screen.getByLabelText('Token'), 'token-123456');
-  expect(panel.getByText('Unsaved changes')).toBeVisible();
+  expect(screen.getByText('Unsaved changes')).toBeVisible();
   await user.click(screen.getByRole('button', { name: /^Save settings/ }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
-  expect(
-    within(screen.getByRole('tabpanel', { name: 'Fetching' })).getByText(
-      'Saved'
-    )
-  ).toBeVisible();
+  expect(screen.getByText('Saved')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
     ...unchanged,
     browserless_endpoint: 'https://chrome.example',
@@ -179,8 +169,10 @@ test('deletes a saved Browserless token from the section footer', async () => {
   });
   vi.mocked(updateSettings).mockResolvedValue(makeSettings());
   const { user } = renderApp('/settings');
-  await selectTab(user, 'Fetching');
-  await user.click(await screen.findByRole('button', { name: 'Delete token' }));
+  const fetching = within(
+    await screen.findByRole('region', { name: 'Fetching' })
+  );
+  await user.click(fetching.getByRole('button', { name: 'Delete token' }));
 
   expect(await screen.findByText('Settings saved.')).toBeVisible();
   expect(vi.mocked(updateSettings).mock.lastCall?.[0]).toStrictEqual({
@@ -203,20 +195,15 @@ test('clears the field validation error after input', async () => {
     )
   );
   const { user } = renderApp('/settings');
-  await selectTab(user, 'Fetching');
   await user.click(
     await screen.findByRole('button', { name: /^Save settings/ })
   );
 
   const message = 'Check the information you entered. must be at least 15';
-  await screen.findByText(message);
-  expect(
-    screen.getByRole('tab', { name: 'Scheduling and defaults' })
-  ).toHaveAttribute('aria-selected', 'true');
+  expect(await screen.findByText(message)).toBeVisible();
   const interval = screen.getByRole('spinbutton', {
     name: 'Default run interval',
   });
-  expect(await screen.findByText(message)).toBeVisible();
   expect(interval).toHaveAttribute('aria-invalid', 'true');
   expect(interval).toHaveAccessibleDescription(`min 15–525,600 ${message}`);
 
@@ -251,11 +238,8 @@ test('disables the save button and fields while saving', async () => {
   try {
     await waitFor(() => expect(save).toBeDisabled());
     expect(save).toHaveTextContent('Saving…');
-    const allPanels = screen.getAllByRole('tabpanel', { hidden: true });
     const fields = [
-      ...allPanels.flatMap((panel) =>
-        within(panel).queryAllByRole('spinbutton', { hidden: true })
-      ),
+      ...screen.getAllByRole('spinbutton'),
       screen.getByLabelText('User agent'),
     ];
     expect(fields).toHaveLength(9);
@@ -284,7 +268,6 @@ test('settings shows a load failure and recovers on retry', async () => {
     'A server error occurred.'
   );
   await user.click(screen.getByRole('button', { name: 'Retry' }));
-  await selectTab(user, 'Fetching');
 
   expect(
     await screen.findByRole('textbox', { name: 'User agent' })
