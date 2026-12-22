@@ -1,14 +1,21 @@
-{pkgs, ...}: {
+{
+  pkgs,
+  lib,
+  ...
+}: {
   languages = {
     go = {
       enable = true;
-      package = pkgs.go_1_27;
     };
     javascript = {
       enable = true;
       pnpm.enable = true;
     };
   };
+
+  # Let go download the version required by go.mod when nixpkgs is behind;
+  # devenv defaults to "local".
+  env.GOTOOLCHAIN = lib.mkForce "auto";
 
   # .env is managed by SecretSpec's dotenv provider, not devenv's dotenv
   # integration, so silence the "found .env but not enabled" hint.
