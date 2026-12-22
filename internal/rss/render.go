@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +14,9 @@ import (
 )
 
 const atomNamespace = "http://www.w3.org/2005/Atom"
+
+// ErrNotRendered reports XML that Render did not produce.
+var ErrNotRendered = errors.New("rendered RSS has no self link")
 
 var descriptionPolicy = bluemonday.UGCPolicy()
 
@@ -24,12 +28,11 @@ type document struct {
 }
 
 type xmlChannel struct {
-	Title         string    `xml:"title"`
-	Link          string    `xml:"link"`
-	Description   string    `xml:"description"`
-	SelfLink      atomLink  `xml:"atom:link"`
-	LastBuildDate string    `xml:"lastBuildDate"`
-	Items         []xmlItem `xml:"item"`
+	Title       string    `xml:"title"`
+	Link        string    `xml:"link"`
+	Description string    `xml:"description"`
+	SelfLink    atomLink  `xml:"atom:link"`
+	Items       []xmlItem `xml:"item"`
 }
 
 type atomLink struct {
@@ -51,8 +54,9 @@ type xmlGUID struct {
 	IsPermaLink bool   `xml:"isPermaLink,attr"`
 }
 
-// Render encodes the channel as RSS 2.0, including the XML header.
-func Render(ch Channel, selfURL string, built time.Time) ([]byte, error) {
+// Render encodes the channel as RSS 2.0, including the XML header. It omits lastBuildDate so equal
+// arguments give identical bytes; Stamp adds the date on publication.
+func Render(ch Channel, selfURL string) ([]byte, error) {
 	var output bytes.Buffer
 	output.WriteString(xml.Header)
 
@@ -60,12 +64,11 @@ func Render(ch Channel, selfURL string, built time.Time) ([]byte, error) {
 		Version: "2.0",
 		AtomNS:  atomNamespace,
 		Channel: xmlChannel{
-			Title:         cleanXML(ch.Title),
-			Link:          cleanXML(ch.Link),
-			Description:   cleanXML(descriptionPolicy.Sanitize(ch.Description)),
-			SelfLink:      atomLink{Href: cleanXML(selfURL), Rel: "self", Type: "application/rss+xml"},
-			LastBuildDate: built.UTC().Format(time.RFC1123Z),
-			Items:         renderItems(ch.Items),
+			Title:       cleanXML(ch.Title),
+			Link:        cleanXML(ch.Link),
+			Description: cleanXML(descriptionPolicy.Sanitize(ch.Description)),
+			SelfLink:    atomLink{Href: cleanXML(selfURL), Rel: "self", Type: "application/rss+xml"},
+			Items:       renderItems(ch.Items),
 		},
 	}
 	encoder := xml.NewEncoder(&output)
@@ -101,7 +104,28 @@ func cleanXML(text string) string {
 	}, text)
 }
 
-// ETag returns the lowercase hexadecimal SHA-256 digest of the rendered XML.
+// Stamp inserts lastBuildDate into XML produced by Render.
+func Stamp(xml []byte, built time.Time) (string, error) {
+	// Text is escaped, so the first closing tag is the channel's self link.
+	const selfLinkEnd = "</atom:link>"
+	index := bytes.Index(xml, []byte(selfLinkEnd))
+	if index < 0 {
+		return "", ErrNotRendered
+	}
+
+	at := index + len(selfLinkEnd)
+	date := "<lastBuildDate>" + built.UTC().Format(time.RFC1123Z) + "</lastBuildDate>"
+
+	var output strings.Builder
+	output.Grow(len(xml) + len(date))
+	output.Write(xml[:at])
+	output.WriteString(date)
+	output.Write(xml[at:])
+
+	return output.String(), nil
+}
+
+// ETag returns the lowercase hexadecimal SHA-256 digest of the XML from Render, before Stamp.
 func ETag(xml []byte) string {
 	digest := sha256.Sum256(xml)
 

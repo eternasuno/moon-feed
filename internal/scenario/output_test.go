@@ -114,6 +114,46 @@ return {title="Feed & Friends"..control, link="https://publication.test/", descr
 	}
 }
 
+func TestReturnValueAndOutput_UnchangedContentIsNotDownloadedAgain(t *testing.T) {
+	f := newFixture(t)
+	code := fmt.Sprintf(channelTemplate, "First", fmt.Sprintf(itemTemplate, "one", "One"))
+	id := f.createScript(t, "P", code)
+	f.runDue(t)
+	first := f.output(t, id, http.StatusOK)
+	assertContains(t, first.Body.String(), "<lastBuildDate>Thu, 01 Jan 2026 10:00:00 +0000</lastBuildDate>")
+	validators := map[string]string{
+		"If-None-Match":     first.Header().Get("ETag"),
+		"If-Modified-Since": first.Header().Get("Last-Modified"),
+	}
+	if got := validators["If-Modified-Since"]; got != "Thu, 01 Jan 2026 10:00:00 GMT" {
+		t.Fatalf("Last-Modified = %q", got)
+	}
+
+	assertConditional := func(status int) {
+		t.Helper()
+		for header, value := range validators {
+			req := outputRequest(t, id)
+			req.Header.Set(header, value)
+			serve(t, f.api, req, status)
+		}
+	}
+
+	f.nextVersion(t, id, code)
+	if runs := f.runHistory(t, id); len(runs) != 2 || runs[0].Status != "succeeded" {
+		t.Fatalf("run history = %+v, want two runs ending in success", runs)
+	}
+
+	assertConditional(http.StatusNotModified)
+	if got := f.output(t, id, http.StatusOK).Body.String(); got != first.Body.String() {
+		t.Fatalf("unchanged content published different XML: %s", got)
+	}
+
+	f.nextVersion(t, id, strings.Replace(code, "First", "Second", 1))
+	f.published(t, id, "Second")
+	assertContains(t, f.output(t, id, http.StatusOK).Body.String(), "<lastBuildDate>Thu, 01 Jan 2026 12:00:00 +0000</lastBuildDate>")
+	assertConditional(http.StatusOK)
+}
+
 func TestReturnValueAndOutput_OutputBeforeAnySuccess(t *testing.T) {
 	f := newFixture(t)
 	id := f.createScript(t, "P", `error("always fails")`)

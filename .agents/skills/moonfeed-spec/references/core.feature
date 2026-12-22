@@ -303,6 +303,13 @@ Feature: Moonfeed core business
       And items keep the returned order, guid has isPermaLink="false", pubDate is RFC 822
       And text is escaped, and characters forbidden in XML are removed from fields other than guid
 
+    Scenario: Unchanged content is not downloaded again
+      Given a reader downloaded P's output with its ETag and Last-Modified
+      When a later successful run of P returns the same content
+      Then a conditional request with either validator returns 304
+      And lastBuildDate keeps the time of the run that last changed the content
+      But after a run that changes the content it returns the new output
+
     Scenario: Output before any success
       Given P is public and has never completed a successful run
       Then its output URL returns 404

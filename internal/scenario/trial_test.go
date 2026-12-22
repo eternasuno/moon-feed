@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/synctest"
 )
@@ -65,6 +66,10 @@ func assertPreview(t *testing.T, result trialResult, title string) {
 
 	if feed := parseRSS(t, result.XML); feed.Title != title {
 		t.Fatalf("preview RSS title = %q, want %q", feed.Title, title)
+	}
+
+	if strings.Contains(result.XML, "<lastBuildDate>") {
+		t.Fatalf("preview has a publication date: %s", result.XML)
 	}
 }
 

@@ -20,8 +20,9 @@ func (s *server) handleRSS(w http.ResponseWriter, r *http.Request) {
 
 	var authRequired bool
 	var body, etag sql.NullString
-	err := s.Outputs.QueryRowContext(r.Context(), `SELECT s.auth_required, o.xml, o.etag
-		FROM scripts s LEFT JOIN outputs o ON o.script_id = s.id WHERE s.id = ?`, id).Scan(&authRequired, &body, &etag)
+	var builtAt sql.NullInt64
+	err := s.Outputs.QueryRowContext(r.Context(), `SELECT s.auth_required, o.xml, o.etag, o.built_at
+		FROM scripts s LEFT JOIN outputs o ON o.script_id = s.id WHERE s.id = ?`, id).Scan(&authRequired, &body, &etag, &builtAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
@@ -46,13 +47,14 @@ func (s *server) handleRSS(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "max-age=300")
 	}
 
-	serveRSS(w, r, id, body.String, etag.String)
+	serveRSS(w, r, id, body.String, etag.String, time.UnixMilli(builtAt.Int64))
 }
 
-func serveRSS(w http.ResponseWriter, r *http.Request, id, body, etag string) {
+func serveRSS(w http.ResponseWriter, r *http.Request, id, body, etag string, modified time.Time) {
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-	w.Header().Set("ETag", `"`+etag+`"`)
-	http.ServeContent(w, r, id+".xml", time.Time{}, strings.NewReader(body))
+	// Weak: content that returns to an earlier version has the same ETag but a new lastBuildDate.
+	w.Header().Set("ETag", `W/"`+etag+`"`)
+	http.ServeContent(w, r, id+".xml", modified, strings.NewReader(body))
 }
 
 func (s *server) handleStatic(w http.ResponseWriter, r *http.Request) {
