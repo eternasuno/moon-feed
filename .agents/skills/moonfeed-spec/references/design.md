@@ -17,8 +17,9 @@ This document only says how things are built. Business rules come from core.feat
 
 | Item | Version | Notes |
 | --- | --- | --- |
-| Go | 1.27 | devenv uses `pkgs.go_1_27`; `go.mod` says `go 1.27` |
+| Go | 1.27 | `go.mod` sets the exact minimum patch version (`go 1.27.5`); devenv provides the nixpkgs default Go and sets `GOTOOLCHAIN=auto`, so `go` downloads a newer toolchain when nixpkgs is behind |
 | golangci-lint | v2 latest | Go tool declared in `go.mod`, run with `go tool golangci-lint` |
+| govulncheck | latest | Go tool declared in `go.mod`; `.github/workflows/govulncheck.yml` runs it on pull requests, pushes to main and weekly |
 | github.com/arnodel/golua | v0.4.1 | Lua 5.5 |
 | modernc.org/sqlite | latest | Pure Go |
 | github.com/pressly/goose/v3 | latest | Initial Go schema |
