@@ -22,8 +22,8 @@
     "daisyui": "^5.8.3",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "dependencies": {
@@ -35,7 +35,7 @@
     "@solidjs/router": "^2.0.1",
     "@solidjs/web": "^2.0.5",
     "codemirror": "^6.0.2",
-    "marked": "^18.4.1",
+    "marked": "^18.4.2",
     "solid-js": "^2.0.5"
   }
 }
