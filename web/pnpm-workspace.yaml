@@ -1,0 +1,4 @@
+# GHSA-rj75-hqrm-r3gf: @tailwindcss/typography pins a vulnerable version.
+# Remove once it depends on postcss-selector-parser >= 6.1.5.
+overrides:
+  "@tailwindcss/typography>postcss-selector-parser": ^6.1.5
