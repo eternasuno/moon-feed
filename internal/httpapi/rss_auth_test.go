@@ -17,7 +17,7 @@ func TestProtectedRSS(t *testing.T) {
 	f := newRouteFixture(t, nil)
 	id := createProtectedRSS(t, f)
 	path := "/rss/" + id + ".xml"
-	etag := `"` + publishRSS(t, f, id, rssXML) + `"`
+	etag := `W/"` + publishRSS(t, f, id, rssXML) + `"`
 	setRSSCredentials(t, f, rssUsername, rssPassword)
 
 	for _, test := range []struct {
@@ -83,7 +83,7 @@ func TestProtectedRSSConditional(t *testing.T) {
 	f := newRouteFixture(t, nil)
 	id := createProtectedRSS(t, f)
 	path := "/rss/" + id + ".xml"
-	etag := `"` + publishRSS(t, f, id, rssXML) + `"`
+	etag := `W/"` + publishRSS(t, f, id, rssXML) + `"`
 	setRSSCredentials(t, f, rssUsername, rssPassword)
 
 	for _, method := range []string{http.MethodGet, http.MethodHead} {

@@ -146,12 +146,12 @@ func TestServeResult(t *testing.T) {
 	start.WantFeed = true
 	result, _ := serveScript(t, start, nil)
 	assertWorkerRSS(t, result, 1, "<title>News</title>", `<guid isPermaLink="false">headline</guid>`,
-		`href="`+start.SelfURL+`"`, "<lastBuildDate>Fri, 02 Jan 1970 10:17:36 +0000</lastBuildDate>")
+		`href="`+start.SelfURL+`"`)
 	want := rss.Channel{Title: "News", Link: "https://example.test/", Description: "Updates", Items: []rss.Item{
 		{GUID: "headline", Title: "Headline", Link: "https://example.test/item", Description: "Summary", PubDate: 0},
 	}}
-	if !reflect.DeepEqual(result.Feed, want) || result.BuiltUnixMilli != 123456789 {
-		t.Fatalf("Done feed = %#v, build time = %d", result.Feed, result.BuiltUnixMilli)
+	if !reflect.DeepEqual(result.Feed, want) {
+		t.Fatalf("Done feed = %#v, want %#v", result.Feed, want)
 	}
 }
 
@@ -191,6 +191,7 @@ func TestServeLogs(t *testing.T) {
 	if !reflect.DeepEqual(result.Feed, rss.Channel{}) {
 		t.Fatalf("unexpected feed in scheduled Done: %#v", result.Feed)
 	}
+
 	if !reflect.DeepEqual(logs, []string{"first", "second"}) {
 		t.Fatalf("log frames before Done = %q", logs)
 	}

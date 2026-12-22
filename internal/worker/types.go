@@ -33,14 +33,13 @@ type Start struct {
 	WantFeed          bool
 }
 
-// Result is the outcome of a run. On success XML, ItemCount and BuiltUnixMilli are set.
+// Result is the outcome of a run. On success XML and ItemCount are set.
 // Feed is set only when Start.WantFeed is true.
 type Result struct {
-	Feed           *rss.Channel
-	XML            []byte
-	ItemCount      int
-	BuiltUnixMilli int64
-	Err            error
+	Feed      *rss.Channel
+	XML       []byte
+	ItemCount int
+	Err       error
 }
 
 // ParentHost is the part of sandbox.Host that stays in the parent process.
@@ -162,11 +161,10 @@ type reply struct {
 
 // A Done frame is followed by exactly XMLBytes raw XML bytes. Failed runs have no trailer.
 type done struct {
-	XMLBytes       uint64
-	ItemCount      int
-	BuiltUnixMilli int64
-	Feed           rss.Channel
-	Failed         bool
-	Output         bool
-	Err            string
+	XMLBytes  uint64
+	ItemCount int
+	Feed      rss.Channel
+	Failed    bool
+	Output    bool
+	Err       string
 }

@@ -19,9 +19,9 @@ import (
 var errOutputTooLarge = errors.New("rendered RSS is too large to store")
 
 type runPublication struct {
-	xml, etag string
-	builtAt   int64
-	touched   []string
+	xml     []byte
+	etag    string
+	touched []string
 }
 
 func (r *Runner) finalize(ctx context.Context, host *scriptHost, result worker.Result) error {
@@ -37,7 +37,7 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result worker.R
 	} else {
 		run.ItemCount = new(result.ItemCount)
 		publication = runPublication{
-			xml: string(result.XML), etag: rss.ETag(result.XML), builtAt: result.BuiltUnixMilli,
+			xml: result.XML, etag: rss.ETag(result.XML),
 			touched: slices.Collect(maps.Keys(host.touched)),
 		}
 	}
@@ -45,8 +45,8 @@ func (r *Runner) finalize(ctx context.Context, host *scriptHost, result worker.R
 	err := r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		return r.finish(ctx, tx, run, publication)
 	})
-	if errors.Is(err, errOutputTooLarge) {
-		run.Status, run.Error, run.ItemCount = "failed", errOutputTooLarge.Error(), nil
+	if errors.Is(err, errOutputTooLarge) || errors.Is(err, rss.ErrNotRendered) {
+		run.Status, run.Error, run.ItemCount = "failed", err.Error(), nil
 		err = r.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 			return r.finish(ctx, tx, run, runPublication{})
 		})
@@ -103,16 +103,34 @@ func (r *Runner) finish(ctx context.Context, tx *sql.Tx, run runRecord, publicat
 }
 
 func (r *Runner) publish(ctx context.Context, tx *sql.Tx, run runRecord, publication runPublication) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (script_id) DO UPDATE SET xml = excluded.xml, etag = excluded.etag, built_at = excluded.built_at`,
-		r.NewID(), run.ScriptID, publication.xml, publication.etag, publication.builtAt)
-	if cache.IsSQLiteTooBig(err) {
-		return errOutputTooLarge
-	}
-
+	var unchanged bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM outputs WHERE script_id = ? AND etag = ?)`,
+		run.ScriptID, publication.etag).Scan(&unchanged)
 	if err != nil {
 		return err
 	}
 
+	if !unchanged {
+		if err := r.replaceOutput(ctx, tx, run, publication); err != nil {
+			return err
+		}
+	}
+
 	return cache.MarkAndSweep(ctx, tx, run.ScriptID, run.ID, publication.touched)
+}
+
+func (r *Runner) replaceOutput(ctx context.Context, tx *sql.Tx, run runRecord, publication runPublication) error {
+	xml, err := rss.Stamp(publication.xml, time.UnixMilli(run.FinishedAt))
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO outputs (id, script_id, xml, etag, built_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (script_id) DO UPDATE SET xml = excluded.xml, etag = excluded.etag, built_at = excluded.built_at`,
+		r.NewID(), run.ScriptID, xml, publication.etag, run.FinishedAt)
+	if cache.IsSQLiteTooBig(err) {
+		return errOutputTooLarge
+	}
+
+	return err
 }

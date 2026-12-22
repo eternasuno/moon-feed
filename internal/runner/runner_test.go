@@ -58,6 +58,7 @@ func fixture(t *testing.T) (*runner.Runner, *clock.Fake, runner.Claim) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = db.Close() })
 
 	fake := clock.NewFake(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC))
@@ -110,7 +111,9 @@ func output(t *testing.T, r *runner.Runner, id string) string {
 		t.Fatal(err)
 	}
 
-	if etag != rss.ETag([]byte(xml)) {
+	before, stamped, _ := strings.Cut(xml, "<lastBuildDate>")
+	_, after, found := strings.Cut(stamped, "</lastBuildDate>")
+	if !found || etag != rss.ETag([]byte(before+after)) {
 		t.Fatalf("incorrect output ETag %q", etag)
 	}
 
@@ -250,6 +253,58 @@ func TestRunSQLiteTooBigKeepsPreviousOutputAndReschedules(t *testing.T) {
 	}
 
 	assertCache(t, r, claim.ScriptID, "old", `"stored"`)
+}
+
+func TestRunWithUnchangedContentKeepsOutputAndSweepsCache(t *testing.T) {
+	r, fake, claim := fixture(t)
+	useFetchers(r, nil, webFunc(func(context.Context, model.FetchRequest) (model.FetchResponse, error) {
+		fake.Advance(time.Minute)
+
+		return model.FetchResponse{}, nil
+	}))
+	claim.Code = `ctx.http.fetch("https://example.test/"); ` + valid
+	run(t, r, claim)
+	first := output(t, r, claim.ScriptID)
+	if !strings.Contains(first, "<lastBuildDate>Thu, 01 Jan 2026 10:01:00 +0000</lastBuildDate>") {
+		t.Fatalf("output does not carry the finish time: %s", first)
+	}
+
+	seedCache(t, r, claim.ScriptID, "old")
+	claim.RunID, claim.StartedAt = r.NewID(), fake.Now().UnixMilli()
+	claimJob(t, r, claim)
+	run(t, r, claim)
+
+	status, reason, _, finished, _ := state(t, r, claim.ScriptID)
+	if status != "succeeded" || finished != claim.StartedAt+time.Minute.Milliseconds() {
+		t.Fatalf("status=%s error=%s finish=%d", status, reason, finished)
+	}
+
+	if got := output(t, r, claim.ScriptID); got != first {
+		t.Fatalf("unchanged content replaced output: %s", got)
+	}
+
+	assertCache(t, r, claim.ScriptID, "old", "")
+}
+
+func TestRunWithoutSelfLinkFailsAndKeepsOutput(t *testing.T) {
+	r, fake, claim := fixture(t)
+	run(t, r, claim)
+	previous := output(t, r, claim.ScriptID)
+	fake.Advance(time.Minute)
+	claim.RunID, claim.StartedAt = r.NewID(), fake.Now().UnixMilli()
+	claimJob(t, r, claim)
+	r.Engine = engineFunc(func(context.Context, worker.ParentHost, worker.Start) worker.Result {
+		return worker.Result{XML: []byte("<rss/>")}
+	})
+	run(t, r, claim)
+
+	if status, reason, _, _, _ := state(t, r, claim.ScriptID); status != "failed" || reason != rss.ErrNotRendered.Error() {
+		t.Fatalf("status=%s error=%s", status, reason)
+	}
+
+	if got := output(t, r, claim.ScriptID); got != previous {
+		t.Fatalf("output changed to %s", got)
+	}
 }
 
 func TestRunBoundsCombinedFeedData(t *testing.T) {

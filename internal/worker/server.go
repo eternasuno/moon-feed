@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/eternasuno/moon-feed/internal/clock"
 	"github.com/eternasuno/moon-feed/internal/rss"
 	"github.com/eternasuno/moon-feed/internal/sandbox"
 	"github.com/eternasuno/moon-feed/internal/upstream"
@@ -48,12 +47,12 @@ func execute(ctx context.Context, deps ServeDeps, start Start, r io.Reader, w io
 	}
 	res := sandbox.Run(ctx, start.Code, host, start.Limits)
 
-	result, xml := renderResult(res, deps.Clock, start)
+	result, xml := renderResult(res, start)
 
 	return writeDone(conn, result, xml, trailerLimit(start.Limits))
 }
 
-func renderResult(res sandbox.Result, clock clock.Clock, start Start) (done, []byte) {
+func renderResult(res sandbox.Result, start Start) (done, []byte) {
 	if res.Err != nil {
 		return done{Failed: true, Err: res.Err.Error()}, nil
 	}
@@ -63,13 +62,12 @@ func renderResult(res sandbox.Result, clock clock.Clock, start Start) (done, []b
 		return done{Failed: true, Output: true, Err: err.Error()}, nil
 	}
 
-	built := clock.Now()
-	xml, err := rss.Render(feed, start.SelfURL, built)
+	xml, err := rss.Render(feed, start.SelfURL)
 	if err != nil {
 		return done{Failed: true, Output: true, Err: err.Error()}, nil
 	}
 
-	result := done{ItemCount: len(feed.Items), BuiltUnixMilli: built.UnixMilli()}
+	result := done{ItemCount: len(feed.Items)}
 	if start.WantFeed {
 		result.Feed = feed
 	}

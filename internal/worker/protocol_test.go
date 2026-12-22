@@ -46,7 +46,7 @@ func TestFrameRoundTrip(t *testing.T) {
 		}}},
 		{"cache miss", frame{Kind: kindReply}},
 		{"done with feed", frame{Kind: kindDone, Done: done{
-			XMLBytes: 1 << 32, ItemCount: 1, BuiltUnixMilli: 123,
+			XMLBytes: 1 << 32, ItemCount: 1,
 			Feed: rss.Channel{Title: "News", Link: "https://example.test/", Description: "Updates", Items: []rss.Item{
 				{GUID: "item-1", Title: "Headline", Link: "https://example.test/item", Description: "Summary", PubDate: 0},
 			}},

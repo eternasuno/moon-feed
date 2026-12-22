@@ -272,14 +272,14 @@ func assertRSS(t *testing.T, f routeFixture, id, path string) {
 
 	rec := serveAuth(t, f.api, httptest.NewRequest(http.MethodGet, testOrigin+path, nil), http.StatusOK)
 	if rec.Body.String() != xml || rec.Header().Get("Content-Type") != "application/rss+xml; charset=utf-8" ||
-		rec.Header().Get("Cache-Control") != "max-age=300" || rec.Header().Get("ETag") != `"`+etag+`"` || rec.Header().Get("Content-Security-Policy") != "" {
+		rec.Header().Get("Cache-Control") != "max-age=300" || rec.Header().Get("ETag") != `W/"`+etag+`"` || rec.Header().Get("Content-Security-Policy") != "" {
 		t.Fatalf("unexpected RSS response: %v %s", rec.Header(), rec.Body)
 	}
 
 	conditional := httptest.NewRequest(http.MethodGet, testOrigin+path, nil)
 	conditional.Header.Set("If-None-Match", `W/"`+etag+`"`)
 	cached := serveAuth(t, f.api, conditional, http.StatusNotModified)
-	if cached.Body.Len() != 0 || cached.Header().Get("ETag") != `"`+etag+`"` || cached.Header().Get("Cache-Control") != "max-age=300" {
+	if cached.Body.Len() != 0 || cached.Header().Get("ETag") != `W/"`+etag+`"` || cached.Header().Get("Cache-Control") != "max-age=300" {
 		t.Fatalf("unexpected 304 response: %v %s", cached.Header(), cached.Body)
 	}
 }

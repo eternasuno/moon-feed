@@ -152,7 +152,7 @@ func workerResult(p Process, result *done, xml []byte, localErr error, exit int,
 		return Result{Err: errors.New(result.Err)}
 	}
 
-	run := Result{XML: xml, ItemCount: result.ItemCount, BuiltUnixMilli: result.BuiltUnixMilli}
+	run := Result{XML: xml, ItemCount: result.ItemCount}
 	if wantFeed {
 		// Gob drops empty slices. Validated channels always have an items array.
 		if result.Feed.Items == nil {

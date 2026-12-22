@@ -29,15 +29,14 @@ type renderedItem struct {
 
 func TestRenderRSS(t *testing.T) {
 	ch := rss.Channel{
-		Title: "Feed <&\x01", Link: "https://example.com/?x=1&y=2\uffff", Description: "<b>Feed</b><script>bad()</script>",
+		Title: "Feed <&</atom:link>\x01", Link: "https://example.com/?x=1&y=2\uffff", Description: "<b>Feed</b><script>bad()</script>",
 		Items: []rss.Item{
 			{GUID: "one<&", Title: "Item\x00 <&", Link: "https://example.com/1", Description: "<em>Keep</em><script>bad()</script>\x01", PubDate: -1000},
 			{GUID: "two", Title: "Second"},
 		},
 	}
 	selfURL := "https://example.com/rss/id.xml?x=1&y=2"
-	built := time.Date(2026, 12, 2, 4, 0, 0, 0, time.FixedZone("UTC+1", 3600))
-	body, err := rss.Render(ch, selfURL, built)
+	body, err := rss.Render(ch, selfURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +50,17 @@ func TestRenderRSS(t *testing.T) {
 		LastBuildDate string         `xml:"channel>lastBuildDate"`
 		Items         []renderedItem `xml:"channel>item"`
 	}
-	if err := xml.Unmarshal(body, &doc); err != nil {
+	built := time.Date(2026, 12, 2, 4, 0, 0, 0, time.FixedZone("UTC+1", 3600))
+	stamped, err := rss.Stamp(body, built)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if doc.Version != "2.0" || doc.Title != "Feed <&" ||
+	if err := xml.Unmarshal([]byte(stamped), &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	if doc.Version != "2.0" || doc.Title != "Feed <&</atom:link>" ||
 		doc.Description != "<b>Feed</b>" || doc.LastBuildDate != "Wed, 02 Dec 2026 03:00:00 +0000" {
 		t.Errorf("unexpected RSS channel: %+v", doc)
 	}

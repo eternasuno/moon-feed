@@ -59,7 +59,7 @@ golua v0.4.1 passes the allowlist, Lua 5.5, infinite loop, table growth, long st
 4. **Fetch on demand**. The first `ctx.feeds()` call fetches every selected feed in the snapshot with a plain GET through the egress policy, within the run deadline and the response size limit. A fetch succeeds only if the body parses as RSS or Atom; a valid feed with no items succeeds. Any failed fetch makes `ctx.feeds()` raise an error, which fails the run. A run that never calls `ctx.feeds()` fetches nothing; later calls return the same data.
 5. **Build input**. For each feed: take the first N upstream items in list order, compute item IDs, keep the first occurrence of each item ID. Feeds are ordered by creation time, then id.
 6. **Validate and render**. Validate the return value (section 5) and render the RSS document before committing anything.
-7. **Commit**. One write transaction checks that the job still owns the run ID, updates the schedule and records the result in run history. On success it also replaces the output and sweeps the cache, even if the configuration changed during the run. If the job is gone or belongs to another run, the commit writes nothing.
+7. **Commit**. One write transaction checks that the job still owns the run ID, updates the schedule and records the result in run history. On success it also replaces the output if its content changed and sweeps the cache, even if the configuration changed during the run. If the job is gone or belongs to another run, the commit writes nothing.
 8. **Failure**. Fetch failures, Lua errors, resource limits and invalid return values fail the run. The previous output stays and the script shows the latest failure reason. Failed runs follow the same scheduling rules as successful runs. The newest 50 scheduled runs are kept with bounded error messages.
 
 **Item ID**: lowercase hex SHA-256 over the configured feed ID and the upstream `title`, `description`, `content`, `link` in that order, each encoded as a presence byte plus length-prefixed UTF-8. A missing or empty upstream field is nil (feed parsers cannot tell them apart). Including the feed ID makes the ID unique across feeds, so scripts use it directly as `guid` and in cache keys. Changing any of the four fields, or re-creating the feed, produces a new ID. `ctx.hash` uses the same framing and does distinguish nil from the empty string.
@@ -157,8 +157,8 @@ Functions are grouped by domain: run primitives (`feeds`, `log`, `cache`, `hash`
 ## 7. Output
 
 - Each script’s RSS 2.0 output is served at `APP_URL/rss/{id}.xml`, where `id` is immutable. Renaming, editing or enabling protection keeps the URL.
-- The output is the rendered result of the latest successful run, replaced as a whole. Before any success, a public or authorized request returns 404. After script deletion the URL returns 404.
-- The worker validates and renders the returned channel with the feed self URL built from `APP_URL`. Its clock supplies `lastBuildDate` after validation and the service stores the same time as `built_at`. Validation and rendering errors bypass secret redaction.
+- The output is the rendered result of the latest successful run. Changed content replaces it as a whole. Before any success, a public or authorized request returns 404. After script deletion the URL returns 404.
+- The worker validates and renders the returned channel with the feed self URL built from `APP_URL`. The service publishes only changed content: a run with the same result keeps the stored XML and ETag. `lastBuildDate` and `Last-Modified` are the finish time of the run that last changed the content. Trial XML has no `lastBuildDate`. Validation and rendering errors bypass secret redaction.
 - The worker refuses to send rendered XML larger than 4 × the VM memory limit + 32 MiB. If the XML exceeds this cap or SQLite cannot store it because of its size, the run fails with `rendered RSS is too large to store`. The previous output stays and the scheduler continues.
 - Channel `title`, `link`, `description` come from the return value. Items keep the returned order.
 - `guid` is emitted with `isPermaLink="false"`; `pubDate` is RFC 822; `description` is sanitized HTML rendered as `<description>`. Text is escaped and characters forbidden in XML are removed from every field except `guid`.
@@ -205,7 +205,7 @@ These are deliberately absent; each row names the need that would justify it.
 | Feature | Would be needed when |
 | --- | --- |
 | Coalescing concurrent fetches of the same URL | Several scripts share a feed and upstreams rate-limit |
-| Conditional requests (ETag / Last-Modified) | Full fetches cost too much bandwidth |
+| Conditional requests to upstream feeds (ETag / Last-Modified) | Full fetches cost too much bandwidth |
 | Time-based statistics on the home page (runs in the last 24 h, success rate) | Trends across runs matter more than the per-script history |
 | `ctx.re`, `ctx.text`, `ctx.url`, `ctx.time.format`, strftime-style time layouts, `markdown(html)` | Specific scripts need them |
 | Upstream author, categories, enclosures in the input | Scripts need them; enclosures would allow podcast output |
