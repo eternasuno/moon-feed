@@ -172,7 +172,7 @@ const FilePicker = (props: { state: ImportState; pending: boolean }) => {
     <label class="grid min-w-0 gap-2">
       {t('feeds.import.file')}
       <input
-        class="file-input w-full min-w-0"
+        class="file-input w-full min-w-0 not-focus-visible:outline-none file:m-0 file:me-3 file:h-full file:border-0 file:border-e file:border-base-300"
         type="file"
         accept=".opml,.xml,text/xml,application/xml"
         disabled={props.pending}
