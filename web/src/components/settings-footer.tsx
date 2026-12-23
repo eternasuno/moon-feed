@@ -55,7 +55,7 @@ export const DeleteSecret = (props: { name: SecretName }) => {
 
   return (
     <button
-      class="btn btn-error btn-outline"
+      class="btn btn-sm btn-ghost text-error"
       type="submit"
       name={clearField(props.name)}
       value="1"

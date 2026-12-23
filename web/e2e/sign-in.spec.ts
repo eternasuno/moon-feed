@@ -15,5 +15,6 @@ test('Sign in', async ({ page }) => {
   ).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL('/');
+  await page.getByRole('button', { name: '偏好设置' }).click();
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
 });
