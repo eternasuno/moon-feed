@@ -14,8 +14,7 @@ type SettingsProps = {
 type LimitsProps = Pick<SettingsProps, 'initial' | 'defaults' | 'error'>;
 
 export const ScriptSettings = (props: SettingsProps) => (
-  <div class="@container grid min-w-0 w-full divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
-    <ScheduledRuns initial={props.initial} error={props.error} />
+  <div class="@container grid min-w-0 w-full divide-y divide-base-300">
     <RunLimits
       initial={props.initial}
       defaults={props.defaults}
@@ -30,44 +29,11 @@ export const ScriptSettings = (props: SettingsProps) => (
 );
 
 const SettingsGroup = (props: { title: string; children: JSX.Element }) => (
-  <section class="grid min-w-0 gap-4 p-5 sm:p-6">
+  <section class="grid min-w-0 gap-4 py-5 first:pt-0 last:pb-0">
     <h2 class="text-base font-semibold">{props.title}</h2>
     {props.children}
   </section>
 );
-
-const ScheduledRuns = (props: Pick<SettingsProps, 'initial' | 'error'>) => {
-  const { t } = useI18n();
-  const id = createUniqueId();
-  const error = () => fieldError(props.error, 'status');
-  const [scheduled, setScheduled] = createSignal(
-    () => props.initial.status === 'active'
-  );
-
-  return (
-    <div class="grid gap-4 p-5 sm:p-6">
-      <label class="flex cursor-pointer items-center gap-3 text-sm font-medium">
-        <input
-          type="checkbox"
-          role="switch"
-          class="toggle toggle-primary toggle-sm"
-          name="status"
-          value="active"
-          defaultChecked={props.initial.status === 'active'}
-          aria-checked={scheduled() ? 'true' : 'false'}
-          onChange={(event) => setScheduled(event.currentTarget.checked)}
-          aria-invalid={error() ? 'true' : undefined}
-          aria-describedby={error() ? `${id} ${id}-error` : id}
-        />
-        {t('script.scheduled')}
-      </label>
-      <p id={id} class="-mt-2 text-sm text-base-content/60">
-        {t('script.scheduledHint')}
-      </p>
-      <FieldError id={`${id}-error`} error={error()} />
-    </div>
-  );
-};
 
 const OutputAuthentication = (props: {
   initial: boolean;
@@ -125,10 +91,10 @@ const RunLimits = (props: LimitsProps) => {
 
   return (
     <SettingsGroup title={t('script.limits')}>
-      <p class="-mt-2 text-sm text-base-content/60">
+      <p class="-mt-2 text-sm text-base-content/70">
         {t('script.limits.hint')}
       </p>
-      <div class="grid gap-x-6 gap-y-5 @md:grid-cols-2">
+      <div class="grid gap-x-6 gap-y-5 @lg:grid-cols-2">
         <InheritableNumberField
           name="interval_min"
           label={t('script.interval')}

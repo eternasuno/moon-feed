@@ -34,12 +34,12 @@ const focusField = (form: HTMLFormElement, name: string) => {
 type WorkspaceRefs = {
   form?: HTMLFormElement;
   editorHost?: HTMLElement;
-  drawer?: HTMLDialogElement;
+  output?: HTMLDivElement;
   revealFeeds?: () => void;
 };
 
 export const useEditorErrors = (refs: WorkspaceRefs) => {
-  const [tab, setTab] = createSignal<WorkspaceTab>('edit', {
+  const [tab, setTab] = createSignal<WorkspaceTab>('preview', {
     name: 'workspace tab',
   });
   const [fieldError, setFieldError] = createSignal<unknown>(null, {
@@ -53,15 +53,10 @@ export const useEditorErrors = (refs: WorkspaceRefs) => {
     setSaveError(null);
   };
   const reveal = (
-    target: 'settings' | 'header' | 'edit' | 'feeds',
+    target: 'settings' | 'header' | 'code' | 'feeds',
     focus: () => void
   ) => {
-    if (target === 'settings') {
-      if (!refs.drawer?.open) refs.drawer?.showModal();
-    } else {
-      refs.drawer?.close();
-    }
-    if (target === 'edit' || target === 'feeds') setTab('edit');
+    if (target === 'settings') setTab('settings');
 
     flush();
     if (target === 'feeds') refs.revealFeeds?.();
@@ -125,16 +120,8 @@ export const useWorkspace = (props: WorkspaceProps) => {
     onFieldEdit: onEdit,
     actions,
     refs,
-    openSettings: openDrawer(refs),
   };
 };
-
-const openDrawer =
-  (refs: WorkspaceRefs) => (button: HTMLButtonElement, field?: 'status') => {
-    button.focus();
-    refs.drawer?.showModal();
-    if (field && refs.form) focusField(refs.form, field);
-  };
 
 const useEditorAvailability = (
   editor: ReturnType<typeof useScriptEditor>['editor'],
@@ -152,11 +139,7 @@ const useSaveShortcut = (save: () => void) => {
     const shortcut = (event: KeyboardEvent) => {
       const saves =
         (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's';
-      if (
-        !saves ||
-        document.querySelector('dialog[open]:not([data-settings-drawer])')
-      )
-        return;
+      if (!saves || document.querySelector('dialog[open]')) return;
 
       event.preventDefault();
       save();
@@ -203,14 +186,14 @@ const revealEditorError = (
   if (line === 'deleted') return 'deleted';
   if (typeof line !== 'number') {
     if (kind === 'save' && fieldError(error, 'code')) {
-      errors.reveal('edit', () => session.view.focus());
+      errors.reveal('code', () => session.view.focus());
       return 'editor';
     }
     return;
   }
   if (kind === 'trial') highlightScriptError(session.view, line);
   else
-    errors.reveal('edit', () => {
+    errors.reveal('code', () => {
       highlightScriptError(session.view, line);
       session.view.focus();
     });
@@ -244,7 +227,7 @@ const revealSaveAlert = (
   refs: WorkspaceRefs,
   error: unknown
 ) => {
-  errors.reveal(fieldError(error, 'code') ? 'edit' : 'header', () =>
+  errors.reveal(fieldError(error, 'code') ? 'code' : 'header', () =>
     refs.form?.querySelector<HTMLElement>('[data-save-error]')?.focus()
   );
 };

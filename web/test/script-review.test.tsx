@@ -6,7 +6,7 @@ import { list } from '../src/api/feeds';
 import * as scripts from '../src/api/scripts';
 import type { TrialResult } from '../src/api/types';
 import { findEditor, replaceCode } from './editor';
-import { deferred, makeFeed, makeScriptDetail } from './fixtures';
+import { deferred, makeFeed, makeScriptDetail, trialSuccess } from './fixtures';
 import { renderApp } from './render';
 
 const detail = makeScriptDetail();
@@ -48,6 +48,23 @@ test('clears a persisted local draft when the code matches the saved script', as
   expect(localStorage.getItem(draftKey)).toBeNull();
 });
 
+test('a completed trial leaves the newly selected tab open', async () => {
+  const run = deferred<TrialResult>();
+  vi.mocked(scripts.trial).mockReturnValueOnce(run.promise);
+  const { user } = renderApp(route);
+  await findEditor();
+  await user.click(screen.getByRole('button', { name: 'Trial run' }));
+  expect(await screen.findByText('Running trial…')).toBeVisible();
+  const settings = screen.getByRole('tab', { name: 'Settings' });
+  await user.click(settings);
+  run.resolve(trialSuccess);
+  const result = await screen.findByText('Trial feed');
+  expect(result).not.toBeVisible();
+  expect(settings).toHaveAttribute('aria-selected', 'true');
+  await user.click(screen.getByRole('tab', { name: 'Preview' }));
+  expect(result).toBeVisible();
+});
+
 test('keeps a stale trial feed error on the trial result', async () => {
   const run = deferred<TrialResult>();
   const message = 'A trial feed no longer exists';
@@ -60,25 +77,25 @@ test('keeps a stale trial feed error on the trial result', async () => {
   const feed = screen.getByRole('checkbox', { name: 'Example News' });
   expect(feed).toBeChecked();
   await user.click(feed);
-  const codeTab = screen.getByRole('tab', { name: 'Edit' });
-  await user.click(codeTab);
+  const previewTab = screen.getByRole('tab', { name: 'Preview' });
+  await user.click(previewTab);
   run.reject(new ApiError('validation', message, 422, 'feed_ids'));
 
   expect(
     await screen.findByRole('heading', { name: 'Trial result' })
   ).toBeVisible();
-  const panel = screen.getByRole('tabpanel', { name: 'Edit' });
+  const panel = screen.getByRole('tabpanel', { name: 'Preview' });
   expect(within(panel).getByRole('alert')).toHaveTextContent(message);
-  expect(codeTab).toHaveFocus();
+  expect(previewTab).toHaveFocus();
   expect(picker).not.toHaveAttribute('aria-invalid');
   expect(feed).not.toHaveAttribute('aria-invalid');
 });
 
-test('shows the unsaved draft notice on Edit and Run history', async () => {
+test('shows the unsaved draft notice on Preview and Run history', async () => {
   const { user } = renderApp(route);
   replaceCode(await findEditor(), localCode);
   flush();
-  for (const name of ['Run history', 'Edit']) {
+  for (const name of ['Run history', 'Preview']) {
     await user.click(screen.getByRole('tab', { name }));
     expect(screen.getByText('Unsaved changes')).toBeVisible();
   }

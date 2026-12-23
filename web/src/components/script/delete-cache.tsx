@@ -22,7 +22,7 @@ export const DeleteSelection = (props: SelectionProps) => {
       <span role="status">{t('script.cacheSelected', { count: count() })}</span>
       <button
         type="button"
-        class="btn btn-error btn-outline btn-sm ms-auto"
+        class="btn btn-ghost hover:bg-error hover:text-error-content btn-sm ms-auto"
         aria-haspopup="dialog"
         onClick={() => {
           deletion.clearError();

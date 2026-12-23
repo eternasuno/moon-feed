@@ -29,15 +29,12 @@ const RunList = (props: { scriptId: string }) => {
     <Show
       when={runs().length}
       fallback={
-        <p class="rounded-box border border-base-300 bg-base-100 p-6 text-center text-sm text-base-content/70">
+        <p class="py-6 text-center text-sm text-base-content/70">
           {t('script.noRuns')}
         </p>
       }
     >
-      <ul
-        class="divide-y divide-base-300 rounded-box border border-base-300 bg-base-100"
-        aria-label={t('script.history')}
-      >
+      <ul class="divide-y divide-base-300" aria-label={t('script.history')}>
         <For each={runs()}>
           {(run) => <RunRow scriptId={props.scriptId} run={run} />}
         </For>

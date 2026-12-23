@@ -34,14 +34,14 @@ export const FeedOption = (props: {
           </span>
           <span
             id={`${id}-url`}
-            class="truncate font-mono text-xs text-base-content/60"
+            class="truncate font-mono text-xs text-base-content/70"
           >
             {props.feed.url}
           </span>
         </span>
         <span
           id={`${id}-items`}
-          class="shrink-0 text-xs text-base-content/60 tabular-nums"
+          class="shrink-0 text-xs text-base-content/70 tabular-nums"
         >
           {t('feeds.itemCount', { count: items() })}
         </span>

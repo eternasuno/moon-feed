@@ -91,11 +91,7 @@ export const openNewScript = async (page: Page, name: string) => {
 };
 
 export const openSettings = async (page: Page) => {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-};
-
-export const closeSettings = async (page: Page) => {
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('tab', { name: '设置', exact: true }).click();
 };
 
 export const saveScript = async (page: Page) => {
@@ -113,16 +109,13 @@ export const saveScript = async (page: Page) => {
 };
 
 export const saveSchedule = async (page: Page, enabled: boolean) => {
-  await openSettings(page);
   const schedule = page.getByRole('switch', { name: '定时运行', exact: true });
   await expect(schedule).toBeChecked({ checked: !enabled });
   await schedule.click();
-  await closeSettings(page);
   await saveScript(page);
 };
 
 export const enterCode = async (page: Page, code: string) => {
-  await page.getByRole('tab', { name: '编辑', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Lua 脚本', exact: true });
   await editor.press('ControlOrMeta+a');
   await page.keyboard.insertText(code);

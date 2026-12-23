@@ -5,14 +5,16 @@ import { list } from '../api/feeds';
 import { get } from '../api/scripts';
 import type { ScriptDetail } from '../api/types';
 import { AsyncBoundary } from '../components/feedback';
-import { CodePanel } from '../components/script/code-panel';
+import { CodePanel, RunOutput } from '../components/script/code-panel';
+import { DeleteScript } from '../components/script/delete-script';
 import { LeaveDialog, useLeaveGuard } from '../components/script/leave-dialog';
 import { RunHistory } from '../components/script/run-history';
 import { ScriptCache } from '../components/script/script-cache';
 import { ScriptHeader } from '../components/script/script-header';
-import { SettingsDrawer } from '../components/script/settings-drawer';
+import { ScriptSettings } from '../components/script/script-settings';
 import {
   useWorkspace,
+  type Workspace,
   type WorkspaceProps,
 } from '../components/script/use-workspace';
 import {
@@ -67,15 +69,13 @@ const LoadedScript = (props: { id: string }) => {
 const ScriptWorkspace = (props: WorkspaceProps) => {
   const workspace = useWorkspace(props);
   const guard = useLeaveGuard(workspace);
-  const tabs = useWorkspaceTabs();
-  const { errors } = workspace;
 
   return (
     <form
       ref={(form) => {
         workspace.refs.form = form;
       }}
-      class="grid min-w-0 gap-6"
+      class="flex min-w-0 flex-1 flex-col tabular-nums workbench:min-h-0"
       novalidate
       onSubmit={workspace.actions.save}
       onInput={workspace.onFieldEdit}
@@ -83,26 +83,51 @@ const ScriptWorkspace = (props: WorkspaceProps) => {
     >
       <ScriptHeader workspace={workspace} />
       <LeaveDialog guard={guard} />
-      <SettingsDrawer
-        {...props}
-        workspace={workspace}
-        onDeleted={guard.discard}
-      />
+      <div class="grid min-w-0 flex-1 workbench:min-h-0 workbench:grid-cols-[minmax(0,3fr)_minmax(24rem,2fr)] workbench:grid-rows-[minmax(0,1fr)]">
+        <CodePanel workspace={workspace} />
+        <Inspector {...props} workspace={workspace} onDeleted={guard.discard} />
+      </div>
+    </form>
+  );
+};
+
+const Inspector = (
+  props: WorkspaceProps & { workspace: Workspace; onDeleted: () => void }
+) => {
+  const tabs = useWorkspaceTabs();
+  const { errors, saved, blocked } = props.workspace;
+
+  return (
+    <div class="flex min-w-0 flex-col border-t border-base-300 bg-base-100 workbench:min-h-0 workbench:border-t-0 workbench:border-s">
       <WorkspaceTabs
         {...tabs}
         selected={errors.tab()}
         onSelect={errors.setTab}
       />
-      <WorkspacePanel {...tabs} tab="edit" selected={errors.tab()}>
-        <CodePanel workspace={workspace} />
+      <WorkspacePanel {...tabs} tab="preview" selected={errors.tab()}>
+        <RunOutput workspace={props.workspace} />
+      </WorkspacePanel>
+      <WorkspacePanel {...tabs} tab="settings" selected={errors.tab()}>
+        <fieldset class="grid min-w-0 gap-5" disabled={blocked()}>
+          <ScriptSettings
+            initial={props.initial}
+            defaults={props.defaults}
+            error={errors.fieldError()}
+          />
+          <DeleteScript
+            script={saved()}
+            disabled={blocked()}
+            onDeleted={props.onDeleted}
+          />
+        </fieldset>
       </WorkspacePanel>
       <SavedPanels
         tabs={tabs}
         active={errors.tab()}
-        script={workspace.saved()}
+        script={saved()}
         defaultLimit={props.defaults.default_cache_mib}
       />
-    </form>
+    </div>
   );
 };
 

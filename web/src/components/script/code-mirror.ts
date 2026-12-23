@@ -49,7 +49,7 @@ const themeHighlight = HighlightStyle.define([
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--color-secondary)' },
   {
     tag: tags.comment,
-    color: 'color-mix(in oklab, var(--color-base-content) 50%, transparent)',
+    color: 'color-mix(in oklab, var(--color-base-content) 70%, transparent)',
     fontStyle: 'italic',
   },
   {
@@ -61,13 +61,9 @@ const themeHighlight = HighlightStyle.define([
 
 const activeLine = 'color-mix(in oklab, var(--color-primary) 7%, transparent)';
 
-// The code panel sets --editor-height to match the editor and output pane
-// heights side by side. Long scripts scroll inside the editor.
-const editorHeight = 'var(--editor-height, min(28rem, 60dvh))';
-
 const editorTheme = EditorView.theme({
-  '&': { height: editorHeight, fontSize: '0.875rem' },
-  // The editor card draws the focus ring; CodeMirror's dotted outline would
+  '&': { height: 'var(--editor-height)', fontSize: '0.875rem' },
+  // The editor pane draws the focus ring; CodeMirror's dotted outline would
   // only add a line under the toolbar.
   '&.cm-focused': { outline: 'none' },
   // Content and gutter fill the editor, so the gutter rule runs its full
@@ -79,7 +75,7 @@ const editorTheme = EditorView.theme({
   '.cm-gutters': {
     backgroundColor: 'transparent',
     borderRight: '1px solid var(--color-base-300)',
-    color: 'color-mix(in oklab, var(--color-base-content) 50%, transparent)',
+    color: 'color-mix(in oklab, var(--color-base-content) 70%, transparent)',
   },
   '.cm-gutter.cm-lineNumbers .cm-gutterElement': { padding: '0 0.75rem' },
   // The same tint across the gutter and the line, so the current line reads

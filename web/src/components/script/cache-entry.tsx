@@ -87,7 +87,7 @@ const ValuePreview = (props: { entry: CacheEntryDetail }) => {
           })}
         </p>
       </Show>
-      <div class="group relative min-w-0">
+      <div class="relative min-w-0">
         <section
           aria-label={t('script.cacheValue')}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling of large cache values
@@ -99,7 +99,7 @@ const ValuePreview = (props: { entry: CacheEntryDetail }) => {
           </pre>
         </section>
         <CopyButton
-          class="btn btn-sm btn-square absolute top-2 right-6 border-base-300 bg-base-100 shadow-sm hover:opacity-100 pointer-fine:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+          class="btn btn-sm btn-square absolute top-2 right-6 border-base-300 bg-base-100"
           text={props.entry.value}
           label={t('script.cacheCopy')}
         />

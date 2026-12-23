@@ -34,13 +34,17 @@ const open = async () => {
   return { user, editor };
 };
 
-const drawerFields = () => {
-  const drawer = within(screen.getByRole('dialog'));
-  const switches = drawer.getAllByRole('switch');
-  const limits = drawer.getAllByRole('spinbutton');
-  expect(switches).toHaveLength(6);
+const settingsFields = () => {
+  const panel = within(screen.getByRole('tabpanel', { name: 'Settings' }));
+  const switches = panel.getAllByRole('switch');
+  const limits = panel.getAllByRole('spinbutton');
+  expect(switches).toHaveLength(5);
   expect(limits).toHaveLength(4);
-  return [...switches, ...limits];
+  return [
+    screen.getByRole('switch', { name: 'Scheduled runs' }),
+    ...switches,
+    ...limits,
+  ];
 };
 
 const pickerFields = () => [
@@ -66,16 +70,21 @@ const watchLoading = () => {
 };
 
 test.each([
-  { panel: 'settings', name: 'Settings', fields: drawerFields },
-  { panel: 'feed picker', name: /^Feeds:/, fields: pickerFields },
+  { panel: 'settings', role: 'tab', name: 'Settings', fields: settingsFields },
+  {
+    panel: 'feed picker',
+    role: 'button',
+    name: /^Feeds:/,
+    fields: pickerFields,
+  },
 ])(
   'saving with $panel open locks inputs and keeps the editor mounted',
-  async ({ name, fields }) => {
+  async ({ role, name, fields }) => {
     const patch = deferred<typeof detail>();
     vi.mocked(update).mockReturnValueOnce(patch.promise);
     const { user, editor } = await open();
     await user.type(nameInput(), 'x');
-    await user.click(screen.getByRole('button', { name }));
+    await user.click(screen.getByRole(role, { name }));
     const button = save();
     const sawLoading = watchLoading();
     try {

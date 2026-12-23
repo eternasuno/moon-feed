@@ -48,7 +48,7 @@ const reportInvalid = (
   errors: ActionInputs['errors'],
   invalid: HTMLInputElement
 ) => {
-  const target = invalid.closest('[data-settings-drawer]')
+  const target = invalid.closest('[data-settings-panel]')
     ? 'settings'
     : 'header';
   errors.reveal(target, () => {
@@ -96,6 +96,7 @@ export const createWorkspaceActions = (state: ActionInputs) => ({
       return;
     }
 
+    state.errors.setTab('preview');
     state.errors.setFieldError(null);
     const dispose = session.startSubmission('trial');
     void state.preview
