@@ -9,6 +9,7 @@ import {
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { DocsButton } from '../components/docs-dialog';
 import { AsyncBoundary, EmptyState } from '../components/feedback';
+import { Icon } from '../components/icons';
 import { PageHeader } from '../components/page-header';
 import { RelativeTime, useNow } from '../components/time';
 import { useToast } from '../components/toast';
@@ -24,7 +25,7 @@ export const TokensPage = () => {
   const catalog = useCatalog<TokenAction, ApiToken>(list);
 
   return (
-    <section class="grid min-w-0 gap-6">
+    <section class="@container grid min-w-0 gap-6">
       <PageHeader
         title={t('nav.tokens')}
         actions={
@@ -91,6 +92,7 @@ const TokenList = (props: { tokens: Array<ApiToken>; onOpen: OpenAction }) => {
 const TokenRow = (props: { token: ApiToken; onOpen: OpenAction }) => {
   const { t } = useI18n();
   const now = useNow();
+  const deleteLabel = () => t('tokens.deleteNamed', { name: props.token.name });
   const expired = () => {
     const { expired, expires_at } = props.token;
 
@@ -98,23 +100,22 @@ const TokenRow = (props: { token: ApiToken; onOpen: OpenAction }) => {
   };
 
   return (
-    <li class="grid min-w-0 gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5">
+    <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-5 gap-y-2 px-4 py-4 sm:px-5 @3xl:grid-cols-[minmax(0,1fr)_8rem_8rem_8rem_auto] @3xl:items-center">
       <div class="grid min-w-0 gap-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 class="wrap-anywhere font-semibold">{props.token.name}</h2>
+        <h2 class="wrap-anywhere font-semibold">{props.token.name}</h2>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <code class="text-base-content/70">••••{props.token.hint}</code>
           <Show when={expired()}>
-            <span class="badge badge-warning badge-sm">
-              {t('tokens.expired')}
-            </span>
+            <span class="text-warning">{t('tokens.expired')}</span>
           </Show>
         </div>
-        <TokenTimes token={props.token} />
       </div>
+      <TokenTimes token={props.token} />
       <button
         type="button"
-        class="btn btn-ghost btn-sm w-fit self-start text-error hover:bg-error/10 sm:-my-1"
-        aria-label={t('tokens.deleteNamed', { name: props.token.name })}
+        class="btn btn-ghost btn-sm btn-square col-start-2 row-start-1 self-start @3xl:col-start-5 @3xl:self-center hover:bg-error/10 hover:text-error"
+        aria-label={deleteLabel()}
+        title={deleteLabel()}
         aria-haspopup="dialog"
         onClick={(event) =>
           props.onOpen(
@@ -123,7 +124,7 @@ const TokenRow = (props: { token: ApiToken; onOpen: OpenAction }) => {
           )
         }
       >
-        {t('tokens.delete')}
+        <Icon name="trash" />
       </button>
     </li>
   );
@@ -133,15 +134,17 @@ const TokenTimes = (props: { token: ApiToken }) => {
   const { t } = useI18n();
 
   return (
-    <dl class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-      <div class="flex flex-wrap gap-x-2">
-        <dt class="text-base-content/70">{t('tokens.createdAt')}</dt>
+    <dl class="contents text-sm tabular-nums">
+      <div class="col-span-full flex flex-wrap gap-x-2 @3xl:col-auto @3xl:flex-col">
+        <dt class="text-base-content/70 @3xl:text-xs">
+          {t('tokens.createdAt')}
+        </dt>
         <dd>
           <RelativeTime value={props.token.created_at} />
         </dd>
       </div>
-      <div class="flex flex-wrap gap-x-2">
-        <dt class="text-base-content/70">{t('tokens.expiry')}</dt>
+      <div class="col-span-full flex flex-wrap gap-x-2 @3xl:col-auto @3xl:flex-col">
+        <dt class="text-base-content/70 @3xl:text-xs">{t('tokens.expiry')}</dt>
         <dd>
           <Show
             when={props.token.expires_at !== null}
@@ -151,8 +154,10 @@ const TokenTimes = (props: { token: ApiToken }) => {
           </Show>
         </dd>
       </div>
-      <div class="flex flex-wrap gap-x-2">
-        <dt class="text-base-content/70">{t('tokens.lastUsed')}</dt>
+      <div class="col-span-full flex flex-wrap gap-x-2 @3xl:col-auto @3xl:flex-col">
+        <dt class="text-base-content/70 @3xl:text-xs">
+          {t('tokens.lastUsed')}
+        </dt>
         <dd>
           <Show
             when={props.token.last_used_at !== null}

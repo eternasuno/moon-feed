@@ -102,11 +102,16 @@ const Stat = (props: {
   const { locale } = useI18n();
 
   return (
-    <div class={['grid min-w-0 content-start gap-1', props.class]}>
+    <div
+      class={[
+        'grid min-w-0 content-start gap-1 @2xl:px-4 @2xl:first:ps-0 @2xl:last:pe-0',
+        props.class,
+      ]}
+    >
       <div class="text-sm text-base-content/70">{props.label}</div>
       <div
         class={[
-          'text-xl font-semibold tracking-tight tabular-nums wrap-anywhere @2xl:text-2xl',
+          'text-2xl font-semibold tabular-nums wrap-anywhere',
           { 'text-error': props.tone === 'error' },
         ]}
       >
@@ -133,7 +138,7 @@ const Overview = (props: { counts: Stats }) => {
   return (
     <section
       aria-label={t('home.stats')}
-      class="grid grid-cols-2 gap-x-6 gap-y-4 @2xl:grid-cols-5"
+      class="grid grid-cols-2 gap-x-6 gap-y-4 @2xl:grid-cols-5 @2xl:gap-x-0 @2xl:divide-x @2xl:divide-base-300"
     >
       <Stat
         label={t('home.total')}
@@ -183,20 +188,25 @@ const ScriptFilter = (props: {
   );
 
   return (
-    <fieldset class="join" aria-label={t('home.filter')}>
+    <fieldset
+      class="flex min-w-0 flex-wrap gap-1"
+      aria-label={t('home.filter')}
+    >
       <For each={filters}>
         {(filter) => (
           <button
             type="button"
             class={[
-              'btn join-item btn-sm',
-              props.filter === filter ? 'btn-primary btn-soft' : 'btn-ghost',
+              'btn btn-ghost btn-sm',
+              props.filter === filter
+                ? 'bg-base-300 text-base-content'
+                : 'text-base-content/70',
             ]}
             aria-pressed={props.filter === filter ? 'true' : 'false'}
             onClick={() => props.onFilter(filter)}
           >
             {t(`home.filter.${filter}`)}
-            <span class="tabular-nums opacity-70">
+            <span class="tabular-nums text-base-content/70">
               {counts()[filter].toLocaleString(locale())}
             </span>
           </button>

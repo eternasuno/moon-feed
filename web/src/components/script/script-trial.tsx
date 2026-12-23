@@ -153,7 +153,7 @@ const TrialFeedMeta = (props: { feed: TrialFeed }) => {
     );
 
   return (
-    <section class="grid min-w-0 gap-1.5 rounded-box bg-base-200/60 p-4 text-sm wrap-anywhere">
+    <section class="grid min-w-0 gap-1.5 text-sm wrap-anywhere">
       <h3 class="flex items-center gap-2 text-base font-semibold">
         <Icon name="rss" class="size-4 shrink-0 text-primary" />
         {props.feed.title || t('script.untitled')}
@@ -167,7 +167,7 @@ const TrialFeedMeta = (props: { feed: TrialFeed }) => {
         </p>
       </Show>
       <Show when={props.feed.items.length}>
-        <p class="mt-1 text-xs text-base-content/60">
+        <p class="mt-1 text-xs text-base-content/70">
           <span>{t('script.latestItem')}</span>{' '}
           <RelativeTime value={latestItemDate()} />
         </p>

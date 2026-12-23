@@ -2,7 +2,7 @@ import { createUniqueId, type ParentProps } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { TabList } from '../tab-list';
 
-export type WorkspaceTab = 'edit' | 'history' | 'cache';
+export type WorkspaceTab = 'preview' | 'settings' | 'history' | 'cache';
 
 export const useWorkspaceTabs = () => {
   const id = createUniqueId();
@@ -21,7 +21,8 @@ type TabProps = TabIds & {
 };
 
 const tabLabels = {
-  edit: 'script.edit',
+  preview: 'script.preview',
+  settings: 'nav.settings',
   history: 'script.history',
   cache: 'script.cacheTab',
 } as const;
@@ -31,7 +32,7 @@ export const WorkspaceTabs = (props: TabProps) => {
 
   return (
     <TabList
-      tabs={['edit', 'history', 'cache']}
+      tabs={['preview', 'settings', 'history', 'cache']}
       label={t('scripts.title')}
       labelOf={(tab) => t(tabLabels[tab])}
       selected={props.selected}
@@ -52,6 +53,8 @@ export const WorkspacePanel = (
 ) => (
   <section
     role="tabpanel"
+    data-settings-panel={props.tab === 'settings' ? '' : undefined}
+    class="min-w-0 flex-1 p-4 sm:p-5 workbench:min-h-0 workbench:overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
     id={props.panelId(props.tab)}
     aria-labelledby={props.tabId(props.tab)}
     // biome-ignore lint/a11y/noNoninteractiveTabindex: tabpanel per WAI-ARIA tabs pattern

@@ -5,44 +5,79 @@
 }
 
 /*
- * Tweaks on top of the built-in winter and night themes. Pages sit on
- * base-200, cards and panels on base-100, and base-300 draws borders, so both
- * themes keep those three levels clearly apart. Status colours are mid-tone so
- * soft badges, alerts and error text stay readable on either background.
- * Night surfaces are a low-chroma graphite so the primary blue stays the one
- * accent.
+ * Day is night-ink on moonlit paper; night is pale moonlight on a night sky.
+ * Pages sit on base-200, surfaces on base-100, and base-300 draws borders.
+ * Status colours double as text, so they keep 4.5:1 on base-100 and base-200.
  */
 @plugin "daisyui/theme" {
   name: "winter";
   default: true;
-  --color-base-200: oklch(97% 0.012 255);
-  --color-base-300: oklch(91.5% 0.018 258);
-  --color-base-content: oklch(30% 0.045 260);
-  --color-primary-content: oklch(98.5% 0.01 257);
-  --color-neutral: oklch(30% 0.045 260);
-  --color-info: oklch(60% 0.15 240);
-  --color-info-content: oklch(98% 0.01 240);
-  --color-success: oklch(58% 0.13 165);
-  --color-success-content: oklch(98% 0.01 165);
-  --color-warning: oklch(66% 0.15 65);
-  --color-warning-content: oklch(20% 0.04 65);
-  --color-error: oklch(57% 0.2 25);
+  --color-base-100: oklch(100% 0 0);
+  --color-base-200: oklch(97.2% 0.005 265);
+  --color-base-300: oklch(90.5% 0.01 265);
+  --color-base-content: oklch(27% 0.035 268);
+  --color-primary: oklch(38% 0.1 268);
+  --color-primary-content: oklch(98.5% 0.008 268);
+  --color-secondary: oklch(47% 0.12 320);
+  --color-secondary-content: oklch(98% 0.01 320);
+  --color-accent: oklch(48% 0.085 205);
+  --color-accent-content: oklch(98% 0.01 205);
+  --color-neutral: oklch(27% 0.035 268);
+  --color-neutral-content: oklch(97% 0.005 265);
+  --color-info: oklch(50% 0.12 245);
+  --color-info-content: oklch(98% 0.01 245);
+  --color-success: oklch(49% 0.1 160);
+  --color-success-content: oklch(98% 0.01 160);
+  --color-warning: oklch(51% 0.105 70);
+  --color-warning-content: oklch(98% 0.01 70);
+  --color-error: oklch(52% 0.19 25);
   --color-error-content: oklch(98% 0.01 25);
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
   --radius-box: 0.75rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
 }
 
 @plugin "daisyui/theme" {
   name: "night";
   prefersdark: true;
-  --color-base-100: oklch(21% 0.014 262);
-  --color-base-200: oklch(17% 0.012 262);
-  --color-base-300: oklch(29% 0.016 262);
-  --color-base-content: oklch(88% 0.01 265);
-  --color-neutral: oklch(30% 0.016 262);
+  --color-base-100: oklch(22.5% 0.02 268);
+  --color-base-200: oklch(18% 0.02 268);
+  --color-base-300: oklch(32% 0.022 268);
+  --color-base-content: oklch(90% 0.012 268);
+  --color-primary: oklch(86% 0.085 90);
+  --color-primary-content: oklch(24% 0.035 90);
+  --color-secondary: oklch(80% 0.09 320);
+  --color-secondary-content: oklch(22% 0.03 320);
+  --color-accent: oklch(82% 0.07 205);
+  --color-accent-content: oklch(22% 0.03 205);
+  --color-neutral: oklch(32% 0.022 268);
+  --color-neutral-content: oklch(92% 0.012 268);
+  --color-info: oklch(78% 0.09 245);
+  --color-info-content: oklch(21% 0.03 245);
+  --color-success: oklch(79% 0.1 160);
+  --color-success-content: oklch(21% 0.03 160);
+  --color-warning: oklch(80% 0.11 65);
+  --color-warning-content: oklch(22% 0.03 65);
+  --color-error: oklch(74% 0.13 22);
+  --color-error-content: oklch(20% 0.04 22);
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
   --radius-box: 0.75rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
 }
 
 @plugin "@tailwindcss/typography";
+
+/*
+ * The script workbench fills the viewport and scrolls inside its panes. Small
+ * or strongly zoomed viewports stack the panes and scroll the page instead.
+ */
+@custom-variant workbench (@media (width >= 64rem) and (height >= 34rem));
 
 /* Focus rings follow the brand colour; error states keep their own colour. */
 .input:is(:focus, :focus-within):not(.input-error) {

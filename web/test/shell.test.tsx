@@ -168,7 +168,7 @@ test('applies the stored light theme at startup', async () => {
   expect(document.documentElement).toHaveAttribute('data-theme', 'winter');
 });
 
-test('navigates across the three sidebar destinations', async () => {
+test('navigates to Feeds, Settings and Home from the top bar', async () => {
   const { user } = renderApp('/');
   const nav = within(await mainNavigation());
   const home = nav.getByRole('link', { name: 'Home' });
@@ -219,88 +219,18 @@ test('opens the saved script workspace', async () => {
   ).toHaveAttribute('aria-current', 'page');
 });
 
-test('keeps navigation and preference controls available in the icon rail', async () => {
-  const { user } = renderApp('/');
-  const collapse = await screen.findByRole('button', {
-    name: 'Collapse sidebar',
-  });
-  expect(collapse).toHaveAttribute('aria-expanded', 'true');
-  await user.click(collapse);
-
-  const expand = screen.getByRole('button', { name: 'Expand sidebar' });
-  expect(expand).toHaveAttribute('aria-expanded', 'false');
-  const nav = within(await mainNavigation());
+test('groups both preferences and logout in the popover', async () => {
+  renderApp('/');
+  const button = await screen.findByRole('button', { name: 'Preferences' });
+  const panel = screen.getByRole('group', { name: 'Preferences' });
+  expect(button).toHaveAttribute('popovertarget', panel.id);
+  expect(panel).toHaveAttribute('popover', 'auto');
+  const controls = within(panel);
+  expect(controls.getByRole('radiogroup', { name: 'Language' })).toBeDefined();
   expect(
-    nav.getByRole('link', { name: 'Home', current: 'page' })
-  ).toBeVisible();
-  expect(nav.getByRole('link', { name: 'Feeds' })).toBeVisible();
-  expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Language' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Appearance' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Log out' })).toBeVisible();
-
-  await user.click(expand);
-  expect(
-    screen.getByRole('button', { name: 'Collapse sidebar' })
-  ).toHaveAttribute('aria-expanded', 'true');
-});
-
-// happy-dom exposes the popover attribute without the native open/close API.
-const testPopover = (trigger: HTMLElement) => {
-  const id = trigger.getAttribute('popovertarget');
-  const menu = id && document.getElementById(id);
-  if (!(menu instanceof HTMLElement))
-    throw new Error('Missing preference menu');
-
-  menu.hidden = true;
-  Object.defineProperties(menu, {
-    showPopover: {
-      value: () => {
-        menu.hidden = false;
-        const event = new Event('toggle');
-        Object.defineProperty(event, 'newState', { value: 'open' });
-        menu.dispatchEvent(event);
-      },
-    },
-    hidePopover: {
-      value: () => {
-        menu.hidden = true;
-      },
-    },
-  });
-
-  return within(menu);
-};
-
-test('syncs the expanded appearance radios with the icon rail menu', async () => {
-  const { user } = renderApp('/');
-  await user.click(
-    await screen.findByRole('button', { name: 'Collapse sidebar' })
-  );
-  const trigger = screen.getByRole('button', { name: 'Appearance' });
-  const menu = testPopover(trigger);
-  trigger.focus();
-  await user.keyboard('{ArrowDown}');
-  const system = menu.getByRole('menuitemradio', { name: 'System' });
-  expect(system).toBeChecked();
-  expect(system).toHaveFocus();
-
-  const dark = menu.getByRole('menuitemradio', { name: 'Dark' });
-  await user.click(dark);
-  expect(trigger).toHaveFocus();
-  expect(document.documentElement).toHaveAttribute('data-theme', 'night');
-  expect(localStorage.getItem('moonfeed.theme')).toBe('dark');
-
-  await user.keyboard('{ArrowDown}');
-  expect(dark).toHaveFocus();
-  await user.keyboard('{Escape}');
-  expect(trigger).toHaveFocus();
-  expect(dark).not.toBeVisible();
-
-  await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
-  const options = await appearanceOptions();
-  expect(options.getByRole('radio', { name: 'Dark' })).toBeChecked();
-  expect(options.getByRole('radio', { name: 'System' })).not.toBeChecked();
+    controls.getByRole('radiogroup', { name: 'Appearance' })
+  ).toBeDefined();
+  expect(controls.getByRole('button', { name: 'Log out' })).toBeDefined();
 });
 
 test('redirects an unknown path to the home page', async () => {
@@ -308,21 +238,4 @@ test('redirects an unknown path to the home page', async () => {
 
   expect(await screen.findByText('No scripts yet')).toBeVisible();
   expect(window.location.pathname).toBe('/');
-});
-
-test('opens the mobile menu and closes it on navigation', async () => {
-  const { user } = renderApp('/');
-  const opener = await screen.findByRole('button', { name: 'Open menu' });
-  expect(opener).toHaveAttribute('aria-expanded', 'false');
-
-  await user.click(opener);
-
-  const menu = await screen.findByRole('dialog', { name: 'Main navigation' });
-  expect(menu).toHaveAttribute('open');
-  expect(opener).toHaveAttribute('aria-expanded', 'true');
-  await user.click(within(menu).getByRole('link', { name: 'Settings' }));
-
-  await waitFor(() => expect(window.location.pathname).toBe('/settings'));
-  expect(menu).not.toHaveAttribute('open');
-  expect(opener).toHaveAttribute('aria-expanded', 'false');
 });

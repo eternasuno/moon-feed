@@ -35,7 +35,7 @@ export const SettingsGroup = (props: GroupProps) => {
     <section
       id={`settings-${props.group}`}
       aria-labelledby={`settings-${props.group}-heading`}
-      class="grid min-w-0 scroll-mt-6 gap-3"
+      class="grid min-w-0 scroll-mt-20 gap-5 border-t border-base-300 py-10 first:border-t-0 first:pt-0"
     >
       <div class="grid gap-1">
         <h2
@@ -49,11 +49,11 @@ export const SettingsGroup = (props: GroupProps) => {
           {t(`settings.${props.group}Hint`)}
         </p>
       </div>
-      <div class="@container min-w-0 divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+      <div class="@container grid min-w-0 gap-5">
         {props.children}
         <Show when={secret()}>
           {(name) => (
-            <div class="flex px-5 py-4 sm:px-6">
+            <div class="flex">
               <DeleteSecret name={name()} />
             </div>
           )}
@@ -65,5 +65,5 @@ export const SettingsGroup = (props: GroupProps) => {
 
 /** A row of a settings card. */
 export const SettingsRow = (props: ParentProps) => (
-  <div class="grid min-w-0 gap-5 px-5 py-5 sm:px-6">{props.children}</div>
+  <div class="grid min-w-0 gap-5">{props.children}</div>
 );

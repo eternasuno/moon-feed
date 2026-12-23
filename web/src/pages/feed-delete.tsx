@@ -16,23 +16,16 @@ export const UsedBy = (props: {
   return (
     <Show
       when={props.scripts.length}
-      fallback={
-        <p
-          class={
-            props.compact
-              ? 'text-sm text-base-content/70'
-              : 'text-sm text-base-content/60'
-          }
-        >
-          {t('feeds.unused')}
-        </p>
-      }
+      fallback={<p class="text-sm text-base-content/70">{t('feeds.unused')}</p>}
     >
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+      <div
+        class={[
+          'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm',
+          { '@3xl:flex-col': props.compact },
+        ]}
+      >
         <span
-          class={
-            props.compact ? 'text-base-content/70' : 'text-base-content/60'
-          }
+          class={['text-base-content/70', { '@3xl:text-xs': props.compact }]}
         >
           {props.compact ? t('feeds.usedByShort') : t('feeds.usedBy')}
         </span>

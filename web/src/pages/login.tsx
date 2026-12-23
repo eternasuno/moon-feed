@@ -14,24 +14,22 @@ export const Login = () => {
 
   return (
     <main class="grid min-h-dvh grid-rows-[auto_1fr] bg-base-200">
-      <header class="flex flex-wrap justify-end gap-1 px-4 py-3 sm:px-8">
+      <header class="grid justify-end gap-x-6 px-4 py-3 sm:flex sm:px-8">
         <Preferences />
       </header>
       <div class="grid place-items-center px-4 pt-8 pb-16">
-        <section class="card card-border w-full max-w-md bg-base-100">
-          <div class="card-body gap-6 p-6 sm:p-9">
-            <div class="flex items-center gap-3 font-semibold">
+        <section class="grid w-full max-w-sm gap-8">
+          <div class="grid justify-items-center gap-2 text-center">
+            <div class="mb-3 flex items-center gap-2 font-semibold">
               <Logo />
               {t('app.name')}
             </div>
-            <div class="grid gap-1">
-              <h1 class="text-2xl font-semibold tracking-tight">
-                {t('login.title')}
-              </h1>
-              <p class="text-base-content/75">{t('login.subtitle')}</p>
-            </div>
-            <LoginForm />
+            <h1 class="text-3xl font-semibold tracking-tight">
+              {t('login.title')}
+            </h1>
+            <p class="text-base-content/70">{t('login.subtitle')}</p>
           </div>
+          <LoginForm />
         </section>
       </div>
     </main>

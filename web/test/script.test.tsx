@@ -103,7 +103,7 @@ test('shows a save validation error and marks the syntax error line', async () =
 
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
   expect(
-    screen.getByRole('tab', { name: 'Edit', selected: true })
+    screen.getByRole('tab', { name: 'Run history', selected: true })
   ).toBeVisible();
   expect(editor.contentDOM).toHaveFocus();
   expectLineTwoMarked(editor);
@@ -200,13 +200,15 @@ test('trials the draft limits and feed selection and renders the result', async 
   await user.click(screen.getByRole('button', { name: 'Feeds: Example News' }));
   await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
   await user.click(screen.getByRole('checkbox', { name: 'Other News' }));
-  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   await overrideDraftLimits(user);
-  await user.click(screen.getByRole('button', { name: 'Done' }));
   const button = screen.getByRole('button', { name: 'Trial run' });
   await user.click(button);
 
   expect(await screen.findByText('Running trial…')).toBeVisible();
+  expect(
+    screen.getByRole('tab', { name: 'Preview', selected: true })
+  ).toBeVisible();
   expect(button).toBeDisabled();
   expect(scripts.trial).toHaveBeenCalledExactlyOnceWith(
     {
@@ -242,6 +244,9 @@ test('marks the submitted error line after an edit above it', async () => {
   vi.mocked(scripts.trial).mockReturnValue(run.promise);
   const editor = await trialInvalidCode();
   expect(await screen.findByText('Running trial…')).toBeVisible();
+  expect(
+    screen.getByRole('tab', { name: 'Preview', selected: true })
+  ).toBeVisible();
   editor.dispatch({ changes: { from: 0, insert: '-- earlier line\n' } });
   run.resolve(failure);
   expect(await screen.findByRole('alert')).toHaveTextContent(error);

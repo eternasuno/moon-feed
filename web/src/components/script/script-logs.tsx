@@ -17,7 +17,7 @@ export const ScriptLogs = (props: {
           <p class="text-sm text-base-content/70">{t('script.noLogs')}</p>
         }
       >
-        <div class="group relative min-w-0">
+        <div class="relative min-w-0">
           <section
             aria-label={t(props.label)}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable log must be keyboard reachable
@@ -36,7 +36,7 @@ export const ScriptLogs = (props: {
             </pre>
           </section>
           <CopyButton
-            class="btn btn-sm btn-square absolute top-2 right-6 border-base-300 bg-base-100 opacity-0 shadow-sm group-focus-within:opacity-100 group-hover:opacity-100"
+            class="btn btn-sm btn-square absolute top-2 right-6 border-base-300 bg-base-100"
             text={props.logs.join('\n')}
             label={t('script.copyLogs', { name: t(props.label) })}
           />

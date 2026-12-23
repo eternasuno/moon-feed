@@ -37,6 +37,21 @@ const openAuthSettings = async () => {
   };
 };
 
+test('a protection error selects Settings and focuses the output switch', async () => {
+  mockScriptDetail(script);
+  vi.mocked(scripts.update).mockRejectedValueOnce(
+    new ApiError('validation', 'Invalid protection', 422, 'auth_required')
+  );
+  const { user } = renderApp(scriptPath);
+  await findEditor();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Invalid protection'
+  );
+  expect(screen.getByRole('tabpanel', { name: 'Settings' })).toBeVisible();
+  expect(screen.getByRole('switch', { name: lockLabel })).toHaveFocus();
+});
+
 test.each([true, false])(
   'saves an explicit auth_required value of %s and updates the header lock',
   async (required) => {
@@ -44,14 +59,13 @@ test.each([true, false])(
     vi.mocked(list).mockResolvedValue([makeFeed()]);
     const { user } = renderApp(scriptPath);
     await findEditor();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
     const toggle = screen.getByRole('switch', { name: lockLabel });
     expect(toggle).toHaveAttribute('aria-checked', String(!required));
     expect(screen.queryAllByRole('img', { name: lockLabel })).toHaveLength(
       required ? 0 : 1
     );
     await user.click(toggle);
-    await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Script saved.')).toBeVisible();
@@ -90,7 +104,7 @@ test.each([
       rss_auth_password: password,
     });
     const { user } = renderApp(scriptPath);
-    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }));
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
     const toggle = screen.getByRole('switch', { name: lockLabel });
     await user.click(toggle);

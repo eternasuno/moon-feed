@@ -37,11 +37,11 @@ test('a name edit stays dirty after restoring the original name', async () => {
 
 test('switching to a global default marks the script dirty', async () => {
   const { user } = await open();
-  await user.click(button('Settings'));
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   expect(dirty()).toBeNull();
   const name = 'Use global default for Run interval';
   await user.click(screen.getByRole('switch', { name }));
-  await user.click(button('Done'));
+  await user.click(screen.getByRole('tab', { name: 'Preview' }));
   expect(dirty()).toBeVisible();
 });
 
@@ -124,10 +124,10 @@ test('deleting a dirty script discards its draft and goes straight home', async 
   localStorage.setItem(key, draft);
   const { user } = await open();
   expect(dirty()).toBeVisible();
-  await user.click(button('Settings'));
-  const sheet = screen.getByRole('dialog', { name: 'Script settings' });
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
+  const panel = screen.getByRole('tabpanel', { name: 'Settings' });
   const name = 'Delete script';
-  await user.click(within(sheet).getByRole('button', { name }));
+  await user.click(within(panel).getByRole('button', { name }));
   const dialog = screen.getByRole('dialog', {
     name: `Delete “${detail.name}”?`,
   });
@@ -139,9 +139,10 @@ test('deleting a dirty script discards its draft and goes straight home', async 
   expect(screen.queryByText('Leave without saving?')).toBeNull();
 });
 
-test('sidebar logout waits for Leave before signing out once', async () => {
+test('logout waits for Leave before signing out once', async () => {
   const { user } = await open();
   await user.type(nameInput(), ' edited');
+  await user.click(button('Preferences'));
   await user.click(button('Log out'));
   expect(prompt()).toHaveAttribute('open');
   expect(logout).not.toHaveBeenCalled();

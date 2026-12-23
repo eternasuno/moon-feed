@@ -49,12 +49,11 @@ test.each([
     screen.getByRole('button', { name: 'Feeds: No feeds selected' })
   );
   await user.click(screen.getByRole('checkbox', { name: 'Example News' }));
-  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
   if (interval !== null) {
     await overrideGlobalInterval(user, String(interval));
   }
 
-  await user.click(screen.getByRole('button', { name: 'Done' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Script saved.')).toBeVisible();
   expect(name).toHaveValue('Evening news');

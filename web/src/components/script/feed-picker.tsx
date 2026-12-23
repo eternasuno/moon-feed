@@ -8,6 +8,7 @@ import {
 } from 'solid-js';
 import { useI18n } from '../../i18n';
 import { FieldError, fieldError } from '../form-fields';
+import { Icon } from '../icons';
 import { FeedOption } from './feed-option';
 import type { Workspace } from './use-workspace';
 
@@ -37,14 +38,16 @@ export const FeedPicker = (props: PickerProps) => {
     <>
       <button
         type="button"
-        class="btn btn-sm min-w-0 max-w-full [anchor-name:--feed-picker]"
+        class="btn btn-ghost btn-sm min-w-0 max-w-full shrink [anchor-name:--feed-picker]"
         popovertarget={id}
         disabled={props.workspace.blocked()}
         aria-label={`${t('script.feeds')}: ${label()}`}
         aria-invalid={error() ? 'true' : undefined}
         title={names().join(', ') || label()}
       >
+        <Icon name="rss" />
         <span class="max-w-72 truncate">{label()}</span>
+        <Icon name="chevron" />
       </button>
       <FeedPanel
         id={id}

@@ -13,7 +13,6 @@ import { renderApp } from './render';
 
 const detail = makeScriptDetail({ status: 'paused', feed_ids: [] });
 const button = (name: string) => screen.getByRole('button', { name });
-const scheduled = () => screen.getByRole('switch', { name: 'Scheduled runs' });
 
 const backdropClick = (dialog: HTMLElement, start = dialog) => {
   expect(dialog).toHaveAttribute('open');
@@ -24,48 +23,32 @@ const backdropClick = (dialog: HTMLElement, start = dialog) => {
 const expectClosed = (dialog: HTMLElement) =>
   waitFor(() => expect(dialog).not.toHaveAttribute('open'));
 
-const openDrawer = async () => {
+const openDelete = async () => {
   mockScriptDetail(detail);
   const { user } = renderApp(`/scripts/${detail.id}`);
   await findEditor();
-  await user.click(button('Settings'));
-  const drawer = screen.getByRole('dialog', { name: 'Script settings' });
-  return { user, drawer };
-};
-
-const openDelete = async () => {
-  const { user, drawer } = await openDrawer();
-  await user.click(
-    within(drawer).getByRole('button', { name: 'Delete script' })
-  );
+  await user.click(screen.getByRole('tab', { name: 'Settings' }));
+  await user.click(button('Delete script'));
   const confirmation = await screen.findByRole('dialog', {
     name: `Delete “${detail.name}”?`,
   });
-  return { user, drawer, confirmation };
+  return { user, confirmation };
 };
 
-test('closing settings on the backdrop keeps unsaved edits', async () => {
-  const { user, drawer } = await openDrawer();
-  expect(scheduled()).not.toBeChecked();
-  await user.click(scheduled());
-  backdropClick(drawer);
-  await expectClosed(drawer);
-  expect(screen.getByText('Unsaved changes')).toBeVisible();
-  await user.click(button('Settings'));
-  expect(scheduled()).toBeChecked();
-});
-
-test('a drag from inside settings to the backdrop leaves it open', async () => {
-  const { drawer } = await openDrawer();
-  backdropClick(drawer, scheduled());
-  expect(drawer).toHaveAttribute('open');
+test('a drag from inside the confirmation to the backdrop leaves it open', async () => {
+  const { confirmation } = await openDelete();
+  backdropClick(
+    confirmation,
+    within(confirmation).getByRole('button', { name: 'Cancel' })
+  );
+  expect(confirmation).toHaveAttribute('open');
 });
 
 test('the delete backdrop cancels only the script confirmation', async () => {
-  const { drawer, confirmation } = await openDelete();
+  const { confirmation } = await openDelete();
   backdropClick(confirmation);
   await expectClosed(confirmation);
-  expect(drawer).toHaveAttribute('open');
+  expect(screen.getByRole('tabpanel', { name: 'Settings' })).toBeVisible();
   expect(scripts.remove).not.toHaveBeenCalled();
 });
 

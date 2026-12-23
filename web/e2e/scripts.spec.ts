@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { appURL, fixtureURL } from './env';
 import {
-  closeSettings,
   createFeed,
   enterCode,
   openNewScript,
@@ -112,11 +111,9 @@ test('Pausing an idle script stops scheduled runs', async ({ page }) => {
     await page.reload();
     await expect(page.getByRole('textbox', { name: '脚本名称' })).toBeVisible();
     await expect(paused).toHaveCount(enabled ? 0 : 1);
-    await openSettings(page);
     await expect(
       page.getByRole('switch', { name: '定时运行', exact: true })
     ).toBeChecked({ checked: enabled });
-    await closeSettings(page);
   }
 });
 
@@ -128,7 +125,6 @@ test('A trial reaches its deadline and the next trial succeeds', async ({
   await openSettings(page);
   await page.getByRole('switch', { name: '运行超时使用全局默认' }).click();
   await page.getByRole('spinbutton', { name: '运行超时' }).fill('30');
-  await closeSettings(page);
   await runDraft(page, 'while true do end');
   await expect(page.getByRole('alert')).toHaveText(/^run deadline exceeded\b/, {
     timeout: 60_000,
@@ -144,7 +140,6 @@ test('A trial exceeds its memory limit and the next trial succeeds', async ({
   await openSettings(page);
   await page.getByRole('switch', { name: '内存上限使用全局默认' }).click();
   await page.getByRole('spinbutton', { name: '内存上限' }).fill('16');
-  await closeSettings(page);
   await runDraft(page, 'local s = "x" while true do s = s .. s end');
   await expect(page.getByRole('alert')).toHaveText('memory limit exceeded');
 
@@ -180,6 +175,14 @@ test('Unsaved changes survive Stay and reload until Leave', async ({
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(url);
   await expect(editor).toHaveText(code);
+
+  const preferences = page.getByRole('button', { name: '偏好设置' });
+  await preferences.click();
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await dialog.getByRole('button', { name: '留下' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(preferences).toBeFocused();
+  await expect(page).toHaveURL(url);
 
   const prompts: Array<string> = [];
   page.on('dialog', async (prompt) => {

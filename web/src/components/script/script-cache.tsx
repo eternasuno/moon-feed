@@ -197,7 +197,7 @@ const CacheRows = (props: QueryProps & { page: CachePage }) => {
   };
 
   return (
-    <div class="min-w-0 divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+    <div class="min-w-0 divide-y divide-base-300">
       <div class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
         <SelectAll
           count={selected().size}

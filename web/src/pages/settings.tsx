@@ -33,7 +33,7 @@ export const SettingsPage = () => {
     <section class="grid w-full max-w-6xl gap-6">
       <PageHeader title={t('settings.title')} />
       <AsyncBoundary>
-        <div class="grid gap-8 xl:grid-cols-[minmax(0,56rem)_11rem] xl:gap-10">
+        <div class="grid min-w-0 gap-8 lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
           <SettingsToc />
           <LoadedSettings />
         </div>
@@ -145,7 +145,7 @@ const SettingsForm = (props: { initial: Settings }) => {
       }}
     >
       <fieldset
-        class="grid min-w-0 gap-8"
+        class="grid min-w-0"
         disabled={save.pending()}
         aria-busy={save.pending() ? 'true' : 'false'}
       >
@@ -209,21 +209,23 @@ const SettingsToc = () => {
   };
 
   return (
-    <nav
-      aria-label={t('settings.sections')}
-      class="hidden xl:order-last xl:block"
-    >
-      <div class="sticky top-8 grid gap-2">
+    <nav aria-label={t('settings.sections')} class="hidden lg:block">
+      <div class="sticky top-24 grid gap-2">
         <p class="px-3 text-xs font-semibold text-base-content/70">
           {t('settings.sections')}
         </p>
-        <ul class="menu menu-sm w-full p-0">
+        <ul>
           <For each={groups}>
             {(group) => (
               <li>
                 <button
                   type="button"
-                  class={current() === group ? 'menu-active' : undefined}
+                  class={[
+                    'w-full border-s-2 px-3 py-2 text-start text-sm',
+                    current() === group
+                      ? 'border-primary font-medium text-primary'
+                      : 'border-transparent text-base-content/70 hover:text-base-content',
+                  ]}
                   aria-current={current() === group ? 'true' : undefined}
                   onClick={() => navigate(group)}
                 >

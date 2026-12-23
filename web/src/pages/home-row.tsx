@@ -38,7 +38,7 @@ const RunButton = (props: RowProps) => {
   };
 
   return (
-    <span class="relative z-10 -my-1 inline-flex" title={reason() ?? label()}>
+    <span class="inline-flex" title={reason() ?? label()}>
       <button
         type="button"
         class="btn btn-ghost btn-sm btn-square disabled:text-base-content/40"
@@ -70,7 +70,7 @@ const DuplicateButton = (props: {
   const pending = () => props.creation.pending() === props.script.id;
 
   return (
-    <span class="relative z-10 -my-1 inline-flex">
+    <span class="inline-flex">
       <button
         type="button"
         class="btn btn-ghost btn-sm btn-square"
@@ -90,38 +90,36 @@ export const ScriptRow = (props: RowProps & { creation: ScriptCreation }) => {
   const { t } = useI18n();
 
   return (
-    <li class="relative min-w-0 px-4 py-3 transition-colors hover:bg-base-200/60 sm:px-5">
-      <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @lg:flex @lg:items-start @lg:justify-between">
-        <div class="contents min-w-0 flex-wrap items-center gap-x-3 gap-y-2 @lg:flex">
-          <a
-            class="col-span-full font-semibold wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
-            href={`/scripts/${encodeURIComponent(props.script.id)}`}
-          >
-            {props.script.name}
-          </a>
-          <div class="flex min-w-0 flex-wrap items-center gap-2 @lg:contents">
-            <ScriptStatus script={props.script} showQueuedAt={props.now} />
-          </div>
-        </div>
-        <div class="flex items-center gap-2">
+    <li class="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-5 gap-y-2 px-4 py-4 hover:bg-base-200/60 sm:px-5 @3xl:grid-cols-[minmax(0,1fr)_9rem_9rem_auto] @3xl:items-center">
+      <div class="grid min-w-0 gap-1">
+        <a
+          class="font-semibold wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
+          href={`/scripts/${encodeURIComponent(props.script.id)}`}
+        >
+          {props.script.name}
+        </a>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <ScriptStatus script={props.script} showQueuedAt={props.now} />
           <Show when={props.script.auth_required}>
             <OutputLock />
           </Show>
-          <RunButton
-            script={props.script}
-            actions={props.actions}
-            now={props.now}
-          />
-          <DuplicateButton script={props.script} creation={props.creation} />
-          <CopyButton
-            class="btn btn-ghost btn-sm btn-square relative z-10 -my-1"
-            text={props.script.output_url}
-            icon="link"
-            label={t('scripts.copyUrl', { name: props.script.name })}
-          />
         </div>
       </div>
       <RunDetails script={props.script} />
+      <div class="relative z-10 col-start-2 row-start-1 flex items-center gap-1 self-start @3xl:col-start-4 @3xl:self-center">
+        <RunButton
+          script={props.script}
+          actions={props.actions}
+          now={props.now}
+        />
+        <DuplicateButton script={props.script} creation={props.creation} />
+        <CopyButton
+          class="btn btn-ghost btn-sm btn-square"
+          text={props.script.output_url}
+          icon="link"
+          label={t('scripts.copyUrl', { name: props.script.name })}
+        />
+      </div>
     </li>
   );
 };
@@ -135,22 +133,26 @@ const RunDetails = (props: { script: ScriptSummary }) => {
 
   return (
     <Show when={lastRun() !== null}>
-      <dl class="mt-1 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-sm">
-        <div class="flex flex-wrap gap-x-2">
-          <dt class="text-base-content/70">{t('scripts.lastRun')}</dt>
+      <dl class="contents text-sm tabular-nums">
+        <div class="col-span-full flex flex-wrap gap-x-2 @3xl:col-auto @3xl:flex-col">
+          <dt class="text-base-content/70 @3xl:text-xs">
+            {t('scripts.lastRun')}
+          </dt>
           <dd>
             <RelativeTime value={lastRun()} />
           </dd>
         </div>
-        <div class="flex flex-wrap gap-x-2">
-          <dt class="text-base-content/70">{t('scripts.lastSuccess')}</dt>
+        <div class="col-span-full flex flex-wrap gap-x-2 @3xl:col-auto @3xl:flex-col">
+          <dt class="text-base-content/70 @3xl:text-xs">
+            {t('scripts.lastSuccess')}
+          </dt>
           <dd>
             <RelativeTime value={props.script.last_success_at} />
           </dd>
         </div>
         <Show when={props.script.last_run?.error}>
           {(error) => (
-            <div class="w-full wrap-anywhere text-error">
+            <div class="col-span-full wrap-anywhere text-sm text-error">
               <dt class="inline font-medium">{t('scripts.lastError')}</dt>{' '}
               <dd class="inline">{error()}</dd>
             </div>

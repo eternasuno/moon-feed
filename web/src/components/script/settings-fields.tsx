@@ -4,11 +4,11 @@ export const settingsField = (error: unknown) => {
   const field = error instanceof ApiError ? error.field : undefined;
   switch (field) {
     case 'name':
+    case 'status':
       return { field, target: 'header' } as const;
     case 'feed_ids':
       return { field, target: 'feeds' } as const;
     case 'auth_required':
-    case 'status':
     case 'interval_min':
     case 'timeout_sec':
     case 'memory_mib':

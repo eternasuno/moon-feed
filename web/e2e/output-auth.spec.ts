@@ -9,7 +9,6 @@ import {
 import { appURL, fixtureURL } from './env';
 import {
   test as base,
-  closeSettings,
   createScript,
   openSettings,
   saveScript,
@@ -50,7 +49,6 @@ const createProtectedScript = async (
   await page
     .getByRole('switch', { name: protectionLabel, exact: true })
     .check();
-  await closeSettings(page);
   await saveScript(page);
   await expect(
     page.getByRole('img', { name: protectionLabel, exact: true })

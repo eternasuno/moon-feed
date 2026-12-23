@@ -8,38 +8,37 @@ import { renderApp } from './render';
 
 const detail = makeScriptDetail({ status: 'paused', feed_ids: [] });
 const button = (name: string) => screen.getByRole('button', { name });
-const drawer = () => screen.getByRole('dialog', { name: 'Script settings' });
+const tab = (name: string) => screen.getByRole('tab', { name });
+const interval = () => screen.getByRole('spinbutton', { name: 'Run interval' });
 const scheduled = () => screen.getByRole('switch', { name: 'Scheduled runs' });
 
 beforeEach(() => mockScriptDetail(detail));
 
-const open = async (action = 'Settings') => {
+const open = async () => {
   const { user } = renderApp(`/scripts/${detail.id}`);
   await findEditor();
-  await user.click(button(action));
-  expect(drawer()).toHaveAttribute('open');
+  expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
   return user;
 };
 
-test('the paused notice opens settings at Scheduled runs', async () => {
-  await open('Open settings');
-  expect(scheduled()).toHaveFocus();
-  expect(scheduled()).not.toBeChecked();
-});
-
-test('Done and Close preserve drawer edits until the header saves them', async () => {
+test('saves the title bar schedule and settings edits across tab changes', async () => {
   const user = await open();
-  const sheet = drawer();
+  expect(scheduled()).toBeVisible();
+  expect(scheduled()).not.toBeChecked();
   await user.click(scheduled());
-  await user.click(button('Done'));
-  expect(sheet).not.toHaveAttribute('open');
-  await user.click(button('Settings'));
+  expect(screen.getByText('Unsaved changes')).toBeVisible();
+  await user.click(tab('Settings'));
   expect(scheduled()).toBeChecked();
-  const interval = screen.getByRole('spinbutton', { name: 'Run interval' });
-  await user.clear(interval);
-  await user.type(interval, '90');
-  await user.click(button('Close settings'));
-  expect(sheet).not.toHaveAttribute('open');
+  const input = interval();
+  await user.clear(input);
+  await user.type(input, '90');
+  await user.click(tab('Preview'));
+  expect(input).toBeInTheDocument();
+  expect(input).not.toBeVisible();
+  await user.click(tab('Settings'));
+  expect(interval()).toHaveValue(90);
+  await user.click(tab('Preview'));
+  expect(scheduled()).toBeChecked();
   expect(update).not.toHaveBeenCalled();
   await user.click(button('Save'));
   await screen.findByText('Script saved.');
@@ -53,30 +52,42 @@ test('a server limit error opens settings and focuses the field', async () => {
   vi.mocked(update).mockRejectedValueOnce(
     new ApiError('validation', 'Invalid interval', 422, 'interval_min')
   );
-  const { user } = renderApp(`/scripts/${detail.id}`);
-  await findEditor();
+  const user = await open();
   await user.click(button('Save'));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Invalid interval'
   );
-  expect(drawer()).toHaveAttribute('open');
-  expect(
-    screen.getByRole('spinbutton', { name: 'Run interval' })
-  ).toHaveFocus();
+  expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
+  expect(interval()).toHaveFocus();
 });
 
-test('a name error closes settings and focuses the header without losing edits', async () => {
+test('a name error keeps Settings selected and focuses the name without losing edits', async () => {
   vi.mocked(update).mockRejectedValueOnce(
     new ApiError('validation', 'Duplicate name', 422, 'name')
   );
   const user = await open();
-  const sheet = drawer();
+  await user.click(tab('Settings'));
+  await user.clear(interval());
+  await user.type(interval(), '90');
   await user.click(scheduled());
   fireEvent.keyDown(scheduled(), { key: 's', ctrlKey: true });
   expect(await screen.findByRole('alert')).toHaveTextContent('Duplicate name');
-  expect(sheet).not.toHaveAttribute('open');
+  expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('textbox', { name: 'Script name' })).toHaveFocus();
-  await user.click(button('Settings'));
+  expect(interval()).toHaveValue(90);
+  expect(scheduled()).toBeChecked();
+});
+
+test('a status error focuses Scheduled runs without leaving Preview', async () => {
+  vi.mocked(update).mockRejectedValueOnce(
+    new ApiError('validation', 'Invalid status', 422, 'status')
+  );
+  const user = await open();
+  await user.click(scheduled());
+  await user.click(button('Save'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid status');
+  expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+  expect(scheduled()).toHaveFocus();
   expect(scheduled()).toBeChecked();
 });
 
@@ -84,15 +95,15 @@ test.each(['ctrlKey', 'metaKey'])(
   '%s+S saves in settings and skips the delete confirmation',
   async (modifier) => {
     const user = await open();
-    await user.click(scheduled());
+    await user.click(tab('Settings'));
+    await user.clear(interval());
+    await user.type(interval(), '90');
     const shortcut = { key: 's', [modifier]: true };
-    fireEvent.keyDown(scheduled(), shortcut);
+    fireEvent.keyDown(interval(), shortcut);
     await screen.findByText('Script saved.');
-    expect(drawer()).toHaveAttribute('open');
+    expect(tab('Settings')).toHaveAttribute('aria-selected', 'true');
     expect(update).toHaveBeenCalledTimes(1);
-    await user.click(
-      within(drawer()).getByRole('button', { name: 'Delete script' })
-    );
+    await user.click(button('Delete script'));
     const confirm = screen.getByRole('dialog', {
       name: `Delete “${detail.name}”?`,
     });

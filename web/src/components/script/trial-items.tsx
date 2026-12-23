@@ -97,19 +97,19 @@ const TrialItemRow = (props: {
   return (
     <li class="min-w-0 text-sm">
       <details
-        class="group rounded-field open:bg-base-200/60"
+        class="group rounded-field open:bg-base-100"
         open={props.open}
         onToggle={(event) => props.onToggle(event.currentTarget.open)}
       >
-        <summary class="flex cursor-pointer list-none items-center gap-3 rounded-field px-2 py-2 transition-colors hover:bg-base-200/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+        <summary class="flex cursor-pointer list-none items-center gap-3 rounded-field px-2 py-2 transition-colors hover:bg-base-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
           <Icon
             name="chevron"
-            class="size-4 shrink-0 -rotate-90 text-base-content/50 transition-transform group-open:rotate-0"
+            class="size-4 shrink-0 -rotate-90 text-base-content/70 transition-transform group-open:rotate-0"
           />
           <h4 class="min-w-0 flex-1 font-normal line-clamp-1 wrap-anywhere group-open:font-semibold group-open:line-clamp-none">
             {props.item.title || t('script.untitled')}
           </h4>
-          <span class="shrink-0 text-xs text-base-content/60 tabular-nums">
+          <span class="shrink-0 text-xs text-base-content/70 tabular-nums">
             <RelativeTime value={props.item.pub_date} />
           </span>
         </summary>
@@ -124,7 +124,7 @@ const TrialItemBody = (props: { item: TrialItem }) => {
 
   return (
     <div class="grid min-w-0 gap-3 pr-3 pb-4 pl-9 wrap-anywhere">
-      <div class="grid gap-1 text-xs text-base-content/60">
+      <div class="grid gap-1 text-xs text-base-content/70">
         <p class="flex flex-wrap gap-x-3 gap-y-1">
           <span class="tabular-nums">
             {formatDateTime(props.item.pub_date, locale())}
@@ -134,12 +134,12 @@ const TrialItemBody = (props: { item: TrialItem }) => {
           </Show>
         </p>
         <Show when={props.item.guid}>
-          <p class="font-mono text-base-content/50">GUID: {props.item.guid}</p>
+          <p class="font-mono text-base-content/70">GUID: {props.item.guid}</p>
         </Show>
       </div>
       <Show
         when={props.item.description}
-        fallback={<p class="text-base-content/60">{t('script.noContent')}</p>}
+        fallback={<p class="text-base-content/70">{t('script.noContent')}</p>}
       >
         {(description) => (
           // Trial descriptions are sanitized by the server using its RSS output policy.
