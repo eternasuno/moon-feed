@@ -12,6 +12,8 @@ One 3.5rem sticky top bar serves every width: logo, Home, Feeds, API tokens, Set
 
 Lists (Home scripts, Feeds, Tokens) are one bordered `base-100` surface with divided rows. From `@3xl` every row uses the same grid columns so values align, with each label above its value; narrower rows stack, keeping the icon actions at the top right beside the name. Icon actions are always visible and have accessible names and titles.
 
+Toasts are neutral `base-100` surfaces with a `base-300` border and shadow; only the leading icon (check or alert) carries the status color.
+
 ## Home
 
 The primary New script action sits only in the page header. New script and Duplicate create the script before opening it; while pending, the button shows a stacked spinner and keeps its width. The unboxed five-figure overview (label, value, detail) shows total scripts (active and paused), last-run failures (successes), running scripts, feeds and today's LLM tokens used / limit, separated by vertical rules when wide and in two columns when narrow.

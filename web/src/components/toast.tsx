@@ -8,6 +8,7 @@ import {
   useContext,
 } from 'solid-js';
 import { useI18n } from '../i18n';
+import { Icon } from './icons';
 
 type Tone = 'success' | 'error';
 
@@ -79,20 +80,23 @@ const ToastList = (props: {
     >
       <For each={props.toasts}>
         {(toast) => (
-          <div
-            class={[
-              'alert flex justify-between gap-2',
-              toast.tone === 'success' ? 'alert-success' : 'alert-error',
-            ]}
-          >
-            <span class="min-w-0 wrap-anywhere">
+          <div class="alert flex gap-3 border-base-300 bg-base-100 text-base-content shadow-lg">
+            <Icon
+              name={toast.tone === 'success' ? 'check' : 'alert'}
+              class={
+                toast.tone === 'success'
+                  ? 'size-5 shrink-0 text-success'
+                  : 'size-5 shrink-0 text-error'
+              }
+            />
+            <span class="min-w-0 flex-1 wrap-anywhere">
               {typeof toast.message === 'string'
                 ? toast.message
                 : toast.message()}
             </span>
             <button
               type="button"
-              class="btn btn-ghost btn-sm text-current hover:border-transparent hover:bg-current/10 active:bg-current/20"
+              class="btn btn-ghost btn-sm"
               onClick={() => props.dismiss(toast.id)}
             >
               {t('app.dismiss')}
